@@ -15,6 +15,37 @@
   var clickParameters = ["gclid", "gbraid", "wbraid"];
   var utmParameters = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"];
 
+  // A test belongs only to this tab's session; fresh advertising attribution ends it.
+  var testKey = "tracking_mvp_hub_test_v1";
+  var testMode = false;
+  try {
+    var testParams = new URLSearchParams(window.location.search);
+    var markers = testParams.getAll("hub_test");
+    var attributionKey = testKey + "_attribution";
+    var attributionEntries = [];
+    clickParameters.concat(utmParameters).forEach(function (key) {
+      testParams.getAll(key).forEach(function (value) { attributionEntries.push([key, value]); });
+    });
+    var currentAttribution = JSON.stringify(attributionEntries);
+    var savedAttribution = null;
+    try { savedAttribution = window.sessionStorage.getItem(attributionKey); } catch (error) {}
+    var newAdVisit = attributionEntries.length > 0 && currentAttribution !== savedAttribution;
+    if ((markers.length === 1 && markers[0] === "1") || script.dataset.hubTest === "1") {
+      testMode = true;
+      try { window.sessionStorage.setItem(testKey, "1"); window.sessionStorage.setItem(attributionKey, currentAttribution); } catch (error) {}
+    } else if ((markers.length === 1 && markers[0] === "0") || newAdVisit) {
+      try { window.sessionStorage.removeItem(testKey); window.sessionStorage.removeItem(attributionKey); } catch (error) {}
+    } else {
+      try { testMode = window.sessionStorage.getItem(testKey) === "1"; } catch (error) {}
+    }
+    // Remove the marker only after persisting, preserving other query parameters.
+    if (markers.length === 1 && (markers[0] === "0" || (testMode && window.sessionStorage.getItem(testKey) === "1"))) {
+      var cleanUrl = new URL(window.location.href);
+      cleanUrl.searchParams.delete("hub_test");
+      window.history.replaceState(window.history.state, "", cleanUrl.href);
+    }
+  } catch (error) { /* In-memory marker still applies to the current page. */ }
+
   function uuid() {
     if (window.crypto && typeof window.crypto.randomUUID === "function") {
       return window.crypto.randomUUID();
@@ -133,6 +164,7 @@
     return {
       event_id: uuid(),
       event_type: eventType,
+      is_test: testMode ? 1 : 0,
       click_id: clickId || null,
       clickbank_extclid: clickbankExtclid || null,
       product_key: productKey || null,

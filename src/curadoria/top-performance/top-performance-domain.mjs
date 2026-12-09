@@ -39,8 +39,29 @@ function parseOfferHub(lines,declaredCount){
   if(declaredCount!==null&&declaredCount!==offers.length)issues.unshift({reason:`A fonte declara ${declaredCount} ofertas, mas ${offers.length} foram interpretadas.`});
   return {offers,declaredCount,parsedCount:offers.length,issues,valid:offers.length>0&&declaredCount===offers.length,sourceFormat:'offer-hub'};
 }
+function parseDailyInfo(lines){
+  lines=lines.filter(Boolean);
+  const countIndex=lines.findIndex((line,index)=>/^offers added today$/i.test(line)&&/^\d+$/.test(lines[index-1]||''));
+  const declaredCount=countIndex<0?null:Number(lines[countIndex-1]);
+  const dateText=lines.find(line=>/^\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4}$/i.test(line));
+  const date=dateText?new Date(dateText+' 00:00:00 UTC'):null;
+  const listDate=date&&!Number.isNaN(date.getTime())?date.toISOString().slice(0,10):null;
+  const start=lines.findIndex((line,index)=>index>countIndex&&/^\d+ categories? · \d+ brands? · \d+ countries?$/i.test(line));
+  const anchors=[];
+  for(let i=Math.max(0,start+1);i<lines.length;i++)if(/^\d{4,}$/.test(lines[i])&&lines[i+1]&&lines[i-2]&&lines[i-1])anchors.push(i);
+  const offers=[],issues=[],seen=new Set();
+  for(let i=0;i<anchors.length;i++){
+    const at=anchors[i],id=lines[at],name=lines[at+1],category=lines[at-1],next=anchors[i+1],end=next?next-(lines[next-2]===lines[next+1]?2:1):lines.length,block=lines.slice(at+2,end),countries=block.filter(x=>/^[A-Z]{2}$/.test(x)),extra=block.find(x=>/^\+\d+$/.test(x));
+    if(seen.has(id)){issues.push({offerId:id,reason:'ID repetido na colagem'});continue}seen.add(id);
+    offers.push({offerId:id,productName:name,productKey:normalize(name),thumbnailUrl:null,badges:badgeFlags(''),countriesVisible:[...new Set(countries)],additionalCountryCount:extra?Number(extra.slice(1)):0,fullCountries:null,payout:{value:null,currency:'USD',raw:''},...structuredDetails(block.filter(x=>!/^[A-Z]{2}$/.test(x)&&!/^\+\d+$/.test(x)&&!/^GURUMEDIA$/i.test(x)&&!/^CLICK ANY CARD/i.test(x)).join(' · ')),category,sourceFormat:'gurumedia-info',infoOrigin:true,availableFields:{payout:false,rawDetails:false,thumbnailUrl:false,countries:true,badges:false,badgeBrandOk:false,category:true},sourceOrder:i+1});
+  }
+  if(!listDate)issues.push({reason:'Data da lista não reconhecida.'});
+  if(declaredCount===null||declaredCount!==offers.length)issues.push({reason:`A fonte declara ${declaredCount??'quantidade desconhecida'} ofertas, mas ${offers.length} foram interpretadas.`});
+  if(start<0)issues.push({reason:'Cabeçalho da lista não reconhecido.'});
+  return {offers,declaredCount,parsedCount:offers.length,issues,valid:!!listDate&&start>=0&&declaredCount===offers.length&&offers.length>0&&!issues.length,captureScope:'daily-info',scopeLabel:'GuruMedia.info · lista diária',sourceFormat:'gurumedia-info',listDate};
+}
 export function parseTopPerformers(raw=''){
-  const lines=linesFrom(raw),declaredCount=declaredOfferCount(raw),header=captureHeader(lines);if(lines.some(line=>/^#\d+$/.test(line))&&lines.some(line=>/^Full Details\s*→?$/.test(line)))return {...parseOfferHub(lines,declaredCount),captureScope:'offer-hub',scopeLabel:'Offer Hub'};const scope=header.scope,sourceFormat=scope?.key==='ecommerce'?'gurumedia-ecommerce':scope?.key==='top-performers'?'top-performers':'gurumedia-category',anchors=[];
+  const lines=linesFrom(raw);if(lines.some(line=>/^Daily Added Offers$/i.test(line)))return parseDailyInfo(lines);const declaredCount=declaredOfferCount(raw),header=captureHeader(lines);if(lines.some(line=>/^#\d+$/.test(line))&&lines.some(line=>/^Full Details\s*→?$/.test(line)))return {...parseOfferHub(lines,declaredCount),captureScope:'offer-hub',scopeLabel:'Offer Hub'};const scope=header.scope,sourceFormat=scope?.key==='ecommerce'?'gurumedia-ecommerce':scope?.key==='top-performers'?'top-performers':'gurumedia-category',anchors=[];
   for(let index=0;index<lines.length;index++){const match=lines[index].match(/^(.+?)#(\d+)$/);if(match)anchors.push({index,anchorName:match[1].trim(),offerId:match[2]})}
   const offers=[],issues=[],seen=new Set();
   for(let position=0;position<anchors.length;position++){
@@ -68,7 +89,7 @@ export function compareCollections(current=[],previous=[],knownOfferIds=[]){
   const count=movement=>entries.filter(item=>item.movement===movement).length,changed=field=>changes.filter(item=>item.field===field).length;
   return {entries,changes,summary:{new:count('new'),remained:count('up')+count('down')+count('same'),up:count('up'),down:count('down'),same:count('same'),exited:count('exited'),returned:count('returned'),payoutChanges:changed('payout'),countryChanges:changed('countriesVisible')+changed('additionalCountryCount'),badgeChanges:changed('badges')}};
 }
-export function mergeOffer(existing,offer,{collectionId,capturedAt,movement,positionDelta=null}){const merged={...existing,...offer,firstSeenAt:existing?.firstSeenAt||capturedAt,lastSeenAt:capturedAt,presentInLatestCollection:true,latestCollectionId:collectionId,latestSourceOrder:offer.sourceOrder,latestMovement:movement,positionDelta},available=offer.availableFields||{};if(existing&&available.payout===false)merged.payout=existing.payout;if(existing&&available.rawDetails===false){for(const key of['rawDetails','pageLanguage','variant','ctcValue','ctcCurrency','flags'])merged[key]=existing[key]}if(existing&&available.thumbnailUrl===false)merged.thumbnailUrl=existing.thumbnailUrl;if(existing&&available.badgeBrandOk===false)merged.badges={...offer.badges,brandOk:!!existing.badges?.brandOk};if(existing&&available.category===false)merged.category=existing.category;return merged}
+export function mergeOffer(existing,offer,{collectionId,capturedAt,movement,positionDelta=null}){const merged={...existing,...offer,firstSeenAt:existing?.firstSeenAt||capturedAt,lastSeenAt:capturedAt,presentInLatestCollection:true,latestCollectionId:collectionId,latestSourceOrder:offer.sourceOrder,latestMovement:movement,positionDelta},available=offer.availableFields||{};if(existing&&available.payout===false)merged.payout=existing.payout;if(existing&&available.rawDetails===false){for(const key of['rawDetails','pageLanguage','variant','ctcValue','ctcCurrency','flags'])merged[key]=existing[key]}if(existing&&available.thumbnailUrl===false)merged.thumbnailUrl=existing.thumbnailUrl;if(existing&&available.badges===false)merged.badges=existing.badges;else if(existing&&available.badgeBrandOk===false)merged.badges={...offer.badges,brandOk:!!existing.badges?.brandOk};if(existing&&available.category===false)merged.category=existing.category;if(existing&&offer.sourceFormat==='gurumedia-info'&&existing.fullCountries)merged.fullCountries=existing.fullCountries;return merged}
 export function markExited(existing,{collectionId,capturedAt}){return {...existing,presentInLatestCollection:false,latestCollectionId:collectionId,latestMovement:'exited',lastMovementAt:capturedAt}}
 export function latestSeenIndex(offers=[],snapshots=[]){const index=new Map();for(const offer of offers){const offerId=String(offer?.offerId||''),capturedAt=offer?.lastSeenAt;if(offerId&&capturedAt)index.set(offerId,capturedAt)}for(const snapshot of snapshots){const offerId=String(snapshot?.offerId||''),capturedAt=snapshot?.capturedAt;if(!offerId||!capturedAt)continue;const current=index.get(offerId);if(!current||String(capturedAt)>String(current))index.set(offerId,capturedAt)}return index}
 export function appendDecision(current,status,notes,capturedAt=new Date().toISOString()){const statuses=[...new Set((Array.isArray(status)?status:[status]).map(value=>String(value??'').trim()).filter(Boolean))];if(!statuses.length)statuses.push('Não definido');const primaryStatus=statuses[0],history=[...(current?.history||[]),{status:primaryStatus,statuses:[...statuses],notes,capturedAt}];return {offerId:current?.offerId,currentStatus:primaryStatus,currentStatuses:statuses,notes,updatedAt:capturedAt,history}}

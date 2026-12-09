@@ -39,3 +39,16 @@ test('diary cap follows actual space, not page scroll, and leaves the data untou
   assert.equal(dom.get('#productBody').innerHTML,body);assert.equal(JSON.stringify(snapshot),before);
   listeners.get('resize')();view.dispose();assert.equal(frames.size,0);assert.equal(disconnected,true);assert.equal(listeners.size,0);
 });
+
+test('ao abrir exibe o fim do Diário e a roda movimenta a página',async()=>{
+  const dom=createRoot(),frames=[],scrolls=[];
+  const window={requestAnimationFrame(fn){frames.push(fn);return frames.length},scrollBy:arg=>scrolls.push(arg),addEventListener(){},removeEventListener(){}};
+  const context=vm.createContext({window});
+  for(const file of ['domain.js','view.js'])vm.runInContext(await readFile(new URL('../src/product-diary/'+file,import.meta.url),'utf8'),context);
+  const wrap=dom.get('#productTableWrap');wrap.scrollHeight=900;wrap.scrollTop=0;
+  const snapshot={sheetName:'Teste',rows:[],displayRows:[],manualSalesByDate:new Map(),summary:null};
+  const view=window.ProductDiaryView.mount({root:dom.root,domain:window.ProductDiaryDomain,format,getSnapshot:()=>snapshot,actions:{setTitle(){}}});
+  view.render('Teste');assert.equal(wrap.scrollTop,900);
+  let prevented=false;wrap.onwheel({cancelable:true,deltaY:2,deltaMode:1,preventDefault(){prevented=true}});
+  assert.equal(prevented,true);assert.equal(scrolls[0].top,32);
+});

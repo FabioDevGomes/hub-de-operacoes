@@ -49,6 +49,6 @@ test('Google Ads history renders the saved Pre-Sell address as a new-tab link in
   const renderer=source.slice(start,end);
   assert.match(renderer,/href="\$\{escapeHtml\(campaignFinalUrl\)\}" target="_blank"/);
   assert.match(renderer,/title="URL final da Pre-Sell registrada no Hub"/);
-  assert.match(renderer,/URL final não encontrada nos registros disponíveis/);
+  assert.match(renderer,/URL completa indisponível/);
   assert.doesNotMatch(renderer,/ID Google Ads/);
 });

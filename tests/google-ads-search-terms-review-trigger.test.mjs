@@ -75,3 +75,13 @@ test('an evaluation without imported AI analysis still opens the review modal', 
   assert.match(html, /<button class="google-ads-search-terms-ai-decision is-clickable is-empty"[^>]*data-google-ads-search-terms-review=/);
   assert.match(html, />Sem análise importada<\/button>/);
 });
+
+test('positive keyword review marks the row and progress, distinguishing existing keywords', () => {
+  for (const [reasonCode, label] of [['verified', 'Palavra-chave positiva adicionada'], ['already_present', 'Palavra-chave positiva já presente']]) {
+    const html = renderGoogleAdsSearchTermsResults({ reports, recommendations: periodRecommendations, reviewEnabled: true, groupingMode: 'period', showGroupingControl: true,
+      reviewStates: new Map([[termId, { status: 'positive', reasonCode, completedAtUtc: '2026-11-07T16:00:00.000Z' }]]) });
+    assert.match(html, /google-ads-search-terms-reviewed-row/);
+    assert.match(html, /1 de 1 termos exibidos concluídos/);
+    assert.ok(html.includes(label));
+  }
+});

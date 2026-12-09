@@ -41,8 +41,8 @@ foreach ($invalidHosts as $input) {
 
 $entries = tracking_domains_input_entries('Example.com', true);
 expect_tracking_domains_same([
-    ['page_host' => 'example.com', 'origin' => 'https://example.com', 'product_key' => null, 'product_label' => null],
-    ['page_host' => 'www.example.com', 'origin' => 'https://www.example.com', 'product_key' => null, 'product_label' => null],
+    ['page_host' => 'example.com', 'origin' => 'https://example.com', 'product_key' => null, 'product_label' => null, 'platform' => 'clickbank', 'offer_id' => null],
+    ['page_host' => 'www.example.com', 'origin' => 'https://www.example.com', 'product_key' => null, 'product_label' => null, 'platform' => 'clickbank', 'offer_id' => null],
 ], $entries, 'The explicit www option should add the exact second HTTPS host.');
 expect_tracking_domains_same(1, count(tracking_domains_input_entries('www.example.com', true)), 'A supplied www host must not become www.www.');
 expect_tracking_domains_same(

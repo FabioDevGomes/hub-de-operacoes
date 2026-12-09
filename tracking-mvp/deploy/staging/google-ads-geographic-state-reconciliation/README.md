@@ -1,0 +1,3 @@
+# Conciliação geográfica por estado
+
+Envie somente `hostinger-private-tools/google-ads-readonly-service.php` para `/home/u572283517/domains/travenzo.shop/domains/travenzo.shop/private-tools/google-ads-readonly-service.php`. O arquivo é privado e substitui a versão instalada. Publique o serviço antes de usar o Hub atualizado. Não há SQL nem mudança de configuração. Após publicar, recarregue o Hub e execute Atualizar dados agora. Os relatórios anteriores são preservados.

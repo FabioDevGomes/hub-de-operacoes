@@ -50,8 +50,9 @@ try {
   assert.equal((await startGuruMediaCampaignDelivery('33109')).id, delivery.id, 'a entrega existente só pode ser retomada depois que a Curadoria salvar o link');
 
   createCampaignDelivery({ platformCode: 'GM', offerKey: 'another-offer', offerName: 'Other offer', productName: 'Other product', countries: ['US'] }, localStorage);
-  await assert.rejects(saveGuruMediaCanonicalProductName('33109', 'Other product'), /outra oferta/);
-  assert.equal((await OfferStorage.getByKey(OfferStorage.STORES.offers, '33109')).canonicalProductName, 'ClearVue Plus Dental');
+  await saveGuruMediaCanonicalProductName('33109', 'Other product');
+  assert.equal((await OfferStorage.getByKey(OfferStorage.STORES.offers, '33109')).canonicalProductName, 'Other product');
+  assert.equal(getCampaignDelivery(delivery.id, localStorage).productName, 'Other product');
   await assert.rejects(saveGuruMediaCanonicalProductName('33109', 'x'.repeat(101)), /até 100 caracteres/);
   await assert.rejects(saveGuruMediaAffiliateUrl('33109', 'javascript:alert(1)'), /URL HTTP ou HTTPS válida/);
 } finally {

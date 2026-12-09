@@ -1,3 +1,4 @@
+import {RESULT_TYPES} from '../trends-domain.mjs';
 import {isSalesPageType} from './sales-page-type.mjs?v=3';
 import {isBrandBidding,withBrandBidding} from './brand-bidding.mjs?v=1';
 import {isClickBankCommissionUsd,parseClickBankCommissionUsd} from '../../campaign-delivery/commission-domain.mjs?v=1';
@@ -14,7 +15,7 @@ export function configureClickBankCentral(bridge){
   curationBridges.clickbank=bridge;
 }
 
-const DECISION_VALUES = new Set(['Não definido', 'Subir campanha', 'Campanha no ar', 'Revisar', 'Solicitação Enviada', 'Precisa de aprovação', 'VSL', 'Ocultar']);
+const DECISION_VALUES = new Set(['Não definido','Subir campanha','Campanha no ar','Revisar','Ocultar','App','DTC','Solicitação enviada','Acesso indisponível','Produto testado','VSL','Precisa de VPN','Coletar dados','Coleta de imagens','Coleta concluída','Descartar','Solicitação Enviada','Precisa de aprovação']);
 const PAGE_CLASSIFICATIONS = new Set(['review','cookies','vsl']);
 const MARKET_SCOPES = new Set(['world','one-country','some-countries']);
 const MAX_TREND_SEARCH_HISTORY = 10000;
@@ -136,6 +137,7 @@ function validOfferRecord(storeName, record) {
       (record.commissionUsd == null || isClickBankCommissionUsd(record.commissionUsd)) &&
       (record.canonicalProductName == null || (typeof record.canonicalProductName === 'string' && record.canonicalProductName.trim().length > 0 && record.canonicalProductName.length <= 200)) &&
       (record.affiliateLink == null || normalizeAffiliateLink(record.affiliateLink) === record.affiliateLink) &&
+      ['trendsChartImage','trendsChartImage2'].every(field => record[field] == null || (record[field] instanceof Blob && ['image/png','image/jpeg','image/webp'].includes(record[field].type) && record[field].size > 0 && record[field].size <= 3*1024*1024 && typeof record[field+'CapturedAt'] === 'string' && Number.isFinite(Date.parse(record[field+'CapturedAt'])))) &&
       (record.dtcCountryCapture == null || (record.dtcCountryCapture.source === 'clickbank-dtc-checkout' &&
         typeof record.dtcCountryCapture.productName === 'string' && record.dtcCountryCapture.productName.trim().length > 0 &&
         record.dtcCountryCapture.productName.length <= 200 && typeof record.dtcCountryCapture.capturedAt === 'string' &&
@@ -149,7 +151,7 @@ function validOfferRecord(storeName, record) {
       (record.searchHistory == null || (Array.isArray(record.searchHistory) && record.searchHistory.length <= MAX_TREND_SEARCH_HISTORY && record.searchHistory.every(validTrendSearch))) &&
       (record.lastSearchedAt == null || (typeof record.lastSearchedAt === 'string' && Number.isFinite(Date.parse(record.lastSearchedAt)))) &&
       record.assessments.every(item => item && typeof item.assessmentId === 'string' && item.assessmentId.length <= 160 &&
-        ['up','stable','down','point_peak','low_volume','no_data','inconclusive'].includes(item.status) &&
+        Object.values(RESULT_TYPES).includes(item.status) &&
         Array.isArray(item.countries) && item.countries.length <= 250 && item.countries.every(code => typeof code === 'string' && /^[A-Z]{2}$/.test(code)) &&
         (item.productAge === null || item.productAge === 'new' || item.productAge === 'old') &&
         typeof item.searchTerm === 'string' && item.searchTerm.length <= 1000 &&
@@ -198,6 +200,13 @@ export async function putOfferRecord(storeName, record) {
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error);
   });
+}
+
+export async function saveKeywordCandidateReason(identity,type,term,reason,setReason){
+ if(!identity||typeof setReason!=='function')throw Error('Metadados indisponíveis.');
+ const transform=previous=>{const next=setReason({manualCountries:[],...previous,...identity},type,term,reason);if(!validOfferRecord(STORES.offerMetadata,next))throw Error('Motivo inválido.');return next};
+ if(curationBridges.clickbank){const [saved]=await curationBridges.clickbank.updateClickBankRecords([{store:STORES.offerMetadata,key:identity.offerKey,transform}]);return saved}
+ const db=await openDB();return new Promise((resolve,reject)=>{const tx=db.transaction(STORES.offerMetadata,'readwrite'),store=tx.objectStore(STORES.offerMetadata),request=store.get(identity.offerKey);let saved;request.onsuccess=()=>{try{saved=transform(request.result);store.put(saved)}catch{tx.abort()}};tx.oncomplete=()=>resolve(saved);tx.onerror=()=>reject(tx.error||Error('Não foi possível salvar o motivo.'));tx.onabort=()=>reject(tx.error||Error('Não foi possível salvar o motivo.'))});
 }
 
 // Patch only the affiliate URL on the latest metadata, preserving manual countries and other fields.
@@ -373,13 +382,25 @@ export async function putDecision(record) {
   });
 }
 
+const CHART_FIELDS=['trendsChartImage','trendsChartImage2'];
+function validateChart(field,image){if(!CHART_FIELDS.includes(field)||!(image instanceof Blob)||!['image/png','image/jpeg','image/webp'].includes(image.type)||!image.size||image.size>3*1024*1024)throw Error('Imagem inválida ou maior que 3 MB.')}
+export async function saveClickBankTrendChart(identity,field,image){
+ if(!identity?.offerKey)throw Error('Oferta indisponível.');validateChart(field,image);const transform=previous=>{const next={manualCountries:[],...previous,...identity,[field]:image,[field+'CapturedAt']:new Date().toISOString()};if(!validOfferRecord(STORES.offerMetadata,next))throw Error('Metadados inválidos.');return next};
+ if(curationBridges.clickbank){const [saved]=await curationBridges.clickbank.updateClickBankRecords([{store:STORES.offerMetadata,key:identity.offerKey,transform}]);return saved}
+ const db=await openDB();return new Promise((resolve,reject)=>{const tx=db.transaction(STORES.offerMetadata,'readwrite'),store=tx.objectStore(STORES.offerMetadata),request=store.get(identity.offerKey);let saved;request.onsuccess=()=>{try{saved=transform(request.result);store.put(saved)}catch{tx.abort()}};tx.oncomplete=()=>resolve(saved);tx.onerror=()=>reject(tx.error||Error('Não foi possível salvar a imagem.'));tx.onabort=()=>reject(tx.error||Error('Não foi possível salvar a imagem.'))});
+}
+async function chartToBackup(image){const bytes=new Uint8Array(await image.arrayBuffer());let data='';for(let i=0;i<bytes.length;i+=32768)data+=String.fromCharCode(...bytes.subarray(i,i+32768));return 'data:'+image.type+';base64,'+btoa(data)}
+function chartFromBackup(value){if(typeof value!=='string'||!/^data:image\/(png|jpeg|webp);base64,(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)||value.length>4194350)throw Error('Imagem do backup inválida.');const [header,data]=value.split(',');const bytes=Uint8Array.from(atob(data),c=>c.charCodeAt(0));const image=new Blob([bytes],{type:header.slice(5,header.indexOf(';'))});validateChart('trendsChartImage',image);return image}
+async function backupCharts(records){return Promise.all(records.map(async item=>{const next={...item};for(const field of CHART_FIELDS)if(next[field] instanceof Blob)next[field]=await chartToBackup(next[field]);return next}))}
+function restoreCharts(payload){if(!Array.isArray(payload?.offerMetadata))return payload;return {...payload,offerMetadata:payload.offerMetadata.map(item=>{const next={...item};for(const field of CHART_FIELDS)if(next[field]!=null){if(next[field] instanceof Blob)validateChart(field,next[field]);else next[field]=chartFromBackup(next[field])}return next})}}
+
 export async function exportBackup() {
   return {
     format: BACKUP_FORMAT,
     schemaVersion: DB_VERSION,
     exportedAt: new Date().toISOString(),
     captures: await getAll(),
-    offerMetadata: await getAll(STORES.offerMetadata),
+    offerMetadata: await backupCharts(await getAll(STORES.offerMetadata)),
     trends: await getAll(STORES.trends),
     images: await getAll(STORES.images),
     decisions: await getAll(STORES.decisions),
@@ -455,7 +476,7 @@ function mergeDecisionRecord(existing, incoming) {
 }
 
 export async function mergeBackup(payload) {
-  const backup = validateBackup(payload);
+  const backup = validateBackup(restoreCharts(payload));
   if(curationBridges.clickbank){
     if(typeof curationBridges.clickbank.mergeClickBankBackup!=='function')throw new Error('Importação central indisponível.');
     return curationBridges.clickbank.mergeClickBankBackup(backup,mergeDecisionRecord);

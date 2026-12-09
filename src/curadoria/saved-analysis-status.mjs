@@ -19,6 +19,7 @@ export function hasSavedAnalysisInput({ trend = null, metadata = null } = {}) {
     metadata.commissionUsd,
     metadata.canonicalProductName,
     metadata.affiliateLink,
+    metadata.affiliateUrl,
     metadata.dtcCountryCapture,
   ].some(hasValue);
 }

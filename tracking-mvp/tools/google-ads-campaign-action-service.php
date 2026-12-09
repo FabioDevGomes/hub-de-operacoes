@@ -6,6 +6,7 @@ declare(strict_types=1);
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'google-ads-readonly-service.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'google-ads-campaign-pause-email-service.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'google-ads-campaign-duplication-service.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'google-ads-device-bid-service.php';
 
 function hub_google_ads_campaign_actions_enabled(array $config): bool
 {
@@ -29,6 +30,85 @@ function hub_google_ads_campaign_write_manager_customer_ids(array $config): arra
 function hub_google_ads_campaign_manager_is_allowed(array $config, string $managerId): bool
 {
     return in_array($managerId, hub_google_ads_campaign_write_manager_customer_ids($config), true);
+}
+
+/** Remove one identified ad and verify its status; no campaign or group is changed. */
+function hub_google_ads_exclude_campaign_location(array $config, array $payload): array
+{
+    $keys = array_keys($payload); sort($keys, SORT_STRING);
+    if ($keys !== ['campaign_id', 'campaign_name', 'confirm', 'customer_id', 'location_id', 'location_type', 'manager_customer_id', 'operation']
+        || ($payload['operation'] ?? '') !== 'exclude_campaign_location' || ($payload['confirm'] ?? null) !== true) throw new HubGoogleAdsApiException('invalid_payload', 400);
+    $manager = hub_google_ads_valid_customer_id($payload['manager_customer_id']);
+    $customer = hub_google_ads_valid_customer_id($payload['customer_id']);
+    foreach (['campaign_id', 'location_id'] as $field) if (!is_string($payload[$field]) || preg_match('/^[1-9][0-9]{0,19}$/D', $payload[$field]) !== 1) throw new HubGoogleAdsApiException('invalid_payload', 400);
+    $name = $payload['campaign_name']; $type = $payload['location_type'];
+    if ($manager === null || $customer === null || !is_string($name) || trim($name) !== $name || $name === '' || strlen($name) > 255 || !in_array($type, ['city', 'region', 'country'], true)) throw new HubGoogleAdsApiException('invalid_payload', 400);
+    if (!hub_google_ads_campaign_actions_enabled($config)) throw new HubGoogleAdsApiException('campaign_writes_disabled', 403);
+    if (!hub_google_ads_campaign_manager_is_allowed($config, $manager)) throw new HubGoogleAdsApiException('campaign_account_not_allowed', 403);
+    $token = hub_google_ads_access_token(hub_google_ads_credentials());
+    if (!hub_google_ads_campaign_customer_is_active_child($token, $manager, $customer)) throw new HubGoogleAdsApiException('campaign_account_not_allowed', 403);
+    $campaign = $payload['campaign_id']; $location = $payload['location_id'];
+    $current = hub_google_ads_campaign_action_read($token, $manager, $customer, $campaign);
+    if (($current['name'] ?? '') !== $name || !in_array($current['status'] ?? '', ['ENABLED', 'PAUSED'], true)) throw new HubGoogleAdsApiException('campaign_status_changed', 409);
+    $geo = hub_google_ads_search($customer, 'SELECT geo_target_constant.id, geo_target_constant.status, geo_target_constant.target_type FROM geo_target_constant WHERE geo_target_constant.id = ' . $location . ' LIMIT 2', $token, $manager);
+    $target = $geo[0]['geoTargetConstant'] ?? [];
+    $allowedTypes = ['city' => ['City'], 'region' => ['State', 'Province', 'Region'], 'country' => ['Country']];
+    if (count($geo) !== 1 || (string)($target['id'] ?? '') !== $location || ($target['status'] ?? '') !== 'ENABLED' || !in_array($target['targetType'] ?? '', $allowedTypes[$type], true)) throw new HubGoogleAdsApiException('invalid_payload', 400);
+    $resource = 'geoTargetConstants/' . $location;
+    $query = 'SELECT campaign_criterion.negative, campaign_criterion.status, campaign_criterion.location.geo_target_constant FROM campaign_criterion WHERE campaign.id = ' . $campaign . " AND campaign_criterion.type = LOCATION AND campaign_criterion.status != 'REMOVED' LIMIT 10001";
+    $read = static function () use ($customer, $query, $token, $manager, $resource): bool {
+        $rows = hub_google_ads_search($customer, $query, $token, $manager);
+        if (count($rows) > 10000) throw new HubGoogleAdsApiException('google_ads_request_rejected', 502);
+        foreach ($rows as $row) { $criterion = $row['campaignCriterion'] ?? []; if (($criterion['negative'] ?? false) === true && ($criterion['location']['geoTargetConstant'] ?? '') === $resource) return true; }
+        return false;
+    };
+    $changed = false;
+    if (!$read()) {
+        $response = hub_google_ads_api_request('POST', 'customers/' . $customer . '/campaignCriteria:mutate', $token, json_encode(['operations' => [['create' => ['campaign' => 'customers/' . $customer . '/campaigns/' . $campaign, 'negative' => true, 'location' => ['geoTargetConstant' => $resource]]]]], JSON_UNESCAPED_SLASHES), $manager);
+        $changed = true;
+        if (count($response['results'] ?? []) !== 1) throw new HubGoogleAdsApiException('location_exclusion_unverified', 502);
+        try { $verified = $read(); } catch (Throwable $error) { throw new HubGoogleAdsApiException('location_exclusion_unverified', 502); }
+        if (!$verified) throw new HubGoogleAdsApiException('location_exclusion_unverified', 502);
+    }
+    return ['ok' => true, 'operation' => 'exclude_campaign_location', 'verified' => true, 'changed' => $changed, 'customer_id' => $customer, 'campaign_id' => $campaign, 'location_id' => $location, 'location_type' => $type];
+}
+
+function hub_google_ads_remove_policy_ad(array $config, array $payload): array
+{
+    $keys = array_keys($payload); sort($keys, SORT_STRING);
+    if ($keys !== ['ad_group_id', 'ad_id', 'campaign_id', 'confirm', 'customer_id', 'manager_customer_id', 'operation']
+        || ($payload['operation'] ?? null) !== 'remove_policy_ad' || ($payload['confirm'] ?? null) !== true) {
+        throw new HubGoogleAdsApiException('invalid_payload', 400);
+    }
+    $manager = hub_google_ads_valid_customer_id($payload['manager_customer_id']);
+    $customer = hub_google_ads_valid_customer_id($payload['customer_id']);
+    foreach (['campaign_id', 'ad_group_id', 'ad_id'] as $key) {
+        if (!is_string($payload[$key]) || preg_match('/^[1-9][0-9]{0,19}$/D', $payload[$key]) !== 1) throw new HubGoogleAdsApiException('invalid_payload', 400);
+    }
+    if ($manager === null || $customer === null) throw new HubGoogleAdsApiException('invalid_payload', 400);
+    if (!hub_google_ads_campaign_actions_enabled($config)) throw new HubGoogleAdsApiException('campaign_writes_disabled', 403);
+    if (!hub_google_ads_campaign_manager_is_allowed($config, $manager)) throw new HubGoogleAdsApiException('campaign_account_not_allowed', 403);
+    $token = hub_google_ads_access_token(hub_google_ads_credentials());
+    if (!hub_google_ads_campaign_customer_is_active_child($token, $manager, $customer)) throw new HubGoogleAdsApiException('campaign_account_not_allowed', 403);
+    $campaign = $payload['campaign_id']; $group = $payload['ad_group_id']; $ad = $payload['ad_id'];
+    $resource = 'customers/' . $customer . '/adGroupAds/' . $group . '~' . $ad;
+    $query = 'SELECT campaign.id, ad_group.id, ad_group_ad.ad.id, ad_group_ad.status FROM ad_group_ad WHERE campaign.id = ' . $campaign . ' AND ad_group.id = ' . $group . ' AND ad_group_ad.ad.id = ' . $ad . ' LIMIT 2';
+    $read = static function () use ($customer, $query, $token, $manager, $campaign, $group, $ad): string {
+        $rows = hub_google_ads_search($customer, $query, $token, $manager);
+        if (count($rows) !== 1 || (string)($rows[0]['campaign']['id'] ?? '') !== $campaign || (string)($rows[0]['adGroup']['id'] ?? '') !== $group || (string)($rows[0]['adGroupAd']['ad']['id'] ?? '') !== $ad) throw new HubGoogleAdsApiException('ad_not_found', 404);
+        return (string)($rows[0]['adGroupAd']['status'] ?? '');
+    };
+    $status = $read();
+    $changed = false;
+    if ($status !== 'REMOVED') {
+        if (!in_array($status, ['ENABLED', 'PAUSED'], true)) throw new HubGoogleAdsApiException('ad_status_changed', 409);
+        $result = hub_google_ads_api_request('POST', 'customers/' . $customer . '/adGroupAds:mutate', $token, json_encode(['operations' => [['remove' => $resource]]], JSON_UNESCAPED_SLASHES), $manager);
+        $changed = true;
+        if (count($result['results'] ?? []) !== 1 || ($result['results'][0]['resourceName'] ?? '') !== $resource) throw new HubGoogleAdsApiException('ad_removal_unverified', 502);
+        try { $status = $read(); } catch (Throwable $error) { throw new HubGoogleAdsApiException('ad_removal_unverified', 502); }
+        if ($status !== 'REMOVED') throw new HubGoogleAdsApiException('ad_removal_unverified', 502);
+    }
+    return ['ok' => true, 'schema_version' => 1, 'operation' => 'remove_policy_ad', 'verified' => true, 'changed' => $changed, 'customer_id' => $customer, 'campaign_id' => $campaign, 'ad_group_id' => $group, 'ad_id' => $ad, 'status' => 'REMOVED', 'verified_at_utc' => gmdate('Y-m-d\TH:i:s\Z')];
 }
 
 /** Check current manager hierarchy, so new active advertiser accounts are included automatically. */
@@ -168,20 +248,7 @@ function hub_google_ads_campaign_cpa_commission_from_name(string $name): ?array
 /** Read the account currency plus the direct campaign-level target CPA. */
 function hub_google_ads_campaign_target_cpa_read(string $accessToken, string $managerId, string $customerId, string $campaignId, ?string $knownCurrencyCode = null): array
 {
-    if ($knownCurrencyCode === null) {
-        $customerRows = hub_google_ads_search($customerId, 'SELECT customer.id, customer.currency_code FROM customer LIMIT 2', $accessToken, $managerId);
-        if (count($customerRows) !== 1 || !is_array($customerRows[0]['customer'] ?? null)) {
-            throw new HubGoogleAdsApiException('google_ads_request_rejected', 502);
-        }
-        $customer = $customerRows[0]['customer'];
-        if ((string)($customer['id'] ?? '') !== $customerId || !is_string($customer['currencyCode'] ?? null)) {
-            throw new HubGoogleAdsApiException('google_ads_request_rejected', 502);
-        }
-        $currencyCode = strtoupper($customer['currencyCode']);
-    } else {
-        $currencyCode = strtoupper($knownCurrencyCode);
-    }
-    $query = 'SELECT campaign.id, campaign.name, campaign.status, campaign.advertising_channel_type, campaign.bidding_strategy_type, campaign.bidding_strategy, campaign.target_cpa.target_cpa_micros, campaign.maximize_conversions.target_cpa_micros FROM campaign WHERE campaign.id = '
+    $query = 'SELECT customer.id, customer.currency_code, campaign.id, campaign.name, campaign.status, campaign.advertising_channel_type, campaign.bidding_strategy_type, campaign.bidding_strategy, campaign.target_cpa.target_cpa_micros, campaign.maximize_conversions.target_cpa_micros FROM campaign WHERE campaign.id = '
         . $campaignId . ' LIMIT 2';
     $rows = hub_google_ads_search($customerId, $query, $accessToken, $managerId);
     if (!$rows) throw new HubGoogleAdsApiException('campaign_not_found', 404);
@@ -189,6 +256,12 @@ function hub_google_ads_campaign_target_cpa_read(string $accessToken, string $ma
         throw new HubGoogleAdsApiException('google_ads_request_rejected', 502);
     }
     $campaign = $rows[0]['campaign'];
+    $customer = $rows[0]['customer'] ?? null;
+    if (!is_array($customer) || (string)($customer['id'] ?? '') !== $customerId || !is_string($customer['currencyCode'] ?? null)) {
+        throw new HubGoogleAdsApiException('google_ads_request_rejected', 502);
+    }
+    $currencyCode = strtoupper($customer['currencyCode']);
+    if ($knownCurrencyCode !== null && $currencyCode !== strtoupper($knownCurrencyCode)) throw new HubGoogleAdsApiException('google_ads_request_rejected', 502);
     $strategy = $campaign['biddingStrategyType'] ?? '';
     $targetMicros = $strategy === 'TARGET_CPA'
         ? ($campaign['targetCpa']['targetCpaMicros'] ?? null)
@@ -256,7 +329,7 @@ function hub_google_ads_campaign_budget_currency_digits(string $currency): int
 function hub_google_ads_campaign_budget_target_micros(string $currentMicros, string $currency, string $direction, int $percentage = 5): int
 {
     $current = (int)$currentMicros;
-    if ($current <= 0 || $current > 9007199254740991 || !in_array($percentage, [5, 10], true)) throw new HubGoogleAdsApiException('invalid_payload', 400);
+    if ($current <= 0 || $current > 9007199254740991 || !in_array($direction, ['increase', 'decrease'], true) || !(in_array($percentage, [5, 10], true) || ($direction === 'increase' && in_array($percentage, [20, 50], true)))) throw new HubGoogleAdsApiException('invalid_payload', 400);
     $digits = hub_google_ads_campaign_budget_currency_digits($currency);
     $quantum = (int)(10 ** (6 - $digits));
     $factor = $direction === 'increase' ? 100 + $percentage : 100 - $percentage;
@@ -290,7 +363,7 @@ function hub_google_ads_campaign_daily_budget_adjust(array $config, array $paylo
         || !is_string($expectedMicros) || preg_match('/^[1-9][0-9]{0,15}$/D', $expectedMicros) !== 1
         || !is_string($expectedResource) || preg_match('/^customers\/' . $customerId . '\/campaignBudgets\/[1-9][0-9]{0,19}$/D', $expectedResource) !== 1
         || !is_string($expectedCurrency) || preg_match('/^[A-Z]{3}$/D', $expectedCurrency) !== 1
-        || !is_int($percentage) || !in_array($percentage, [5, 10], true)
+        || !is_int($percentage) || !(in_array($percentage, [5, 10], true) || ($direction === 'increase' && in_array($percentage, [20, 50], true)))
         || !in_array($direction, ['increase', 'decrease'], true)) {
         throw new HubGoogleAdsApiException('invalid_payload', 400);
     }
@@ -389,7 +462,7 @@ function hub_google_ads_campaign_target_cpa_adjust(array $config, array $payload
         || !is_string($sourceCurrency) || !in_array($sourceCurrency, ['USD', 'BRL'], true)
         || !is_string($expectedCurrency) || !in_array($expectedCurrency, ['USD', 'BRL'], true)
         || !in_array($direction, ['increase', 'decrease'], true)
-        || !is_string($stepValue) || !in_array($stepValue, ['2', '4'], true)
+        || !is_string($stepValue) || !in_array($stepValue, ['2', '4', '6', '8'], true) || ($direction === 'decrease' && $stepValue === '8')
         || (!is_string($rateValue) && !is_int($rateValue) && !is_float($rateValue)) || !is_numeric($rateValue)) {
         throw new HubGoogleAdsApiException('invalid_payload', 400);
     }
@@ -428,10 +501,10 @@ function hub_google_ads_campaign_target_cpa_adjust(array $config, array $payload
     } elseif ($sourceCurrency === 'BRL' && $expectedCurrency === 'USD') {
         $targetCommissionCents = (int)round($sourceCents / $rate, 0, PHP_ROUND_HALF_UP);
     } else {
-        throw new HubGoogleAdsApiException('campaign_target_cpa_currency_mismatch', 409);
+        throw new HubGoogleAdsApiException('campaign_target_cpa_conversion_mismatch', 409);
     }
     if ($targetCommissionCents <= 0 || (string)$targetCommissionCents !== $expectedTargetCents) {
-        throw new HubGoogleAdsApiException('campaign_target_cpa_currency_mismatch', 409);
+        throw new HubGoogleAdsApiException('campaign_target_cpa_conversion_mismatch', 409);
     }
     $stepPercentagePoints = (int)$stepValue;
     $deltaCents = (int)round($targetCommissionCents * $stepPercentagePoints / 100, 0, PHP_ROUND_HALF_UP);
@@ -936,10 +1009,23 @@ function hub_google_ads_campaign_creation_customer_currency(string $accessToken,
 function hub_google_ads_campaign_creation_resolve_countries(string $accessToken, string $managerId, string $customerId, array $countryCodes): array
 {
     if (!$countryCodes) return [];
-    $quoted = array_map(static fn(string $code): string => hub_google_ads_campaign_creation_gaql_string($code), $countryCodes);
-    $rows = hub_google_ads_search($customerId,
-        'SELECT geo_target_constant.canonical_name, geo_target_constant.country_code, geo_target_constant.id, geo_target_constant.name, geo_target_constant.status, geo_target_constant.target_type FROM geo_target_constant WHERE geo_target_constant.country_code IN (' . implode(', ', $quoted) . ") AND geo_target_constant.target_type = 'Country' AND geo_target_constant.status = 'ENABLED' LIMIT 51",
-        $accessToken, $managerId);
+    $standardCodes = array_values(array_filter($countryCodes, static fn(string $code): bool => $code !== 'PR'));
+    $rows = [];
+    $fields = 'SELECT geo_target_constant.canonical_name, geo_target_constant.country_code, geo_target_constant.id, geo_target_constant.name, geo_target_constant.status, geo_target_constant.target_type FROM geo_target_constant WHERE ';
+    if ($standardCodes) {
+        $quoted = array_map(static fn(string $code): string => hub_google_ads_campaign_creation_gaql_string($code), $standardCodes);
+        $rows = hub_google_ads_search($customerId,
+            $fields . 'geo_target_constant.country_code IN (' . implode(', ', $quoted) . ") AND geo_target_constant.target_type = 'Country' AND geo_target_constant.status = 'ENABLED' LIMIT 51",
+            $accessToken, $managerId);
+    }
+    // O destino oficial de Porto Rico é uma região; nunca amplie para os EUA.
+    if (in_array('PR', $countryCodes, true)) {
+        $puertoRico = hub_google_ads_search($customerId,
+            $fields . "geo_target_constant.id = 2630 AND geo_target_constant.country_code = 'PR' AND geo_target_constant.target_type = 'Region' AND geo_target_constant.status = 'ENABLED' LIMIT 2",
+            $accessToken, $managerId);
+        if (count($puertoRico) !== 1) throw new HubGoogleAdsApiException('campaign_country_not_targetable', 422);
+        $rows = array_merge($rows, $puertoRico);
+    }
     if (count($rows) > 50) throw new HubGoogleAdsApiException('campaign_country_limit_exceeded', 422);
     $resolved = [];
     foreach ($rows as $row) {
@@ -947,8 +1033,11 @@ function hub_google_ads_campaign_creation_resolve_countries(string $accessToken,
         if (!is_array($geo)) throw new HubGoogleAdsApiException('google_ads_request_rejected', 502);
         $code = (string)($geo['countryCode'] ?? '');
         $id = (string)($geo['id'] ?? '');
+        $validType = $code === 'PR'
+            ? $id === '2630' && ($geo['targetType'] ?? null) === 'Region'
+            : ($geo['targetType'] ?? null) === 'Country';
         if (!in_array($code, $countryCodes, true) || preg_match('/^[1-9][0-9]{0,19}$/D', $id) !== 1
-            || ($geo['status'] ?? null) !== 'ENABLED' || ($geo['targetType'] ?? null) !== 'Country'
+            || ($geo['status'] ?? null) !== 'ENABLED' || !$validType
             || isset($resolved[$code])) {
             throw new HubGoogleAdsApiException('campaign_country_not_targetable', 422);
         }
@@ -1532,6 +1621,7 @@ function hub_google_ads_campaign_creation_validate_payload(array $payload, bool 
     if ($hasConversionActionName) $expected[] = 'conversion_action_name';
     if ($hasConversionActionResource) $expected[] = 'conversion_action_resource_name';
     if (array_key_exists('geo_targeting_mode', $payload)) $expected[] = 'geo_targeting_mode';
+    if (array_key_exists('initial_status', $payload)) $expected[] = 'initial_status';
     if (array_key_exists('keyword_individual_match', $payload)) $expected[] = 'keyword_individual_match';
     if (array_key_exists('preview_context', $payload) && !$confirmRequired) $expected[] = 'preview_context';
     if (array_key_exists('campaign_name_lookup_context', $payload) && !$confirmRequired) $expected[] = 'campaign_name_lookup_context';
@@ -1540,6 +1630,8 @@ function hub_google_ads_campaign_creation_validate_payload(array $payload, bool 
     if ($keys !== $expected || ($confirmRequired && ($payload['confirm'] ?? null) !== true)) {
         throw new HubGoogleAdsApiException('invalid_payload', 400);
     }
+    $initialStatus = $payload['initial_status'] ?? 'PAUSED';
+    if (!in_array($initialStatus, ['PAUSED','ENABLED'], true)) throw new HubGoogleAdsApiException('invalid_payload', 400);
     $managerId = hub_google_ads_valid_customer_id($payload['manager_customer_id']);
     $customerId = hub_google_ads_valid_customer_id($payload['customer_id']);
     $conversionActionName = $payload['conversion_action_name'] ?? '';
@@ -1688,9 +1780,9 @@ function hub_google_ads_campaign_creation_validate_payload(array $payload, bool 
     };
     $keywords = $normalizeKeywords($payload['keywords'] ?? null, true, $keywordMatchType, $individualKeywordMatch);
     $negativeKeywords = $normalizeKeywords($payload['negative_keywords'] ?? null, false, $negativeKeywordMatchType, $individualKeywordMatch);
-    foreach ([['headlines', 10, 30], ['descriptions', 3, 90]] as [$field, $count, $maxLength]) {
+    foreach ([['headlines', 3, 15, 30], ['descriptions', 2, 4, 90]] as [$field, $minCount, $maxCount, $maxLength]) {
         $items = $payload[$field] ?? null;
-        if (!is_array($items) || !array_is_list($items) || count($items) !== $count) throw new HubGoogleAdsApiException('invalid_payload', 400);
+        if (!is_array($items) || !array_is_list($items) || count($items) < $minCount || count($items) > $maxCount) throw new HubGoogleAdsApiException('invalid_payload', 400);
         $seen = [];
         foreach ($items as $item) {
             if (!is_string($item) || trim($item) !== $item || $item === '' || preg_match('/[\x00-\x1F\x7F]/', $item) === 1
@@ -1703,9 +1795,11 @@ function hub_google_ads_campaign_creation_validate_payload(array $payload, bool 
         }
     }
     $promotion = $payload['promotion'] ?? null;
-    if (!is_array($promotion)) throw new HubGoogleAdsApiException('invalid_payload', 400);
+    if ($promotion !== null && !is_array($promotion)) throw new HubGoogleAdsApiException('invalid_payload', 400);
+    if ($promotion !== null) {
     $promoKeys = array_keys($promotion); sort($promoKeys, SORT_STRING);
     $expectedPromo = ['discount_type', 'discount_value', 'end_date', 'language_code', 'occasion', 'start_date', 'target', 'trigger_type', 'trigger_value']; sort($expectedPromo, SORT_STRING);
+    if (($promotion['discount_modifier'] ?? null) === 'UP_TO') { $expectedPromo[] = 'discount_modifier'; sort($expectedPromo, SORT_STRING); }
     $promotionOccasions = [
         'BACK_TO_SCHOOL', 'BLACK_FRIDAY', 'BOXING_DAY', 'CARNIVAL', 'CHINESE_NEW_YEAR', 'CHRISTMAS',
         'CYBER_MONDAY', 'DIWALI', 'EASTER', 'EID_AL_ADHA', 'EID_AL_FITR', 'END_OF_SEASON', 'EPIPHANY',
@@ -1749,9 +1843,11 @@ function hub_google_ads_campaign_creation_validate_payload(array $payload, bool 
         || hub_google_ads_campaign_creation_decimal_micros($promotion['trigger_value']) === '0')) {
         throw new HubGoogleAdsApiException('invalid_payload', 400);
     }
+    }
     return [
         $managerId, $customerId, $name, $url, $payload['headlines'], $payload['descriptions'], $promotion,
         [
+            'initial_status' => $initialStatus,
             'daily_budget_micros' => $dailyBudgetMicros,
             'max_cpc_bid_micros' => $maxCpcBidMicros,
             'bidding_strategy' => $biddingStrategy,
@@ -2565,7 +2661,7 @@ function hub_google_ads_campaign_audience_exclusions_apply(
     ];
 }
 
-function hub_google_ads_campaign_creation_operations(string $customerId, array $settings, array $locations, string $campaignName, string $finalUrl, array $headlines, array $descriptions, array $promotion, string $currencyCode): array
+function hub_google_ads_campaign_creation_operations(string $customerId, array $settings, array $locations, string $campaignName, string $finalUrl, array $headlines, array $descriptions, ?array $promotion, string $currencyCode, bool $startActive = false): array
 {
     $campaignResource = 'customers/' . $customerId . '/campaigns/-2';
     $adGroupResource = 'customers/' . $customerId . '/adGroups/-3';
@@ -2575,7 +2671,7 @@ function hub_google_ads_campaign_creation_operations(string $customerId, array $
         'resourceName' => $campaignResource,
         'name' => $campaignName,
         'advertisingChannelType' => 'SEARCH',
-        'status' => 'PAUSED',
+        'status' => $startActive ? 'ENABLED' : 'PAUSED',
         'campaignBudget' => $budgetResource,
         'networkSettings' => $settings['network_settings'],
         'geoTargetTypeSetting' => ['positiveGeoTargetType' => $settings['positive_geo_target_type']],
@@ -2680,6 +2776,7 @@ function hub_google_ads_campaign_creation_operations(string $customerId, array $
             ],
         ],
     ]]];
+    if ($promotion !== null) {
     $promotionAsset = [
         'resourceName' => $assetResource,
         'name' => hub_google_ads_campaign_creation_substr($campaignName . ' - promoção Hub', 0, 255),
@@ -2700,6 +2797,7 @@ function hub_google_ads_campaign_creation_operations(string $customerId, array $
             'currencyCode' => $currencyCode,
         ];
     }
+    if (($promotion['discount_modifier'] ?? null) === 'UP_TO') $promotionAsset['promotionAsset']['discountModifier'] = 'UP_TO';
     if ($promotion['trigger_type'] === 'promotion_code') {
         $promotionAsset['promotionAsset']['promotionCode'] = $promotion['trigger_value'];
     } elseif ($promotion['trigger_type'] === 'orders_over_amount') {
@@ -2719,6 +2817,7 @@ function hub_google_ads_campaign_creation_operations(string $customerId, array $
         'fieldType' => 'PROMOTION',
         'status' => 'ENABLED',
     ]]];
+    }
     return $operations;
 }
 
@@ -2817,7 +2916,7 @@ function hub_google_ads_campaign_creation_preview_or_create(array $config, array
         throw new HubGoogleAdsApiException('campaign_currency_mismatch', 422);
     }
     $locations = $previewContext['locations'] ?? hub_google_ads_campaign_creation_resolve_countries($accessToken, $managerId, $customerId, $settings['country_codes']);
-    $operations = hub_google_ads_campaign_creation_operations($customerId, $settings, $locations, $name, $url, $headlines, $descriptions, $promotion, $currencyCode);
+    $operations = hub_google_ads_campaign_creation_operations($customerId, $settings, $locations, $name, $url, $headlines, $descriptions, $promotion, $currencyCode, $settings['initial_status'] === 'ENABLED');
     $request = ['mutateOperations' => $operations];
     if (!$create) $request['validateOnly'] = true;
     $response = hub_google_ads_api_request(
@@ -2833,7 +2932,7 @@ function hub_google_ads_campaign_creation_preview_or_create(array $config, array
             'schema_version' => 1,
             'operation' => 'preview_search_campaign',
             'validated_only' => true,
-            'campaign_status' => 'PAUSED',
+            'campaign_status' => $settings['initial_status'],
             'campaign_name' => $name,
             'account_currency' => $currencyCode,
             'daily_budget_micros' => $settings['daily_budget_micros'],
@@ -2857,8 +2956,8 @@ function hub_google_ads_campaign_creation_preview_or_create(array $config, array
             'conversion_action_resource_name' => $customGoal['conversion_action_resource_name'],
             'headline_count' => count($headlines),
             'description_count' => count($descriptions),
-            'promotion_target' => $promotion['target'],
-            'will_create_paused' => true,
+            'promotion_target' => $promotion['target'] ?? null,
+            'will_create_paused' => $settings['initial_status'] === 'PAUSED',
         ];
     }
     $results = $response['mutateOperationResponses'] ?? null;
@@ -2871,7 +2970,7 @@ function hub_google_ads_campaign_creation_preview_or_create(array $config, array
     $campaignId = $matches[1];
     try { $verified = hub_google_ads_campaign_action_read($accessToken, $managerId, $customerId, $campaignId); }
     catch (Throwable $error) { throw new HubGoogleAdsApiException('campaign_creation_unverified', 502); }
-    if ($verified['status'] !== 'PAUSED' || $verified['name'] !== $name
+    if ($verified['status'] !== $settings['initial_status'] || $verified['name'] !== $name
         || $verified['positive_geo_target_type'] !== $settings['positive_geo_target_type']) {
         throw new HubGoogleAdsApiException('campaign_creation_unverified', 502);
     }
@@ -2883,7 +2982,7 @@ function hub_google_ads_campaign_creation_preview_or_create(array $config, array
     } catch (Throwable $error) {
         throw new HubGoogleAdsApiException('campaign_goal_configuration_unverified', 502);
     }
-    if ($verified['status'] !== 'PAUSED' || $verified['name'] !== $name
+    if ($verified['status'] !== $settings['initial_status'] || $verified['name'] !== $name
         || $verified['positive_geo_target_type'] !== $settings['positive_geo_target_type']
         || ($goalVerification['verified'] ?? null) !== true) {
         throw new HubGoogleAdsApiException('campaign_goal_configuration_unverified', 502);
@@ -2900,7 +2999,7 @@ function hub_google_ads_campaign_creation_preview_or_create(array $config, array
             $createdResources[$resultKey] = $resourceName;
         }
     }
-    if (!isset($createdResources['campaignBudgetResult'], $createdResources['campaignResult'], $createdResources['adGroupResult'], $createdResources['adGroupAdResult'], $createdResources['assetResult'], $createdResources['campaignAssetResult'])) {
+    if (!isset($createdResources['campaignBudgetResult'], $createdResources['campaignResult'], $createdResources['adGroupResult'], $createdResources['adGroupAdResult']) || ($promotion !== null && !isset($createdResources['assetResult'], $createdResources['campaignAssetResult']))) {
         throw new HubGoogleAdsApiException('campaign_creation_unverified', 502);
     }
     return [
@@ -2923,8 +3022,8 @@ function hub_google_ads_campaign_creation_preview_or_create(array $config, array
         'campaign_budget_resource_name' => $createdResources['campaignBudgetResult'],
         'ad_group_resource_name' => $createdResources['adGroupResult'],
         'ad_resource_name' => $createdResources['adGroupAdResult'],
-        'promotion_asset_resource_name' => $createdResources['assetResult'],
-        'campaign_asset_resource_name' => $createdResources['campaignAssetResult'],
+        'promotion_asset_resource_name' => $createdResources['assetResult'] ?? null,
+        'campaign_asset_resource_name' => $createdResources['campaignAssetResult'] ?? null,
         'verified_at_utc' => gmdate('Y-m-d\TH:i:s\Z'),
     ];
 }
@@ -3213,7 +3312,7 @@ function hub_google_ads_campaign_destination_url_rewrite(array $urls, string $ne
         $replacement = $newUrl;
         if ($preserveSitelinkSection) {
             $fragment = (string)(parse_url($url, PHP_URL_FRAGMENT) ?? '');
-            if (preg_match('/^[1-6]$/D', $fragment) === 1) {
+            if (preg_match('/^(?:sitelink)?[1-6]$/D', $fragment) === 1) {
                 $parts = parse_url($newUrl);
                 if (!is_array($parts) || !is_string($parts['scheme'] ?? null) || !is_string($parts['host'] ?? null)) {
                     throw new HubGoogleAdsApiException('campaign_destination_url_invalid', 422);
@@ -4721,6 +4820,7 @@ function hub_google_ads_batch_positive_keywords_scan(
     foreach ($campaigns as $campaign) $campaignsByCustomer[$campaign['customer_id']][] = $campaign;
     $verifiedCampaigns = [];
     foreach ($campaignsByCustomer as $customerId => $expectedCampaigns) {
+        $customerId = (string)$customerId;
         if (!hub_google_ads_campaign_customer_is_active_child($accessToken, $managerId, $customerId)) {
             throw new HubGoogleAdsApiException('campaign_account_not_allowed', 403);
         }
@@ -4783,6 +4883,7 @@ function hub_google_ads_batch_positive_keywords_scan(
 
     $presentByPair = [];
     foreach ($campaignsByCustomer as $customerId => $accountCampaigns) {
+        $customerId = (string)$customerId;
         $presentByPair += hub_google_ads_batch_positive_keywords_read_pairs($accessToken, $managerId, $customerId, $accountCampaigns, $terms);
     }
     $pairs = [];
@@ -4858,6 +4959,7 @@ function hub_google_ads_batch_positive_keywords_apply(array $config, array $payl
         if (!$pair['already_present']) $pendingByCustomer[$pair['customer_id']][] = $pair;
     }
     foreach ($pendingByCustomer as $customerId => $pendingPairs) {
+        $customerId = (string)$customerId;
         $operations = [];
         foreach ($pendingPairs as $pair) {
             $operations[] = ['adGroupCriterionOperation' => ['create' => [
@@ -5400,9 +5502,15 @@ function hub_google_ads_campaign_action_dispatch(): never
             $row = $rows[0] ?? null;
             $actions = [];
             $standardGoals = [];
+            $positiveGeoTargetType = '';
             if (is_array($row)) {
                 $inspectedCampaignId = (string)($row['campaign']['id'] ?? '');
                 if (preg_match('/^[1-9][0-9]{0,19}$/D', $inspectedCampaignId) !== 1) throw new HubGoogleAdsApiException('google_ads_request_rejected', 502);
+                $currentCampaign = hub_google_ads_campaign_action_read($token, $managerId, $customerId, $inspectedCampaignId);
+                if (($currentCampaign['id'] ?? '') !== $inspectedCampaignId || ($currentCampaign['name'] ?? '') !== $name
+                    || ($currentCampaign['status'] ?? '') !== ($row['campaign']['status'] ?? '')
+                    || ($currentCampaign['channel_type'] ?? '') !== 'SEARCH') throw new HubGoogleAdsApiException('campaign_creation_unverified', 409);
+                $positiveGeoTargetType = (string)($currentCampaign['positive_geo_target_type'] ?? '');
                 $standardRows = hub_google_ads_search($customerId, 'SELECT campaign_conversion_goal.category, campaign_conversion_goal.origin FROM campaign_conversion_goal WHERE campaign.id = ' . $inspectedCampaignId . ' AND campaign_conversion_goal.biddable = TRUE LIMIT 101', $token, $managerId);
                 if (count($standardRows) > 100) throw new HubGoogleAdsApiException('google_ads_request_rejected', 502);
                 foreach ($standardRows as $standardRow) {
@@ -5417,7 +5525,7 @@ function hub_google_ads_campaign_action_dispatch(): never
                 $actionRows = hub_google_ads_search($match[1], 'SELECT conversion_action.resource_name, conversion_action.name, conversion_action.status, conversion_action.category, conversion_action.type FROM conversion_action WHERE conversion_action.resource_name = ' . hub_google_ads_campaign_creation_gaql_string($resource) . ' LIMIT 2', $token, $managerId);
                 foreach ($actionRows as $actionRow) if (is_array($actionRow['conversionAction'] ?? null)) $actions[] = $actionRow['conversionAction'];
             }
-            hub_google_ads_campaign_action_json(200, ['ok' => true, 'schema_version' => 1, 'operation' => $operation, 'found' => count($rows) === 1, 'result' => $row, 'actions' => $actions, 'standard_goals_checked' => count($rows) === 1, 'standard_goals' => $standardGoals]);
+            hub_google_ads_campaign_action_json(200, ['ok' => true, 'schema_version' => 1, 'operation' => $operation, 'found' => count($rows) === 1, 'result' => $row, 'actions' => $actions, 'standard_goals_checked' => count($rows) === 1, 'standard_goals' => $standardGoals, 'campaign_positive_geo_target_type' => $positiveGeoTargetType]);
         }
         if ($operation === 'preview_search_campaign' || $operation === 'create_search_campaign') {
             $result = hub_google_ads_campaign_creation_preview_or_create($config, $payload, $operation === 'create_search_campaign');
@@ -5520,6 +5628,15 @@ function hub_google_ads_campaign_action_dispatch(): never
         }
         if ($operation === 'read_campaign_keyword_inventory') {
             hub_google_ads_campaign_action_json(200, hub_google_ads_campaign_keyword_inventory_read($config, $payload));
+        }
+        if ($operation === 'remove_policy_ad') {
+            hub_google_ads_campaign_action_json(200, hub_google_ads_remove_policy_ad($config, $payload));
+        }
+        if ($operation === 'exclude_campaign_location') {
+            hub_google_ads_campaign_action_json(200, hub_google_ads_exclude_campaign_location($config, $payload));
+        }
+        if (in_array($operation, ['read_device_bid','adjust_device_bid'], true)) {
+            hub_google_ads_campaign_action_json(200, hub_google_ads_device_bid_operation($config, $payload));
         }
         if (!in_array($operation, ['pause_campaign', 'enable_campaign'], true)) {
             hub_google_ads_campaign_action_json(400, ['ok' => false, 'error' => 'invalid_payload']);

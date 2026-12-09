@@ -5,6 +5,9 @@ export const RESULT_TYPES = Object.freeze({
   DOWN: 'down',
   POINT_PEAK: 'point_peak',
   LOW_VOLUME: 'low_volume',
+  VERY_LOW_VOLUME: 'very_low_volume',
+  AFFILIATE_TRAFFIC: 'affiliate_traffic',
+  QUALIFIED_TRAFFIC: 'qualified_traffic',
   NO_DATA: 'no_data',
   INCONCLUSIVE: 'inconclusive',
 });
@@ -15,6 +18,9 @@ const RESULT_LABELS = Object.freeze({
   [RESULT_TYPES.DOWN]: 'Em queda',
   [RESULT_TYPES.POINT_PEAK]: 'Pico pontual',
   [RESULT_TYPES.LOW_VOLUME]: 'Algum volume',
+  [RESULT_TYPES.VERY_LOW_VOLUME]: 'Baixo volume',
+  [RESULT_TYPES.AFFILIATE_TRAFFIC]: 'Tráfego de afiliado',
+  [RESULT_TYPES.QUALIFIED_TRAFFIC]: 'Tráfego qualificado',
   [RESULT_TYPES.NO_DATA]: 'Sem dados',
   [RESULT_TYPES.INCONCLUSIVE]: 'Inconclusivo',
 });
@@ -151,6 +157,7 @@ export function locationLabel(code) {
   const normalized = String(code || '').trim().toUpperCase();
   if (!normalized) return '';
   if (normalized === 'WORLD') return 'Mundo';
+  if (normalized === 'WORLD_US') return 'Mundo + Estados Unidos';
   if (!/^[A-Z]{2}$/.test(normalized) || !regionNames) return normalized;
   try {
     const name = regionNames.of(normalized);

@@ -1,0 +1,7 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {evaluateImageCoverage} from '../src/copy-ficha/presell-image-coverage.mjs';
+test('identifica faixa e sugere zoom suficiente com deslocamento vertical',()=>{const v=evaluateImageCoverage({width:390,height:214.875,imageWidth:931,imageHeight:522,x:50,y:52,zoom:103});assert.equal(v.hasGap,true);assert.equal(v.suggestedZoom,105);assert.ok(v.uncovered.top>0);const fixed=evaluateImageCoverage({width:390,height:214.875,imageWidth:931,imageHeight:522,x:50,y:52,zoom:105});assert.equal(fixed.hasGap,false)});
+test('trata limites, proporções e zoom insuficiente sem inventar ajuste',()=>{assert.equal(evaluateImageCoverage({width:0,height:10,imageWidth:2,imageHeight:2}),null);const v=evaluateImageCoverage({width:100,height:100,imageWidth:1000,imageHeight:100,x:50,y:50,zoom:100});assert.equal(v.hasGap,true);assert.equal(v.suggestedZoom,null);assert.ok(v.uncovered.top>0)});
+test('prévia aceita até 300% e rejeita acima do máximo',()=>{const input={width:100,height:100,imageWidth:100,imageHeight:100};assert.ok(evaluateImageCoverage({...input,zoom:300}));assert.equal(evaluateImageCoverage({...input,zoom:301}),null)});
+test('cobertura trata posição horizontal até −100',()=>{const input={width:100,height:100,imageWidth:100,imageHeight:100};assert.ok(evaluateImageCoverage({...input,x:-100}));assert.equal(evaluateImageCoverage({...input,x:-101}),null)});

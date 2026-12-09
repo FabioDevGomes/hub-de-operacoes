@@ -21,7 +21,24 @@ $payload = [
 ];
 [$manager, $customer, $name, $url, $headlines, $descriptions, $promotion, $settings] =
     hub_google_ads_campaign_creation_validate_payload($payload, false);
+$flexible = $payload;
+$flexible['headlines'] = array_map(static fn($i) => 'Título ' . $i, range(1, 15));
+$flexible['descriptions'] = ['Descrição 1', 'Descrição 2', 'Descrição 3', 'Descrição 4'];
+$flexResult = hub_google_ads_campaign_creation_validate_payload($flexible, false);
+if (count($flexResult[4]) !== 15 || count($flexResult[5]) !== 4) throw new RuntimeException('O serviço não preservou 15 títulos e 4 descrições.');
+$flexible['headlines'] = array_slice($flexible['headlines'], 0, 3);
+$flexible['descriptions'] = array_slice($flexible['descriptions'], 0, 2);
+hub_google_ads_campaign_creation_validate_payload($flexible, false);
 $operations = hub_google_ads_campaign_creation_operations($customer, $settings, [], $name, $url, $headlines, $descriptions, $promotion, 'USD');
+$withModifier = $payload;
+$withModifier['promotion']['discount_modifier'] = 'UP_TO';
+[$m, $c, $n, $u, $h, $d, $p, $s] = hub_google_ads_campaign_creation_validate_payload($withModifier, false);
+$modifiedOperations = hub_google_ads_campaign_creation_operations($c, $s, [], $n, $u, $h, $d, $p, 'USD');
+$foundModifier = false;
+foreach ($modifiedOperations as $operation) {
+    if (($operation['assetOperation']['create']['promotionAsset']['discountModifier'] ?? null) === 'UP_TO') $foundModifier = true;
+}
+if (!$foundModifier) throw new RuntimeException('A promoção perdeu o modificador até.');
 $campaignCreate = $operations[1]['campaignOperation']['create'] ?? null;
 if (($settings['positive_geo_target_type'] ?? null) !== 'PRESENCE'
     || ($campaignCreate['geoTargetTypeSetting'] ?? null) !== ['positiveGeoTargetType' => 'PRESENCE']) {

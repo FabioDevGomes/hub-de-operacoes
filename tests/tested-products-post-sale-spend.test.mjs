@@ -1,0 +1,15 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFile} from 'node:fs/promises';
+const context=vm.createContext({window:{}});
+vm.runInContext(await readFile(new URL('../src/tested-products/post-sale-spend.js',import.meta.url),'utf8'),context);
+const model=context.window.TestedProductPostSaleSpend;
+const campaign={saleSourcesReady:true,firstSaleDate:'2026-12-01',firstReceiptDate:'2026-12-01',totals:{investment:150},days:[{date:'2026-12-01',cost:100},{date:'2026-12-02',cost:20},{date:'2026-12-03',cost:30}]};
+test('soma todos os dias após primeira venda sem exigir segunda venda',()=>{const result=model.campaign(campaign);assert.equal(result.value,50);assert.equal(result.partial,false);assert.equal(result.start,'2026-12-02');assert.equal(result.end,'2026-12-03')});
+test('lacuna mantém valor observado e marca parcial',()=>{const result=model.campaign({...campaign,days:[campaign.days[0],campaign.days[2]]});assert.equal(result.value,30);assert.equal(result.partial,true);assert.equal(result.missing,1)});
+test('campanhas sem primeira venda ou sem dias posteriores não viram zero',()=>{assert.equal(model.campaign({...campaign,firstSaleDate:null}).value,null);assert.equal(model.campaign({...campaign,days:[campaign.days[0]]}).value,null)});
+test('soma todas as campanhas a partir do dia seguinte à primeira venda do produto',()=>{const result=model.product([campaign,{...campaign,firstSaleDate:null,firstReceiptDate:null,days:[{date:'2026-12-01',cost:100},{date:'2026-12-02',cost:10},{date:'2026-12-03',cost:40}]}]);assert.equal(result.value,100);assert.equal(result.covered,2);assert.equal(result.firstSaleDate,'2026-12-01');assert.equal(result.status,'completo')});
+test('usa a primeira venda do produto e preserva cobertura parcial',()=>{const other={...campaign,firstSaleDate:'2026-12-02'};const result=model.product([other,campaign,{saleSourcesReady:false,days:[{date:'2026-12-02',cost:0}]}]);assert.equal(result.value,100);assert.equal(result.firstSaleDate,'2026-12-01');assert.equal(result.status,'parcial')});
+test('sem data da venda não inventa corte usando recebimento',()=>{const result=model.product([{...campaign,firstSaleDate:null}]);assert.equal(result.value,null);assert.equal(result.status,'indisponível')});
+test('recebimento posterior não altera o corte pela data da venda',()=>{const result=model.product([{...campaign,firstReceiptDate:'2026-12-02'}]);assert.equal(result.value,50);assert.equal(result.firstSaleDate,'2026-12-01')});

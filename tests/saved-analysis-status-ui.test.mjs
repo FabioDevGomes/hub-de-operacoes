@@ -6,8 +6,8 @@ const guru=await readFile(new URL('../src/curadoria/top-performance/index.html',
 const clickbank=await readFile(new URL('../src/curadoria/clickbank-top-offers/clickbank-top-offers-view.mjs',import.meta.url),'utf8');
 
 test('Guru Media badge derives Em análise from saved curation inputs before an assessment',()=>{
-  assert.match(guru,/import \{hasSavedAnalysisInput\} from '\.\.\/saved-analysis-status\.mjs\?v=1'/);
-  assert.match(guru,/inAnalysis=!latest&&hasSavedAnalysisInput\(\{trend\}\)/);
+  assert.match(guru,/import \{hasSavedAnalysisInput\} from '\.\.\/saved-analysis-status\.mjs\?v=2'/);
+  assert.match(guru,/inAnalysis=!latest&&\(hasSavedAnalysisInput\(\{trend,metadata:\{affiliateUrl:item\.affiliateUrl,affiliateLink:item\.affiliateLink\}\}\)\|\|decisionStatusesFor\(decisionFor\(item\.offerId\)\)\.includes\('Solicitação enviada'\)\)/);
   assert.match(guru,/label=inAnalysis\?'Em análise':Trends\.resultLabel\(latest\?\.status\)/);
 });
 

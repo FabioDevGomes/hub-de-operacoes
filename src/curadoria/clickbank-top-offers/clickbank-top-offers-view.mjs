@@ -1,3 +1,8 @@
+import {GURU_MEDIA_DECISION_OPTIONS} from '../top-performance/guru-media-decision-options.mjs?v=11';
+import {clickBankProgressContext,clickBankPendingSteps} from './clickbank-curation-progress.mjs?v=1';
+import {mountAndamento} from '../top-performance/guru-media-andamento.mjs?v=1';
+import {mountOfferChartView} from './clickbank-trends-chart-view.mjs?v=1';
+import {mountGuruKeywordTables} from './clickbank-keyword-tables.mjs?v=1';
 import {mountTrendsSaveAction,trendPageState,sameTrendAssessment} from '../trends-save-action.mjs?v=5';
 import {clickBankOfferDetailsUrl, compareCapturedOffers, captureOfferVariations, allCaptureOfferVariations, movementLabel, commissionUsdForOffer} from './clickbank-top-offers-domain.mjs?v=6';
 import {lastCollectionCell, latestCollectionIndex, collectionTime} from '../last-collection.mjs';
@@ -118,7 +123,7 @@ export function mountClickBankTopOffersView({root, actions, preferences}) {
   let trendsSave;
   let pendingMetadata={};
   function renderTrendResultButtons(item, latest) {
-    TrendsUI.renderResultButtons($('#trendResults',root),trendsSave?.status(pendingTrendStatus||latest?.status||'')||'',status=>trendsSave.select(status));
+    TrendsUI.renderResultButtons($('#trendResults',root),trendsSave?.status(pendingTrendStatus||latest?.status||'')||'',status=>trendsSave.select(status),{includeLowVolume:true});
   }
   function renderTrendSearchHistory(record) {
     const select=$('#trendSearchHistory',root);
@@ -270,7 +275,9 @@ export function mountClickBankTopOffersView({root, actions, preferences}) {
     $('#trendCountries',root).innerHTML=countries.length?countries.map(code=>{
       const isSelected=selected.has(code),isDtc=dtcCountries.has(code);
       const button='<button type="button" class="trends-country-action '+(isSelected?'selected':'')+'" data-country="'+escape(code)+'" aria-pressed="'+isSelected+'">'+escape(Trends.locationLabel(code))+' · '+(isDtc?'DTC':'manual')+'</button>';
-      return isDtc?button:'<span class="trends-manual-country-chip '+(isSelected?'selected':'')+'">'+button+'<button type="button" class="trends-country-remove" data-country-remove="'+escape(code)+'" aria-label="Remover país manual '+escape(code)+'" title="Remover país manual '+escape(code)+'">×</button></span>';
+      const chip=isDtc?button:'<span class="trends-manual-country-chip '+(isSelected?'selected':'')+'">'+button+'<button type="button" class="trends-country-remove" data-country-remove="'+escape(code)+'" aria-label="Remover país manual '+escape(code)+'" title="Remover país manual '+escape(code)+'">×</button></span>';
+      const term=String(imagesFor(item).searchTerm||item.offerName||'').trim(),href=Images.imageSearchUrl(term,code);
+      return '<span class="clickbank-trend-country-wrap">'+chip+'<a class="clickbank-trend-image-search" data-country-image-search="'+escape(code)+'" href="'+escape(href)+'" target="_blank" rel="noopener noreferrer" aria-label="Pesquisar imagens: '+escape(Trends.locationLabel(code))+'" '+(isSelected?'':'hidden')+'>Pesquisar imagens ↗</a></span>';
     }).join(''):'<span class="sub">Nenhum país adicionado ainda.</span>';
     renderCampaignCountryHandoff();
     pendingProductAge=latest?.productAge||pendingProductAge;
@@ -462,15 +469,34 @@ export function mountClickBankTopOffersView({root, actions, preferences}) {
     $('#imagesHistory',root).innerHTML=(record.assessments||[]).slice().reverse().map(entry=>`<div class="history-row"><span>${escape(dateTime(entry.capturedAt))}</span><b>${escape(entry.country)} · ${escape(Images.resultLabel(entry.status))}</b><span>${escape([entry.searchTerm||item.offerName,(entry.negativeKeywordCandidates||entry.relatedProducts||[]).length?'Negativas: '+(entry.negativeKeywordCandidates||entry.relatedProducts).join(', '):''].filter(Boolean).join(' · '))}</span></div>`).join('')||'<p class="sub">Sem avaliações de Google Imagens.</p>';
   }
 
+  let chartQueue=Promise.resolve(),chartLoadedId='';
+  const charts=mountOfferChartView({target:$('.trends-search-row',root),getOffer:()=>{const item=activeOffer();return item?{...metadataFor(item),offerId:item.offerKey}:null},getTrend:()=>{const item=activeOffer();return item?trendsFor(item):{}},persist:action=>{const next=chartQueue.then(action);chartQueue=next.catch(()=>{});return next},saveChart:(id,field,blob)=>actions.saveTrendChart(id,field,blob),onSaved:saved=>{if(activeOfferKey===saved.offerId)charts.load(saved)}});
+  const keywordTables=mountGuruKeywordTables({root:sheet,getContext:()=>{const item=activeOffer();if(!item)return {};return {offer:{...metadataFor(item),offerId:item.offerKey},trend:trendsFor(item),images:imagesFor(item),negative:clickBankImageCandidates(imagesFor(item))}},onAdd:(type,item,value)=>actions.addTableCandidates(type,item.offerId,value),onEdit:(type,item,index,value)=>actions.editTableCandidate(type,item.offerId,index,value),onRemove:(type,item,index)=>actions.removeTableCandidate(type,item.offerId,index),onReason:(id,type,term,reason)=>actions.saveCandidateReason(id,type,term,reason),onSearch:(_item,term)=>actions.openTrends(term),onConfirmEmpty:()=>actions.confirmEmptyNegative(activeOfferKey)});
+
+  function renderDetailDecision(item){
+    const current=decisionFor(item),container=$('#cbDecisionOptions',root);
+    container.replaceChildren();
+    for(const option of GURU_MEDIA_DECISION_OPTIONS){
+      const button=document.createElement('button');button.type='button';button.className='decision-option '+option.tone+(current.currentStatus===option.value?' selected':'');button.textContent=option.value;button.setAttribute('aria-pressed',String(current.currentStatus===option.value));
+      button.onclick=async()=>{button.disabled=true;try{await actions.saveDecision(item.offerKey,option.value,current.notes||'',current.pageClassification,current.marketScope);$('#cbDecisionStatus',root).textContent='Decisão salva.'}catch(error){$('#cbDecisionStatus',root).textContent='Não foi possível salvar a decisão.'}finally{button.disabled=false}};container.append(button);
+    }
+  }
+  $('#cbDecisionNotes',root).onclick=()=>{const item=activeOffer();if(!item)return;$('#cbDecisionNotesInput',root).value=decisionFor(item).notes||'';$('#cbDecisionNotesDialog',root).showModal()};
+  $('#cbDecisionNotesCancel',root).onclick=()=>$('#cbDecisionNotesDialog',root).close();
+  $('#cbDecisionNotesSave',root).onclick=async()=>{const item=activeOffer();if(!item)return;const current=decisionFor(item),button=$('#cbDecisionNotesSave',root);button.disabled=true;try{await actions.saveDecision(item.offerKey,current.currentStatus,$('#cbDecisionNotesInput',root).value,current.pageClassification,current.marketScope);$('#cbDecisionNotesDialog',root).close();$('#cbDecisionStatus',root).textContent='Observação salva.'}catch(error){$('#cbDecisionStatus',root).textContent='Não foi possível salvar a observação.'}finally{button.disabled=false}};
+  const progress=mountAndamento({root:sheet,getContext:()=>{
+    const item=activeOffer();if(!item||sheet.classList.contains('hidden'))return null;
+    return clickBankProgressContext(item,metadataFor(item),trendsFor(item),imagesFor(item),decisionFor(item));
+  },saveConfirmation:(id,field,value)=>actions.saveProgressConfirmation(id,field,value)});
   function renderSheet() {
     const item=activeOffer();if(!item)return;
     const deliveryButton=$('#startCampaignDelivery',root);
-    if(deliveryButton){deliveryButton.textContent=deliveryActionLabel(item.offerKey);deliveryButton.setAttribute('aria-label',`${deliveryButton.textContent} para ${item.offerName}`);}
+    if(deliveryButton){const existing=(state.deliveries||[]).filter(record=>record?.offerKey===item.offerKey),pending=existing.length?[]:clickBankPendingSteps(item,metadataFor(item),trendsFor(item),imagesFor(item),decisionFor(item));deliveryButton.textContent=deliveryActionLabel(item.offerKey);deliveryButton.setAttribute('aria-label',`${deliveryButton.textContent} para ${item.offerName}`);deliveryButton.dataset.curationPending=String(pending.length>0);deliveryButton.disabled=pending.length>0||existing.length>1;deliveryButton.title=pending.length?'Conclua as etapas pendentes: '+pending.map(x=>x.nome).join(', ')+'.':existing.length>1?'Há mais de uma entrega vinculada.':'';}
     $('#sheetTitle',root).textContent=item.offerName;
     $('#sheetMeta',root).textContent=`${item.seller} · Posição ${item.rank} · Captura ClickBank`;
     $$(sheet,'[data-tab]').forEach(button=>button.classList.toggle('active',button.dataset.tab===activeTab));
     $$(sheet,'[data-panel]').forEach(panel=>panel.classList.toggle('hidden',panel.dataset.panel!==activeTab));
-    renderTrends(item);renderImages(item);
+    renderTrends(item);renderImages(item);renderDetailDecision(item);keywordTables.render();progress.render();const chartKey=JSON.stringify([item.offerKey,Trends.latestAssessment(trendsFor(item).assessments)?.status||null]);if(chartLoadedId!==chartKey){chartLoadedId=chartKey;charts.load({...metadataFor(item),offerId:item.offerKey})}
     $('#allTrendsHistory',root).innerHTML=$('#trendsHistory',root).innerHTML;
     $('#allImagesHistory',root).innerHTML=$('#imagesHistory',root).innerHTML;
     if(activeTab==='glimpse')actions.openGlimpse(item);
@@ -483,7 +509,7 @@ export function mountClickBankTopOffersView({root, actions, preferences}) {
     sheet.scrollTop=0;
     $('#sheetMessage',root).textContent='';$('#sheetMessage',root).classList.remove('error');
   }
-  function closeSheet() { trendsSave.reset();pendingMetadata={};sheet.classList.add('hidden');activeOfferKey='';actions.restoreListFocus?.(); }
+  function closeSheet() { chartLoadedId='';trendsSave.reset();pendingMetadata={};sheet.classList.add('hidden');activeOfferKey='';actions.restoreListFocus?.(); }
   function switchTab(tab) { activeTab=tab;renderSheet(); }
 
   function render(nextState=state) {
@@ -559,7 +585,7 @@ export function mountClickBankTopOffersView({root, actions, preferences}) {
       }finally{button.disabled=false;}
     };
   trendsSave=mountTrendsSaveAction({
-    button:$('#saveSheetButton',root),scope:$('[data-panel="trends"]',root),disableWhenClean:true,watch:'#trendsTerm',clickWatch:'[data-country],[data-trends-product-age],[data-sales-page-type],[data-brand-bidding]',
+    button:$('#saveSheetButton',root),scope:$('[data-panel="trends"]',root),disableWhenClean:true,autoSave:true,watch:'#trendsTerm',clickWatch:'[data-country],[data-trends-product-age],[data-sales-page-type],[data-brand-bidding]',
     getContext:()=>{const item=activeOffer();return {
       tab:sheet.classList.contains('hidden')?'':activeTab,offerKey:item?.offerKey,
       previous:item?trendLatest(item):null,
@@ -675,6 +701,8 @@ export function mountClickBankTopOffersView({root, actions, preferences}) {
     if(event.key==='Enter'&&event.target.closest('#affiliateLinkInput')){event.preventDefault();void submitAffiliateLink();}
   });
   $('#trendCountries',root).addEventListener('click',async event=>{
+    const search=event.target.closest('[data-country-image-search]');if(search&&activeOffer())void actions.saveProgressConfirmation(activeOffer().offerKey,'imageSearch',true).catch(console.error);
+    if(search){const item=activeOffer();if(!item){event.preventDefault();return}const term=$('#imagesTerm',root).value.trim()||imagesFor(item).searchTerm||item.offerName;search.href=Images.imageSearchUrl(term,search.dataset.countryImageSearch);return;}
     const remove=event.target.closest('[data-country-remove]');
     if(remove){
       event.preventDefault?.();event.stopPropagation?.();
@@ -693,7 +721,7 @@ export function mountClickBankTopOffersView({root, actions, preferences}) {
     const button=event.target.closest('[data-country]');if(!button)return;
     const selected=$$ (root,'#trendCountries [data-country].selected');
     if(!button.classList.contains('selected')&&selected.length>=5){$('#trendMessage',root).textContent='É possível registrar até cinco países por avaliação.';return;}
-    button.classList.toggle('selected');button.setAttribute('aria-pressed',String(button.classList.contains('selected')));button.closest('.trends-manual-country-chip')?.classList.toggle('selected',button.classList.contains('selected'));$('#trendMessage',root).textContent='Alterações pendentes…';renderCampaignCountryHandoff();
+    button.classList.toggle('selected');button.setAttribute('aria-pressed',String(button.classList.contains('selected')));button.closest('.trends-manual-country-chip')?.classList.toggle('selected',button.classList.contains('selected'));const imageLink=button.closest('.clickbank-trend-country-wrap')?.querySelector('[data-country-image-search]');if(imageLink)imageLink.hidden=!button.classList.contains('selected');$('#trendMessage',root).textContent='Alterações pendentes…';renderCampaignCountryHandoff();
   });
   async function submitManualCountry() {
     const input=$('#manualCountry',root),item=activeOffer();if(!item)return;

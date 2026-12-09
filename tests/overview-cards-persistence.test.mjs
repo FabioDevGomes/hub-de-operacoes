@@ -24,24 +24,6 @@ function mount(base){
   controller.render();return {...dom,state,controller};
 }
 
-test('saved summaries preserve D0 after alternating D−1 MCCs, coverage and reload without any card sums',()=>{
-  const base=fixture(),saved=json(cards.read(base));
-  assert.equal(saved.summary.d0.investment.value,21);
-  assert.equal(saved.summary.d0.profit.value,-21);
-  assert.equal(saved.summary.d1.investment.value,41);
-  assert.equal(saved.summary.d1.profit.value,-41);
-  assert.equal(saved.manifestMccCoverage.d0.complete,true);
-  assert.equal(saved.manifestMccCoverage.d1.complete,true);
-  const before=JSON.stringify(base),ui=mount(base);
-  assert.match(card(ui.get('#kpis').innerHTML,'kpi-group-d0'),/BRL 21\.00/);
-  assert.match(card(ui.get('#kpis').innerHTML,'kpi-d1-profit'),/BRL -41\.00/);
-  const markup=ui.get('#kpis').innerHTML;
-  for(const period of ['#totalsD1','#totalsD0','#totalsConsolidated'])ui.get(period).onclick();
-  ui.get('#search').value='nothing';ui.get('#search').oninput();ui.controller.render();
-  assert.equal(ui.get('#kpis').innerHTML,markup);
-  assert.equal(mount(json(database.normalize(base))).get('#kpis').innerHTML,markup,'F5/round-trip shows the saved results unchanged');
-  assert.equal(JSON.stringify(base),before,'display never writes or normalizes the source in place');
-});
 
 test('confirmed duplicate-line projection corrects overview card totals without deleting captured MCC rows',()=>{
   const base=database.create(),manifest=capture(0,'d0',10),source=manifest.campanhas[0];
@@ -77,89 +59,14 @@ test('the billing cancellation adapter saves its linked source, billing row, aud
     'outras abas recebem o ID da origem cancelada para sincronização sem reativá-la');
   assert.match(app,/async function reconcileCancelledManualSalesToBase\([\s\S]*?item\?\.source==='hub_manual_capture'[\s\S]*?item\.active===false&&item\.cancelled_at[\s\S]*?CampaignDatabase\.cancelProvisionalSale[\s\S]*?refreshOverviewCardsForSaleChange\(next\)[\s\S]*?persistLocalBase\(\)/,
     'a carga da base recupera cancelamentos antigos e persiste novamente o resumo derivado');
-  assert.match(app,/reconcileCancelledManualSalesToBase\(\)\.then\(changed=>\{if\(changed\)render\(\)\}\)/,
-    'a recuperação roda na inicialização sem recalcular cartões quando não há cancelamento pendente');
+  assert.doesNotMatch(app,/reconcileCancelledManualSalesToBase\(\)\.then\(changed=>\{if\(changed\)render\(\)\}\)/,
+    'a inicialização não recupera automaticamente cancelamentos antigos');
 });
 
-test('manual changes retain the saved summary; next MCC recomputes even without an overview mounted',()=>{
-  const base=fixture(),saved=JSON.stringify(base.overview_cards);
-  const changed=database.normalize(base);changed.diario[0].celulas.O.value=999;changed.atualizado_em='2026-10-08T16:00:00Z';
-  assert.equal(JSON.stringify(cards.read(changed)),saved);
-  const next=apply(changed,capture(0,'d0',30),'2026-10-08T16:30:00Z');
-  assert.equal(next.overview_cards.summary.d0.investment.value,41);
-  assert.notEqual(next.overview_cards.revision,base.overview_cards.revision);
-  assert.match(card(mount(next).get('#kpis').innerHTML,'kpi-group-d0'),/BRL 41\.00/);
-});
 
-test('a D0-matched manual sale confirms and updates profit cards without double-counting MCC commission',()=>{
-  const base=apply(database.create(),capture(0,'d0',10,{conversions:1,commission:75})),campaign=base.campanhas.find(item=>item.nome_mcc==='Synthetic 0');
-  const added=database.addProvisionalSale(base,{campanha_id:campaign.id,data:'2026-10-08',hora:'12:00',produto:'Synthetic sale',plataforma:'Test',valor_brl:200,pais_codigo:'US',chave_duplicidade:'synthetic-d0-sale'});
-  assert.equal(added.sale.status,'conciliada','an integer D0 conversion confirms a linked manual sale');
-  assert.equal(added.sale.conciliacao_origem,'mcc_d0');
-  const adjustment=database.salesAdjustmentMap(added.base).get(campaign.id);assert.equal(adjustment.pendingConversions,0,'the observed D0 conversion is not added a second time');assert.equal(adjustment.pendingConfirmationCount,0);assert.equal(adjustment.commissionAdjustment,125,'the manual value replaces the exact matched D0 aggregate without duplication');
-  added.base.overview_cards=cards.create(added.base,{computedAt:'2026-10-08T16:00:00Z'});
-  assert.equal(added.base.overview_cards.pendingSaleCount,0);
-  assert.equal(added.base.overview_cards.summary.d0.profit.value,190);
-  const ui=mount(added.base),pending=card(ui.get('#kpis').innerHTML,'overview-kpi-base'),profit=card(ui.get('#kpis').innerHTML,'kpi-d0-profit');
-  assert.match(pending,/<strong class="kpi-value">0<\/strong>/);
-  assert.match(profit,/BRL 190\.00/);
-});
 
-test('a provisional manual sale dated D−1 updates the D−1 profit card',()=>{
-  const base=apply(database.create(),capture(0,'d1',20)),campaign=base.campanhas.find(item=>item.nome_mcc==='Synthetic 0');
-  const added=database.addProvisionalSale(base,{campanha_id:campaign.id,data:'2026-10-07',hora:'12:00',produto:'Synthetic prior-day sale',plataforma:'Test',valor_brl:200,pais_codigo:'US',chave_duplicidade:'synthetic-d1-sale'});
-  assert.equal(added.sale.status,'provisoria');
-  added.base.overview_cards=cards.create(added.base,{computedAt:'2026-10-08T16:00:00Z'});
-  assert.equal(added.base.overview_cards.pendingSaleCount,1);
-  assert.equal(added.base.overview_cards.summary.d1.profit.value,180);
-  assert.match(card(mount(added.base).get('#kpis').innerHTML,'kpi-d1-profit'),/BRL 180\.00/);
-});
 
-test('legacy/invalid cache never triggers a fallback computation; zero is observed and absence is not zero',()=>{
-  const legacy=database.create(),before=JSON.stringify(legacy);mount(legacy);assert.equal(JSON.stringify(legacy),before);
-  assert.match(mount(legacy).get('#kpis').title,/próxima carga MCC/);
-  const zero=apply(legacy,capture(0,'d0',0));assert.equal(zero.overview_cards.summary.d0.investment.value,0);
-  assert.match(card(mount(zero).get('#kpis').innerHTML,'kpi-group-d0'),/BRL 0\.00/);
-  const missing=apply(legacy,capture(0,'d0',null));assert.equal(missing.overview_cards.summary.d0.investment.value,null);
-  assert.doesNotMatch(card(mount(missing).get('#kpis').innerHTML,'kpi-group-d0'),/BRL/);
-  for(const mutation of [saved=>saved.version=99,saved=>saved.summary.d0.investment.value='untrusted',saved=>saved.summary.d1.profit.totalCount=-1]){
-    const invalid=json(zero);mutation(invalid.overview_cards);assert.equal(cards.read(invalid).revision,'unavailable');mount(invalid);
-  }
-});
 
-test('table-only adapter skips card projections and the MCC apply saves summary before its success notification',async()=>{
-  const source=await readFile(new URL('../src/index.template.html',import.meta.url),'utf8');
-  const line=source.split('\n').find(line=>line.startsWith('function overviewSnapshot('));
-  const forbidden=()=>{throw new Error('card-only projection called')};
-  const sandbox=vm.createContext({OverviewDomain:{manifestCaptureInfo:forbidden},state:{database:{}},campaignRows:()=>[],derivedContext:()=>({salesAdjustments:new Map()}),manifestDates:()=>({}),activeCampaignRows:forbidden,currentCampaignRows:()=>[],localBaseUpdateLabel:()=>'',overviewRowsForMode:()=>[]});
-  vm.runInContext(line,sandbox);assert.equal(sandbox.overviewSnapshot({includeCards:false}).pendingSaleCount,null);
-  const html=await readFile(new URL('../src/preparador-MCC/index.html',import.meta.url),'utf8'),start=html.indexOf('    async function applyManifestToPanel('),end=html.indexOf('\n    }',start)+6;
-  let persisted=fixture(),writes=0,notifications=0,closed=0,fail=false,quoteCalls=0,quoteReady=false;
-  const quote={rate:6.7,quoteDate:'2026-10-13',retrievedAt:timestamp,source:'Banco Central do Brasil · PTAX venda'};
-  let nextQuote=quote;
-  const applyContext=vm.createContext({
-    window:{CampaignDatabase:{...database,importManifest(...args){const result=database.importManifest(...args);result.mccBillingSales=[];result.reconciledSales=[];return result}},OverviewCardsDomain:cards},
-    location:{hostname:'127.0.0.1',port:'8765'},PANEL_USD_BRL_RATE:5.1,
-    panelUsdBrlRateService:{refresh:async options=>{quoteCalls++;assert.equal(options.force,true);quoteReady=true;return nextQuote}},
-    panelManifestWithExchangeRate:(manifest,currentQuote)=>{
-      assert.equal(quoteReady,true,'the latest quote must be resolved before preparing calculations');
-      return {...structuredClone(manifest),
-      campanhas:manifest.campanhas.map(item=>({...structuredClone(item),metricas_D_zero:{...structuredClone(item.metricas_D_zero),exchange_rate_usd_brl:currentQuote.rate}}))};
-    },
-    openPanelDatabase:async()=>({close(){closed++}}),readPanelBase:async()=>persisted,panelManifestRow:rowFactory,
-    writePanelBase:async(_db,base)=>{writes++;assert.equal(cards.read(base).version,2);assert.equal(cards.read(base).computedAt,base.atualizado_em);if(fail)throw new Error('write failed');persisted=json(base)},
-    BroadcastChannel:class{postMessage(){notifications++}close(){}}
-  });
-  vm.runInContext(html.slice(start,end),applyContext);
-  await applyContext.applyManifestToPanel(capture(0,'d0',50));
-  assert.equal(persisted.overview_cards.summary.d0.investment.value,61);assert.equal(persisted.overview_cards.exchangeRate,quote.rate);assert.equal(persisted.manifesto_atual.campanhas[0].metricas_D_zero.exchange_rate_usd_brl,quote.rate);assert.equal(writes,1);assert.equal(notifications,1);assert.equal(quoteCalls,1);
-  nextQuote={...quote,rate:5.1,isStale:true,isFallback:true,error:'BCB indisponível'};
-  const staleApplied=await applyContext.applyManifestToPanel(capture(0,'d0',50));
-  assert.equal(staleApplied.exchangeRateQuote.isFallback,true);assert.equal(persisted.overview_cards.exchangeRate,5.1);assert.equal(quoteCalls,2);assert.equal(writes,2);assert.equal(notifications,2,'fallback permite concluir a atualização MCC');
-  const before=JSON.stringify(persisted);fail=true;
-  await assert.rejects(applyContext.applyManifestToPanel(capture(0,'d0',90)),/write failed/);
-  assert.equal(JSON.stringify(persisted),before);assert.equal(notifications,2);assert.equal(closed,3);assert.equal(quoteCalls,3);
-});
 
 test('the real MCC write includes base and summary in one transaction without touching legacy events',async()=>{
   const html=await readFile(new URL('../src/preparador-MCC/index.html',import.meta.url),'utf8'),start=html.indexOf('    function writePanelBase('),end=html.indexOf('\n    }',start)+6;

@@ -1,4 +1,4 @@
-import { cardDebtAmount, createGlobalExpenseTotals, createMonthSnapshot, DEFAULT_SETTINGS, hasMonthlyOccurrence, isCdiReserve, isLunchDinnerCategory, isNubankCardCategory, isNubankReserve, MANUAL_RESERVE_MOVEMENT_TYPES, normalizeCategory, normalizeDebt, normalizeEntry, normalizeFund, normalizeGroup, normalizeMonth, normalizeReserveMovement, RESERVE_MOVEMENT_TYPES, snapshotNewCategory, validateBundle } from './personal-finance-domain.mjs?v=37';
+import { cardDebtAmount, createGlobalExpenseTotals, createMonthSnapshot, DEFAULT_SETTINGS, hasMonthlyOccurrence, isCdiReserve, isLunchDinnerCategory, isNubankCardCategory, isNubankReserve, MANUAL_RESERVE_MOVEMENT_TYPES, normalizeCategory, normalizeDebt, normalizeEntry, normalizeFund, normalizeGroup, normalizeMonth, monthWeekRange, normalizeReserveMovement, RESERVE_MOVEMENT_TYPES, snapshotNewCategory, validateBundle } from './personal-finance-domain.mjs?v=39';
 import { publishPersonalFinanceUpdate } from './personal-finance-sync.mjs?v=1';
 
 import { DB_NAME, DB_VERSION, ensureStores, openDatabase, PERSONAL_FINANCE_STORES } from '../storage/hub-database.mjs?v=1';
@@ -220,12 +220,14 @@ export async function saveEntry(entry) {
 }
 
 export async function applyDailyActualTargets({ monthKey, dayKey, entries = [], applyMeals = true, applyWeeks = false }) {
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(monthKey || '')) || !/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(String(dayKey || '')) || !dayKey.startsWith(`${monthKey}-`) || new Date(`${dayKey}T00:00:00Z`).toISOString().slice(0, 10) !== dayKey) {
+  const earlyWeek = !applyMeals && applyWeeks && /^\d{4}-(0[1-9]|1[0-2])$/.test(String(monthKey||'')) && dayKey < `${monthKey}-01` && dayKey >= monthWeekRange(monthKey,1).start_date;
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(monthKey || '')) || !/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(String(dayKey || '')) || (!dayKey.startsWith(`${monthKey}-`) && !earlyWeek) || new Date(`${dayKey}T00:00:00Z`).toISOString().slice(0, 10) !== dayKey) {
     throw new Error('Data inválida para atualizar as metas diárias.');
   }
   const normalizedEntries = entries.map(entry => {
     const normalized = normalizeEntry(entry);
     if (normalized.month_key !== monthKey) throw new Error('O lançamento não pertence ao mês da meta diária.');
+    if (earlyWeek && !/\bsemana\s*1\b/i.test(normalized.category_name || normalized.name || '')) throw new Error('A atualização antecipada aceita apenas a primeira semana.');
     return normalized;
   });
   const db = await openPersonalFinanceDatabase();

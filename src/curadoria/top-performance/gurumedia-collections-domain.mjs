@@ -9,11 +9,11 @@ export function projectGuruMediaCollections(offers=[],collections=[],snapshots=[
   const previousByScope=new Map();
   for(const collection of [...collections].sort((a,b)=>String(a.capturedAt).localeCompare(String(b.capturedAt)))){
     const scope=collectionScope(collection);if(!scope)continue;
-    const rows=snapshotsByCollection.get(collection.collectionId)||[],previous=previousByScope.get(scope.key)||[];
+    const rows=snapshotsByCollection.get(collection.collectionId)||[],previous=scope.key==='daily-info'?[]:previousByScope.get(scope.key)||[];
     const complete=collection.parsedCount===collection.declaredCount&&rows.length===collection.parsedCount;
     const known=knownByScope.get(scope.key)||new Set(),comparison=Domain.compareCollections(rows,previous,[...known]);
     for(const entry of comparison.entries){
-      if(entry.movement==='exited'&&!complete)continue;
+      if(entry.movement==='exited'&&(!complete||scope.key==='daily-info'))continue;
       const scopes=states.get(entry.offerId)||new Map();
       scopes.set(scope.key,{presentInLatestCollection:entry.movement!=='exited',latestMovement:entry.movement,positionDelta:entry.positionDelta,latestSourceOrder:entry.currentOrder,latestCollectionId:collection.collectionId,capturedAt:collection.capturedAt});
       states.set(entry.offerId,scopes);
@@ -47,15 +47,15 @@ export function guruMediaFilterScopes(index){
 }
 export function prepareGuruMediaCollection({parsed,offers=[],collections=[],snapshots=[],collectionId,capturedAt}){
   const scope=scopeByKey(parsed.captureScope);if(!scope)throw new Error('Copie o título da categoria/lista antes de confirmar a coleta.');
-  const index=projectGuruMediaCollections(offers,collections,snapshots),previous=index.previousByScope.get(scope.key)||[],current=parsed.offers.map(offer=>Domain.snapshotFromOffer(offer,{collectionId,capturedAt}));
-  const known=[...index.states].filter(([,states])=>states.has(scope.key)).map(([id])=>id),comparison=Domain.compareCollections(current,previous,known);
+  const index=projectGuruMediaCollections(offers,collections,snapshots),previous=scope.key==='daily-info'?[]:index.previousByScope.get(scope.key)||[],current=parsed.offers.map(offer=>Domain.snapshotFromOffer(offer,{collectionId,capturedAt}));
+  const known=scope.key==='daily-info'?offers.map(offer=>offer.offerId):[...index.states].filter(([,states])=>states.has(scope.key)).map(([id])=>id),comparison=Domain.compareCollections(current,previous,known);
   // An explicit count override remains available, but an incomplete paste never
   // establishes disappearance of an omitted offer, even within its own list.
   if(!parsed.valid){comparison.entries=comparison.entries.filter(entry=>entry.movement!=='exited');comparison.summary.exited=0}
   const entryById=new Map(comparison.entries.map(entry=>[entry.offerId,entry])),existing=new Map(offers.map(offer=>[offer.offerId,offer])),updates=new Map();
   for(const offer of parsed.offers){const entry=entryById.get(offer.offerId);updates.set(offer.offerId,Domain.mergeOffer(existing.get(offer.offerId),offer,{collectionId,capturedAt,movement:entry.movement,positionDelta:entry.positionDelta}))}
   for(const entry of comparison.entries.filter(entry=>entry.movement==='exited')){const old=existing.get(entry.offerId);if(old)updates.set(entry.offerId,Domain.markExited(old,{collectionId,capturedAt}))}
-  const collection={collectionId,capturedAt,source:parsed.sourceFormat,captureScope:scope.key,scopeLabel:scope.label,category:scope.category,declaredCount:parsed.declaredCount,parsedCount:parsed.parsedCount,offerIds:parsed.offers.map(offer=>offer.offerId),summary:comparison.summary,movements:comparison.entries,changes:comparison.changes};
+  const collection={collectionId,capturedAt,listDate:parsed.listDate||null,source:parsed.sourceFormat,captureScope:scope.key,scopeLabel:scope.label,category:scope.category,declaredCount:parsed.declaredCount,parsedCount:parsed.parsedCount,offerIds:parsed.offers.map(offer=>offer.offerId),summary:comparison.summary,movements:comparison.entries,changes:comparison.changes};
   const combined=new Map(existing);for(const [id,offer]of updates)combined.set(id,offer);
   const projected=offersForGuruMediaScope(projectGuruMediaCollections([...combined.values()],[...collections,collection],[...snapshots,...current]));
   const updated=projected.filter(offer=>updates.has(offer.offerId));

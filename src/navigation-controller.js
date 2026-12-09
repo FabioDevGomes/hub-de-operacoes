@@ -1,6 +1,6 @@
 (function(){
   // UI navigation only: domain renderers and storage remain in their modules.
-  function create({registry,document,history,location,eventTarget,state,entries,onFrame=()=>{},onError=()=>{},guardRoute=id=>id,onRouteBlocked=()=>{},extraSectionIds=[],extraNavIds=[],clearBodyClasses=[]}){
+  function create({registry,document,history,location,eventTarget,state,entries,onFrame=()=>{},onError=()=>{},beforeOpen=null,guardRoute=id=>id,onRouteBlocked=()=>{},extraSectionIds=[],extraNavIds=[],clearBodyClasses=[]}){
     let revision=0,bound=false,lastRoutedView=null;
     const renderedViews=new Set(),scrollSnapshots=new Map();
     const views=registry.enabledViews();
@@ -68,8 +68,10 @@
       if(source==='menu')return url;
       const params=new URLSearchParams(location.search);
       if(viewId==='copy'){
-        const deliveryId=params.get('campaign_delivery_id');
-        return deliveryId?url+(url.includes('?')?'&':'?')+'campaign_delivery_id='+encodeURIComponent(deliveryId):url;
+        const kept=['campaign_delivery_id','presell_type']
+          .map(name=>{const value=params.get(name);return value?encodeURIComponent(name)+'='+encodeURIComponent(value):''})
+          .filter(Boolean);
+        return kept.length?url+(url.includes('?')?'&':'?')+kept.join('&'):url;
       }
       if(viewId==='google-ads-create'&&params.get('view')==='google-ads-create'){
         const kept=['campaign_delivery_id','presell_handoff','presell_handoff_job']
@@ -79,20 +81,25 @@
       }
       return url;
     }
-    function open(id,{source='programmatic',updateUrl=true}={}){
+    function open(id,{source='programmatic',updateUrl=true,prepared=false}={}){
+      const diaryStarted=id==='product'?globalThis.performance?.now?.():null;
+      const diaryMark=(stage,started)=>{if(Number.isFinite(started))globalThis.HubAutomaticPauseDiagnostics?.record('diary-navigation',{stage,durationMs:globalThis.performance.now()-started})};
       const requestedView=definition(id),guardedId=guardRoute(requestedView.id,{source,state})||requestedView.id;
       if(guardedId!==requestedView.id)onRouteBlocked(requestedView.id,{source,state});
       const view=definition(guardedId),entry=entries[view.id];
       if(!entry)throw new Error(`Tela sem adaptador de navegação: ${view.id}`);
+      if(!prepared&&beforeOpen){const preparationStarted=Number.isFinite(diaryStarted)?globalThis.performance.now():null;const preparation=beforeOpen(view.id,state.activeView);if(preparation?.then)return preparation.then(()=>{diaryMark('before-open-async',preparationStarted);return open(id,{source,updateUrl,prepared:true})});diaryMark('before-open',preparationStarted)}
       const previousView=definition(state.activeView);
       if(previousView.id!==view.id)saveScrollSnapshot(previousView);
       const restoreOverviewWithoutRendering=view.id==='totals'&&previousView.id==='product'&&renderedViews.has('totals');
       const currentRevision=++revision;
       const isCurrent=()=>revision===currentRevision;
       if(source==='menu')entry.onMenu?.();
+      const frameStarted=Number.isFinite(diaryStarted)?globalThis.performance.now():null;
       applyFrame(view,entry);
       if(updateUrl)history.replaceState(null,'',navigationUrl(view.id,source));
       onFrame(view);
+      diaryMark('frame-and-url',frameStarted);
       const finish=()=>{
         if(!isCurrent())return;
         // The campaign diary and Meu Tempo provide their own contextual title.
@@ -108,6 +115,7 @@
         finish();
         return undefined;
       }
+      diaryMark('before-view-render',diaryStarted);
       const result=entry.render?.({isCurrent});
       if(result&&typeof result.then==='function')return result.then(value=>{if(entry.render)renderedViews.add(view.id);finish();return value});
       if(entry.render)renderedViews.add(view.id);

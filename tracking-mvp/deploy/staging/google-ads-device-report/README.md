@@ -1,0 +1,3 @@
+# Relatório por dispositivo
+
+Envie somente hostinger-private-tools/google-ads-readonly-service.php para /home/u572283517/domains/travenzo.shop/domains/travenzo.shop/private-tools/google-ads-readonly-service.php. Publique o serviço privado antes de testar o Hub atualizado. Não há SQL ou configuração adicional. O novo relatório usa a base central existente e preserva leituras anteriores. Após publicar, recarregue o Hub e clique em Atualizar dados agora no quadro Dispositivos.

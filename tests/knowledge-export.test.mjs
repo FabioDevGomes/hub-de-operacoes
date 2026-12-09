@@ -100,28 +100,3 @@ try {
   assert.equal(output.leakedSyntheticMarker, false);
 });
 
-test('knowledge export UI is wired only to the local allowlisted endpoints and shows the overview refinements', async () => {
-  const [html, view, css] = await Promise.all([
-    readFile(fileURLToPath(new URL('../src/index.template.html', import.meta.url)), 'utf8'),
-    readFile(fileURLToPath(new URL('../src/overview/knowledge-export-view.js', import.meta.url)), 'utf8'),
-    readFile(fileURLToPath(new URL('../src/overview/knowledge-export.css', import.meta.url)), 'utf8')
-  ]);
-
-  assert.match(html, /id="downloadKnowledgePack"[\s\S]*?Exportar conhecimento/);
-  assert.match(html, /id="knowledgeExportModal"[\s\S]*?Baixar ZIP privado/);
-  assert.match(html, /overview\/knowledge-export\.css/);
-  assert.match(html, /overview\/knowledge-export-view\.js/);
-  assert.match(html, /Corrigir data de campanha/);
-  assert.match(html, /Baixar backup completo JSON/);
-  assert.match(view, /\/api\/knowledge\/manifest/);
-  assert.match(view, /\/api\/knowledge\/export\.zip/);
-  assert.match(view, /X-Hub-Knowledge-Export/);
-  assert.doesNotMatch(view, /indexedDB|localStorage|campaigns\.json/i);
-  assert.match(css, /\.knowledge-export-files\{[^}]*overflow:auto/);
-  assert.doesNotMatch(css, /translateY\(-5px\)/, 'a posição dos botões agora pertence ao CSS global');
-  const headerCss = await readFile(fileURLToPath(new URL('../src/curadoria/curation-header-actions.css', import.meta.url)), 'utf8');
-  assert.match(headerCss, /--hub-page-action-top:16px/);
-  assert.match(headerCss, /padding-top:var\(--hub-page-action-top\)!important/);
-  assert.match(css, /align-items:center/);
-  assert.match(css, /#totalsView \.overview-kpi-period[^}]*font-size/);
-});

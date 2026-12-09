@@ -1,6 +1,6 @@
 const LANGUAGE_BY_COUNTRY={US:'en',GB:'en',IE:'en',CA:'en',AU:'en',NZ:'en',DE:'de',AT:'de',CH:'de',FR:'fr',BE:'fr',NL:'nl',ES:'es',MX:'es',IT:'it',PT:'pt',BR:'pt',PL:'pl',CZ:'cs',SK:'sk',HU:'hu',RO:'ro',BG:'bg',GR:'el',DK:'da',SE:'sv',NO:'no',FI:'fi',EE:'et',LV:'lv',LT:'lt',SI:'sl',HR:'hr',RS:'sr',UA:'uk',IL:'he',TR:'tr',JP:'ja',KR:'ko'};
-const LABELS={dominant:'Dominante',mixed:'Mista',scarce:'Escassa',absent:'Ausente',ambiguous:'Ambígua',inconclusive:'Inconclusiva'};
-const RANK={dominant:6,mixed:5,scarce:4,absent:3,ambiguous:2,inconclusive:1};
+const LABELS={dominant:'Dominante',mixed:'Mista',scarce:'Escassa',absent:'Ausente',ambiguous:'Ambígua',inconclusive:'Inconclusiva',no_results:'Sem resultado'};
+const RANK={dominant:6,mixed:5,scarce:4,absent:3,ambiguous:2,inconclusive:1,no_results:1};
 
 export function languageForCountry(country){return LANGUAGE_BY_COUNTRY[String(country||'').toUpperCase()]||'en'}
 function buildImageSearchUrl(query,country,language){const location=String(country||'US').trim().toUpperCase(),global=location==='WORLD',hl=language||(global?'en':languageForCountry(country)),params=new URLSearchParams({q:String(query||'').trim(),udm:'2'});if(!global)params.set('gl',location.toLowerCase());params.set('hl',hl);return `https://www.google.com/search?${params.toString()}`}

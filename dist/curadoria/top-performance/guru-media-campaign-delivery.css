@@ -36,3 +36,16 @@
 @media(max-width:760px){#offerSheet .trends-search-row{grid-template-columns:minmax(0,1fr)}#offerSheet .trends-search-actions{justify-content:flex-start}#offerSheet .trends-search-actions .btn{flex:1 1 auto}}
 @media(max-width:680px){.sheet-top{align-items:flex-start;flex-wrap:wrap}.guru-media-country-heading{align-items:flex-start;flex-wrap:wrap}.guru-media-country-actions{margin-left:auto}}
 @media(max-width:520px){.guru-media-affiliate-link-entry{grid-template-columns:minmax(0,1fr) auto}.guru-media-affiliate-link-entry label{grid-column:1/-1}.guru-media-affiliate-link-saved{grid-template-columns:minmax(0,1fr) auto}.guru-media-affiliate-link-saved [data-affiliate-edit]{grid-column:1/-1;justify-self:end}}
+
+#offerSheet .sheet-bar-actions .btn[data-delivery-started="true"]:not(:disabled){color:#a6ebce;background:#153b32;border-color:#39735d}
+#offerSheet .sheet-bar-actions .btn[data-delivery-started="true"]:not(:disabled):hover{background:#1b4a3c}
+
+#offerSheet .sheet-bar-actions .btn[data-curation-pending="true"]:disabled{opacity:1;color:#f3c3c8;background:#3b2029;border-color:#86515b;box-shadow:0 0 12px rgba(218,99,112,.18)}
+
+/* A barra da GuruMedia acomoda abas e ações sem rolagem horizontal. */
+#offerSheet .sheet-tab-bar{flex-wrap:wrap}
+#offerSheet .sheet-tab-bar .tabs{flex:0 1 auto;flex-wrap:wrap;overflow:visible}
+#offerSheet .sheet-bar-actions{flex:1 1 520px;min-width:0;flex-wrap:wrap;justify-content:flex-end}
+#offerSheet .sheet-bar-actions>div{flex:1 1 360px;min-width:0}
+#offerSheet .sheet-bar-actions>div>small{min-width:0;overflow-wrap:anywhere}
+@media(max-width:760px){#offerSheet .sheet-tab-bar .tabs{flex:1 1 100%}#offerSheet .sheet-bar-actions{flex:1 1 100%}}

@@ -50,8 +50,8 @@ export function mountSmartAdvOffersView({root, actions, preferences}) {
   const columns = mountColumnPicker({picker:$('#smartAdvColumnPicker', root),table:$('.tablewrap table', root),
     columns:[['id','ID'],['offer','Oferta'],['trends','Google Trends'],['glimpse','Glimpse'],['images','Google Imagens'],['vertical','Vertical'],['geo','GEO explícito'],['channels','Meios explícitos'],['brand','Brand Bidding'],['history','Histórico local'],['decision','Decisão'],['lastSeen','Última coleta']],
     required:['offer'],preferences,preferenceKey:columnPreferenceKey});
-  function showMessage(message, {error = false} = {}) {
-    trendsSave?.report(message,{error});
+  function showMessage(message, {error = false, forward = true} = {}) {
+    if (forward) trendsSave?.report(message,{error});
     for (const element of [$('#message',root),$('#sheetMessage'),$('#trendResultMessage')].filter(Boolean)) {
       element.textContent=message;element.classList.toggle('error',error);
     }
@@ -308,7 +308,7 @@ export function mountSmartAdvOffersView({root, actions, preferences}) {
       },persist:(key,status,draft)=>{
         const item=annotatedOffers.map(enrich).find(item=>item.offerKey===key);
         return item?actions.saveTrend(item,status,draft):false;
-      },feedback:message=>showMessage(message,{error:/^Não foi possível/.test(message)})});
+      },feedback:message=>showMessage(message,{error:/^Não foi possível/.test(message),forward:false})});
       return trendsSave;
     },
     refreshOffer(item, tab = activeTab) { if(String(item.offerId)===activeOfferId&&!sheet.classList.contains('hidden')){const active=offerById(activeOfferId)||enrich(item);renderOffer(active);switchTab(tab)} },

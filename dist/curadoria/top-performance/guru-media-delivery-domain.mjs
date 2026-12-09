@@ -32,8 +32,8 @@ export function buildGuruMediaDeliveryData({ offer, trendsRecord = {}, imagesRec
     ? trendsRecord.pageDraft.countries
     : (latestAssessment(trendsRecord.assessments)?.countries || []);
   const selectedLocations = [...new Set(selectedCountries.map(value => String(value || '').trim().toUpperCase()).filter(Boolean))];
-  const geoTargetingMode = selectedLocations.includes('WORLD') ? 'WORLD' : 'COUNTRIES';
-  const countries = geoTargetingMode === 'WORLD' ? [] : selectedLocations;
+  const geoTargetingMode = selectedLocations.includes('WORLD_US') ? 'WORLD_US' : selectedLocations.includes('WORLD') ? 'WORLD' : 'COUNTRIES';
+  const countries = geoTargetingMode === 'COUNTRIES' ? selectedLocations : [];
   const commission = guruMediaCommission(offer);
   return {
     platformCode: GURU_MEDIA_PLATFORM_CODE,
@@ -44,7 +44,7 @@ export function buildGuruMediaDeliveryData({ offer, trendsRecord = {}, imagesRec
     canonicalProductName,
     commissionAmountUsd: commission.amount,
     commissionSource: commission.source,
-    brandBidding: 'no_brand_bidding',
+    brandBidding: ['brand_bidding', 'no_brand_bidding'].includes(offer?.brandBidding) ? offer.brandBidding : 'brand_bidding',
     affiliateUrl: normalizeAffiliateUrl(offer?.affiliateUrl || offer?.affiliateLink) || '',
     geoTargetingMode,
     countries,

@@ -31,7 +31,7 @@ class Root {
       this.nodes.push({id:attributes.id||'',dataset,tagName:match[1].toUpperCase(),attributes,
         value:match[1]==='textarea'?decode(content):match[1]==='select'?decode(selected?.[1]||''):attributes.value||'',
         disabled:/\bdisabled(?:\s|$)/.test(attrs),isConnected:true,checked:/\bchecked(?:\s|$)/.test(attrs),
-        classList:{toggle(){}},setAttribute(key,value){this.attributes[key]=value},focus(){},blur(){}});
+        style:{},addEventListener(){},classList:{toggle(){}},setAttribute(key,value){this.attributes[key]=value},focus(){},blur(){}});
     }
     this.message={textContent:'',className:''};
   }
@@ -44,7 +44,7 @@ class Root {
       return attr&&Object.hasOwn(node.attributes,attr[1])&&(attr[2]===undefined||node.attributes[attr[1]]===attr[2]);
     }));
   }
-  querySelector(selector){if(selector==='#timeMessage')return this.message;return this.querySelectorAll(selector)[0]||null}
+  querySelector(selector){if(selector==='#timeMessage')return this.message;if(selector==='.time-history-subtabs')return {insertAdjacentHTML:(_position,html)=>{for(const match of html.matchAll(/<button data-tab="([^"]+)"/g))this.nodes.push({dataset:{tab:match[1]},attributes:{'data-tab':match[1]}})}};return this.querySelectorAll(selector)[0]||null}
   setAttribute(key,value){this.attributes[key]=value}
 }
 const enter=()=>({key:'Enter',preventDefault(){}});
@@ -56,8 +56,8 @@ function harness(){
   const Storage={
     async snapshot(){reads++;return structuredClone(store)},
     async saveEntry(row){if(wait)await wait.promise;if(fail)throw new Error('Falha sintética de gravação');writes++;store.entries.push({...row,id:`new-${writes}`,createdAt:new Clock().toISOString()})},
-    async saveEntryAndSetting(row,key,value){if(wait)await wait.promise;if(fail)throw new Error('Falha sintética de gravação');writes++;store.entries.push({...row,id:`new-${writes}`,createdAt:new Clock().toISOString()});store.settings[key]=structuredClone(value)},
     async saveDay(row){if(wait)await wait.promise;if(fail)throw new Error('Falha sintética de gravação');writes++;const index=store.days.findIndex(x=>x.date===row.date);if(index<0)store.days.push(structuredClone(row));else store.days[index]=structuredClone(row)},
+    async saveDayAndObservationTemplate(row,templates){await this.saveDay(row);store.settings.observationFirstLines=structuredClone(templates)},
     async saveSetting(key,value){if(wait)await wait.promise;if(fail)throw new Error('Falha sintética de gravação');writes++;store.settings[key]=structuredClone(value)},
     async removeDuration(day,id,minutes){if(wait)await wait.promise;if(fail)throw new Error('Falha sintética de gravação');writes++;const plan=Domain.planDurationRemoval(store.entries.filter(x=>x.date===day&&x.itemId===id),minutes);store.entries=store.entries.filter(x=>!plan.deleteIds.includes(x.id)).map(x=>({...x,...plan.updates.find(u=>u.id===x.id)}));return plan},
   };
@@ -71,24 +71,13 @@ function harness(){
   };
 }
 
-test('lançar duração preserva notas, outro campo manual e seleção não enviada; limpa só o campo confirmado',async()=>{
-  const h=harness();await h.mount();
-  h.type('#dayOutput','Output pendente');h.type('#dayObservations','Nota pendente');
-  h.type('[data-manual="other"]','110');h.select('[data-value="flag"]','0');
-  const input=h.type('[data-manual="activity"]','5');await input.onkeydown(enter());
-  assert.equal(h.writes,1);assert.equal(h.reads,2);assert.equal(h.api.total(),605);
-  assert.equal(h.field('#dayOutput').value,'Output pendente');assert.equal(h.field('#dayObservations').value,'Nota pendente');
-  assert.equal(h.field('[data-manual="other"]').value,'110');assert.equal(h.field('[data-value="flag"]').value,'0');
-  assert.equal(h.field('[data-manual="activity"]').value,'');assert.equal(h.store.days[0].output,'Texto salvo');
-  h.api.draw();assert.equal(h.field('[data-manual="activity"]').value,'','campo enviado não reaparece depois');
-});
 
 test('rascunhos são separados por data e sobrevivem à troca de subaba sem consultas adicionais',async()=>{
-  const h=harness();await h.mount();h.type('#dayOutput','Dia A');h.type('[data-manual="other"]','30');
-  h.field('#timeNextDay').onclick();assert.equal(h.field('#dayOutput').value,'');h.type('#dayOutput','Dia B');
-  h.field('#timePreviousDay').onclick();assert.equal(h.field('#dayOutput').value,'Dia A');assert.equal(h.field('[data-manual="other"]').value,'30');
+  const h=harness();await h.mount();h.type('#dayObservations','Dia A');h.type('[data-manual="other"]','30');
+  h.field('#timeNextDay').onclick();assert.equal(h.field('#dayObservations').value,'');h.type('#dayObservations','Dia B');
+  h.field('#timePreviousDay').onclick();assert.equal(h.field('#dayObservations').value,'Dia A');assert.equal(h.field('[data-manual="other"]').value,'30');
   h.field('[data-tab="history"]').onclick();h.field('[data-tab="daily"]').onclick();
-  assert.equal(h.field('#dayOutput').value,'Dia A');assert.equal(h.reads,1);assert.equal(h.writes,0);
+  assert.equal(h.field('#dayObservations').value,'Dia A');assert.equal(h.reads,1);assert.equal(h.writes,0);
 });
 
 test('Até agora bloqueia segundo clique e Enter de outra atividade até concluir e atualiza antes de liberar',async()=>{
@@ -121,55 +110,13 @@ test('pausar o indicador congela seu valor por dia sem interromper os lançament
   h.api.draw();assert.match(h.root.html,/35min/,'a pausa persiste no redesenho da tela');assert.match(h.root.html,/Parado/);
 });
 
-test('primeiro lançamento produtivo elegível pede confirmação e pausa atomicamente antes de registrar o trabalho',async()=>{
-  const h=harness(),preWorkId=Domain.PRE_WORK_ITEM_IDS[0],key=Domain.preWorkCounterPauseKey(date);
-  h.store.entries=[{id:'pre-work',date,itemId:preWorkId,type:'duration',minutes:35,productiveSnapshot:false,source:'manual',createdAt:'2026-10-10T08:00:00.000Z'}];
-  h.store.items.push({id:preWorkId,name:'Na cama após acordar',categoryId:'example',type:'duration',active:true,productive:false});
-  await h.mount();const input=h.type('[data-manual="activity"]','25');await input.onkeydown(enter());
-  assert.equal(h.confirmCalls,1);assert.equal(h.writes,1,'lançamento e pausa usam uma única operação de armazenamento');
-  assert.deepEqual(h.store.settings[key].minutes,35,'o contador congela no valor anterior ao primeiro lançamento produtivo');
-  assert.equal(h.store.entries.at(-1).minutes,25);assert.equal(h.api.total(),60);assert.match(h.root.html,/Parado/);
+test('lançamentos produtivos são salvos sem confirmação nem parada automática',async()=>{
+  const h=harness(),key=Domain.preWorkCounterPauseKey(date);h.store.entries=[];await h.mount();
+  const input=h.type('[data-manual="activity"]','25');await input.onkeydown(enter());
+  assert.equal(h.confirmCalls,0);assert.equal(h.store.entries.length,1);assert.equal(h.store.settings[key],undefined);
+  await h.field('[data-until="activity"]').onclick();assert.equal(h.confirmCalls,0);assert.equal(h.store.settings[key],undefined);
 });
 
-test('Kakashi, treino e mentalização não acionam a confirmação; a primeira outra atividade produtiva aciona uma única vez',async()=>{
-  const h=harness();h.store.entries=[];h.store.items.push(
-    {id:'workout',name:'Treino academia',categoryId:'example',type:'duration',active:true,productive:true},
-    {id:'mentalization',name:'Mentalização / autossugestão',categoryId:'example',type:'duration',active:true,productive:true},
-    {id:Domain.PARTIALLY_PRODUCTIVE_ITEM_ID,name:'Kakashi',categoryId:'example',type:'duration',active:true,productive:false}
-  );await h.mount();
-  for(const[id,value]of [[Domain.PARTIALLY_PRODUCTIVE_ITEM_ID,'8'],['workout','30'],['mentalization','5']]){const input=h.type(`[data-manual="${id}"]`,value);await input.onkeydown(enter())}
-  assert.equal(h.confirmCalls,0);assert.equal(h.store.entries.length,3);
-  assert.equal(Domain.productiveContributionMinutes(h.store.entries[0]),.8,'Kakashi continua contribuindo com 10% para a produtividade normal do dia');
-  assert.equal(h.store.settings[Domain.preWorkCounterPauseKey(date)],undefined,'Kakashi não pausa o contador');
-  const input=h.type('[data-manual="activity"]','10');await input.onkeydown(enter());
-  assert.equal(h.confirmCalls,1);assert.ok(h.store.settings[Domain.preWorkCounterPauseKey(date)]);
-});
-
-test('recusar a parada automática mantém o contador ativo, registra o item e não pergunta de novo no mesmo dia',async()=>{
-  const h=harness();h.store.entries=[];h.confirmResult=false;await h.mount();
-  const first=h.type('[data-manual="activity"]','10');await first.onkeydown(enter());
-  assert.equal(h.confirmCalls,1);assert.equal(h.store.entries.length,1);assert.equal(h.store.settings[Domain.preWorkCounterPauseKey(date)],undefined);
-  const second=h.type('[data-manual="activity"]','15');await second.onkeydown(enter());
-  assert.equal(h.confirmCalls,1);assert.equal(h.store.entries.length,2);assert.equal(h.field('#pausePreWorkCounter')!==null,true);
-});
-
-test('Intervalo e Até agora também passam pela parada automática confirmada',async()=>{
-  const intervalHarness=harness();intervalHarness.store.entries=[];await intervalHarness.mount();
-  await intervalHarness.field('[data-interval="activity"]').onclick();
-  assert.equal(intervalHarness.confirmCalls,1);assert.ok(intervalHarness.store.settings[Domain.preWorkCounterPauseKey(date)]);
-
-  const untilHarness=harness();untilHarness.store.entries=[];await untilHarness.mount();
-  await untilHarness.field('[data-until="activity"]').onclick();
-  assert.equal(untilHarness.confirmCalls,1);assert.ok(untilHarness.store.settings[Domain.preWorkCounterPauseKey(date)]);
-});
-
-test('clique e Enter de valor não temporal compartilham bloqueio e preservam os demais campos',async()=>{
-  const h=harness();await h.mount();h.type('#dayObservations','Preservar');h.select('[data-value="flag"]','0');
-  const wait=gate();h.wait=wait;const button=h.field('[data-add-value="flag"]'),launch=button.onclick();
-  await button.onclick();await h.field('[data-value="flag"]').onkeydown(enter());
-  wait.resolve();await launch;assert.equal(h.writes,1);assert.equal(h.store.entries.at(-1).value,false);
-  assert.equal(h.field('[data-value="flag"]').value,'');assert.equal(h.field('#dayObservations').value,'Preservar');
-});
 
 test('o Histórico mostra a última correção Sim/Não sem apagar os eventos anteriores',async()=>{
   const h=harness();
@@ -188,11 +135,11 @@ test('o Histórico mostra a última correção Sim/Não sem apagar os eventos an
 });
 
 test('falha de gravação libera controles e conserva o valor para corrigir ou tentar novamente',async()=>{
-  const h=harness();await h.mount();h.fail=true;h.type('#dayOutput','Preservar');
+  const h=harness();await h.mount();h.fail=true;h.type('#dayObservations','Preservar');
   const input=h.type('[data-manual="activity"]','5');await input.onkeydown(enter());
   assert.equal(h.writes,0);assert.equal(input.value,'5');assert.equal(input.disabled,false);assert.equal(h.api.pending(),false);
   assert.equal(h.field('[data-until="activity"]').disabled,false);assert.match(h.root.message.textContent,/Falha sintética/);
-  h.fail=false;await input.onkeydown(enter());assert.equal(h.writes,1);assert.equal(h.field('#dayOutput').value,'Preservar');
+  h.fail=false;await input.onkeydown(enter());assert.equal(h.writes,1);assert.equal(h.field('#dayObservations').value,'Preservar');
 });
 
 test('desconto confirmado limpa só o ajuste enviado e preserva notas e outro rascunho',async()=>{
@@ -203,13 +150,22 @@ test('desconto confirmado limpa só o ajuste enviado e preserva notas e outro ra
 });
 
 test('salvar dia confirma somente o texto enviado e não perde edições feitas durante a espera',async()=>{
-  const h=harness();await h.mount();h.type('#dayOutput','Primeiro texto');
+  const h=harness();await h.mount();h.type('#dayObservations','Primeiro texto');
   const wait=gate();h.wait=wait;const save=h.field('#saveDay').onclick();await h.field('#saveDay').onclick();
-  h.type('#dayOutput','Texto mais novo');wait.resolve();await save;
-  assert.equal(h.writes,1);assert.equal(h.store.days[0].output,'Primeiro texto');assert.equal(h.field('#dayOutput').value,'Texto mais novo');
-  assert.equal(h.api.drafts.get(date).notes.dayOutput,'Texto mais novo');
-  h.wait=null;await h.field('#saveDay').onclick();assert.equal(h.store.days[0].output,'Texto mais novo');
-  assert.equal(h.api.drafts.get(date).notes.dayOutput,undefined);assert.equal(h.field('#dayOutput').value,'Texto mais novo');
+  h.type('#dayObservations','Texto mais novo');wait.resolve();await save;
+  assert.equal(h.writes,1);assert.equal(h.store.days[0].output,'Texto salvo');assert.equal(h.store.days[0].observations,'Primeiro texto');assert.equal(h.field('#dayObservations').value,'Texto mais novo');
+  assert.equal(h.api.drafts.get(date).notes.dayObservations,'Texto mais novo');
+  h.wait=null;await h.field('#saveDay').onclick();assert.equal(h.store.days[0].observations,'Texto mais novo');
+  assert.equal(h.api.drafts.get(date).notes.dayObservations,undefined);assert.equal(h.field('#dayObservations').value,'Texto mais novo');
+});
+
+test('observações com quebra de linha inicial continuam iguais ao salvar e reabrir',async()=>{
+  const h=harness();h.store.days[0].observations='\nPrimeira linha\nSegunda linha';await h.mount();
+  assert.equal(h.field('#dayObservations').value,'\nPrimeira linha\nSegunda linha');
+  h.type('#dayObservations','\nPrimeira linha\nSegunda linha\n');await h.field('#saveDay').onclick();
+  assert.equal(h.store.days[0].observations,'\nPrimeira linha\nSegunda linha\n');
+  assert.equal(h.field('#dayObservations').value,h.store.days[0].observations);
+  assert.equal(h.field('#saveDay').attributes['aria-label'],'Salvar dia');
 });
 
 test('recriação da view restaura estados disabled originais em dias passados, sem writes adicionais',async()=>{

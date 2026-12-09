@@ -29,7 +29,8 @@ const actionErrorMessages = Object.freeze({
   campaign_target_cpa_strategy_unsupported: 'O ajuste está disponível somente para estratégias diretas de CPA desejado, sem estratégia de portfólio.',
   campaign_target_cpa_not_set: 'A campanha não tem um CPA desejado direto configurado para ajustar.',
   campaign_target_cpa_commission_changed: 'A comissão identificada no nome da campanha mudou. Atualize a campanha e confira o valor antes de ajustar.',
-  campaign_target_cpa_currency_mismatch: 'A moeda da conta mudou desde a última leitura. Atualize os dados do Google Ads antes de ajustar.',
+  campaign_target_cpa_currency_mismatch: 'A moeda da conta ou o cálculo de conversão da comissão divergiu da prévia. Atualize os dados e revise o ajuste; nenhuma alteração foi confirmada.',
+  campaign_target_cpa_conversion_mismatch: 'A conversão da comissão divergiu da prévia. Atualize a cotação e prepare uma nova prévia; nenhuma alteração foi enviada.',
   campaign_target_cpa_adjustment_too_small: 'O passo selecionado resulta em menos de um centavo na moeda da conta; não foi feita alteração.',
   campaign_target_cpa_adjustment_unverified: 'A solicitação pode ter sido enviada, mas o Google Ads não confirmou o novo CPA. Confira a campanha antes de repetir.',
   campaign_budget_not_daily: 'O orçamento desta campanha não é diário. Nenhuma alteração foi feita.',
@@ -52,6 +53,33 @@ const actionErrorMessages = Object.freeze({
 
 function actionRequest(operation, parameters, options) {
   return requestGoogleAdsEndpoint(GOOGLE_ADS_CAMPAIGN_ACTION_ENDPOINT, operation, parameters, { ...options, errorMessages: actionErrorMessages });
+}
+
+export async function excludeGoogleAdsCampaignLocation(input, options) {
+  const { managerCustomerId, customerId, campaignId, campaignName, locationId, locationType } = input;
+  if (!/^\d{10}$/.test(managerCustomerId) || !/^\d{10}$/.test(customerId)
+      || !/^[1-9]\d{0,19}$/.test(campaignId) || !/^[1-9]\d{0,19}$/.test(locationId)
+      || !['city', 'region', 'country'].includes(locationType) || !String(campaignName || '').trim()) {
+    throw new Error('Campanha ou local não identificado com segurança.');
+  }
+  const result = await actionRequest('exclude_campaign_location', {
+    manager_customer_id: managerCustomerId, customer_id: customerId, campaign_id: campaignId,
+    campaign_name: campaignName, location_id: locationId, location_type: locationType, confirm: true,
+  }, options);
+  if (result?.operation !== 'exclude_campaign_location' || result.verified !== true
+      || String(result.campaign_id) !== campaignId || String(result.customer_id) !== customerId
+      || String(result.location_id) !== locationId || result.location_type !== locationType) {
+    throw new Error('Não foi possível confirmar a exclusão. Confira a campanha no Google Ads antes de repetir.');
+  }
+  return result;
+}
+
+export async function removeGoogleAdsPolicyAd({managerCustomerId,customerId,campaignId,adGroupId,adId},options){
+  const manager=String(managerCustomerId||''),customer=String(customerId||''),campaign=String(campaignId||''),group=String(adGroupId||''),ad=String(adId||'');
+  if(!/^\d{10}$/.test(manager)||!/^\d{10}$/.test(customer)||![campaign,group,ad].every(id=>/^[1-9]\d{0,19}$/.test(id)))throw Error('Não foi possível identificar com segurança a MCC, conta, campanha, grupo e anúncio.');
+  const result=await actionRequest('remove_policy_ad',{manager_customer_id:manager,customer_id:customer,campaign_id:campaign,ad_group_id:group,ad_id:ad,confirm:true},options);
+  if(result?.operation!=='remove_policy_ad'||result.verified!==true||result.status!=='REMOVED'||String(result.customer_id)!==customer||String(result.campaign_id)!==campaign||String(result.ad_group_id)!==group||String(result.ad_id)!==ad)throw Error('O Google Ads não confirmou a remoção. Confira o anúncio no Google Ads antes de tentar novamente.');
+  return result;
 }
 
 export async function fetchGoogleAdsCampaignKeywordInventory({ managerCustomerId, customerId, campaignId }, options) {
@@ -191,7 +219,7 @@ export async function adjustGoogleAdsCampaignTargetCpa({ managerCustomerId, cust
       || !['USD', 'BRL'].includes(sourceCurrency) || !Number.isSafeInteger(commission) || commission <= 0
       || !Number.isSafeInteger(convertedCommission) || convertedCommission <= 0
       || !Number.isFinite(rate) || rate <= 0 || rate > 100 || !['increase', 'decrease'].includes(direction)
-      || ![2, 4].includes(stepPercentagePoints)) {
+      || ![2, 4, 6, 8].includes(stepPercentagePoints) || (direction === 'decrease' && stepPercentagePoints === 8)) {
     throw new Error('A conta, campanha ou valores de CPA/comissão não são válidos para este ajuste.');
   }
   const deltaCents = Math.round(convertedCommission * stepPercentagePoints / 100);
@@ -252,7 +280,7 @@ export async function adjustGoogleAdsCampaignDailyBudget({ managerCustomerId, cu
   if (!/^\d{10}$/.test(manager) || !/^\d{10}$/.test(customer) || !/^[1-9]\d{0,19}$/.test(campaign)
       || !/^[1-9]\d{0,15}$/.test(currentMicros) || !/^[A-Z]{3}$/.test(currency)
       || !new RegExp(`^customers/${customer}/campaignBudgets/[1-9]\\d{0,19}$`).test(resource)
-      || ![5, 10].includes(percentage)
+      || !([5, 10].includes(percentage) || direction === 'increase' && [20, 50].includes(percentage))
       || !['increase', 'decrease'].includes(direction)) {
     throw new Error('A conta, campanha ou orçamento diário não é válido para este ajuste.');
   }
@@ -266,7 +294,7 @@ export async function adjustGoogleAdsCampaignDailyBudget({ managerCustomerId, cu
       expected_budget_resource: resource,
       expected_currency_code: currency,
       direction,
-      ...(percentage === 10 ? { percentage } : {}),
+      ...(percentage !== 5 ? { percentage } : {}),
       confirm: true,
     }, options);
   } catch (error) {
@@ -281,7 +309,7 @@ export async function adjustGoogleAdsCampaignDailyBudget({ managerCustomerId, cu
     if (String(payload.campaign_id) !== campaign || !/^[1-9]\d{0,15}$/.test(freshAmount)
         || !new RegExp(`^customers/${customer}/campaignBudgets/[1-9]\\d{0,19}$`).test(freshResource)
         || freshCurrency !== currency || (payload.percentage != null && Number(payload.percentage) !== percentage)
-        || (percentage === 10 && Number(payload.percentage) !== percentage)) {
+        || (percentage !== 5 && Number(payload.percentage) !== percentage)) {
       throw new Error('A API identificou um orçamento diferente, mas não retornou uma configuração válida para atualizar a prévia. Nenhuma alteração foi aplicada.');
     }
     return {
@@ -299,7 +327,7 @@ export async function adjustGoogleAdsCampaignDailyBudget({ managerCustomerId, cu
       || !/^[1-9]\d{0,15}$/.test(String(payload.budget_amount_micros ?? ''))
       || String(payload.budget_resource) !== resource || String(payload.currency_code) !== currency
       || (payload.percentage != null && Number(payload.percentage) !== percentage)
-      || (percentage === 10 && Number(payload.percentage) !== percentage)) {
+      || (percentage !== 5 && Number(payload.percentage) !== percentage)) {
     throw new Error('A resposta da API não confirmou o novo orçamento diário previsto. Confira a campanha no Google Ads antes de repetir.');
   }
   return {

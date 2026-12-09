@@ -12,10 +12,15 @@ param(
 
     [switch]$ValidateOnly,
 
-    [switch]$AssetStudioValidated
+    [switch]$AssetStudioValidated,
+
+    [string]$ClarityProjectId = '',
+    [string]$AnalyticsMeasurementId = ''
 )
 
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot '..\modules\Presell.Clarity.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot '..\modules\Presell.Analytics.psm1') -Force
 
 $rulesPath = Join-Path $PSScriptRoot '..\config\presell-rules.json'
 $rules = [System.IO.File]::ReadAllText($rulesPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
@@ -273,6 +278,8 @@ if (-not $headMatch.Success) {
 $headContent = "`r`n    <meta charset=`"UTF-8`">"
 if ($trackingEnabled) { $headContent += "`r`n    $trackingScript" }
 $indexOutput = $indexOutput.Insert($headMatch.Index + $headMatch.Length, $headContent)
+$indexOutput = Set-PresellClarityTag -Html $indexOutput -Enabled (-not [string]::IsNullOrWhiteSpace($ClarityProjectId)) -ProjectId $ClarityProjectId
+$indexOutput = Set-PresellAnalyticsTag -Html $indexOutput -Enabled (-not [string]::IsNullOrWhiteSpace($AnalyticsMeasurementId)) -MeasurementId $AnalyticsMeasurementId
 
 $stylesTemplate = [System.IO.File]::ReadAllText((Join-Path $TemplateRoot 'styles.css'), [System.Text.Encoding]::UTF8)
 $stylesTemplate = Convert-TemplateIdentifiers $stylesTemplate

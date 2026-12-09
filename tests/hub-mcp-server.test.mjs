@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { callHub, handleMessage, hubTools } from '../tools/hub_campaigns_mcp_server.mjs';
 
-test('MCP anuncia somente ferramentas de consulta e responde ao ciclo initialize/list/call', async () => {
+test('MCP anuncia consultas e recuperação restrita e responde ao ciclo initialize/list/call', async () => {
   const messages = [];
   const emit = message => messages.push(message);
   const hubCall = async (name, args) => ({ name, args, count: 2 });
@@ -12,8 +12,9 @@ test('MCP anuncia somente ferramentas de consulta e responde ao ciclo initialize
 
   await handleMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, { emit, hubCall });
   const listed = messages.pop();
-  assert.deepEqual(listed.result.tools.map(tool => tool.name), ['find_campaigns', 'get_campaign_daily_history']);
-  assert.ok(listed.result.tools.every(tool => tool.annotations.readOnlyHint === true));
+  assert.deepEqual(listed.result.tools.map(tool => tool.name), ['diagnosticar_previas_campanhas','simular_retencao_previas_campanhas','list_gurumedia_tracks','get_auto_pause_status','get_storage_inventory','get_auto_pause_diagnostics','recover_interrupted_pause','get_billing_audit','list_campaigns_by_period','get_sales_reconciliation', 'find_campaigns', 'get_campaign_daily_history']);
+  assert.ok(listed.result.tools.filter(tool => tool.name !== 'recover_interrupted_pause').every(tool => tool.annotations.readOnlyHint === true));
+  assert.equal(listed.result.tools.find(tool => tool.name === 'recover_interrupted_pause').annotations.readOnlyHint, false);
   assert.ok(hubTools.every(tool => tool.inputSchema.additionalProperties === false));
 
   await handleMessage({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'find_campaigns', arguments: { query: 'StopWatt' } } }, { emit, hubCall });

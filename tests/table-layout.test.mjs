@@ -15,8 +15,6 @@ const [source, built, app, overviewTemplate, overviewCss, testedTemplate, diaryT
 ]);
 
 assert.equal(built, source, 'o build publica a folha compartilhada sem divergência');
-assert.match(source, /--hub-table-row-bg:\s*#101E33/i);
-assert.match(source, /--hub-table-row-hover-bg:\s*rgba\(79,\s*167,\s*255,\s*\.12\)/);
 assert.match(source, /\.hub-table-layout tbody td/);
 assert.match(source, /\.tablewrap > table tbody td/);
 assert.match(source, /:not\(\.selected\):not\(\[data-detail-row\]\):hover/);

@@ -1,3 +1,4 @@
+import {readThreshold,saveThreshold} from '../google-ads/campaign-unreviewed-impressions.mjs?v=2';
 import {
   readWaterReminderSettings,
   saveWaterReminderSettings,
@@ -6,7 +7,7 @@ import {
 import {
   readCampaignImpressionThreshold,
   saveCampaignImpressionThreshold,
-} from '../google-ads/campaign-impression-notification.mjs?v=3';
+} from '../google-ads/campaign-impression-notification.mjs?v=4';
 
 function setStatus(status, message, isError = false) {
   status.textContent = message;
@@ -58,6 +59,7 @@ export function mount({ root } = {}) {
       </form>
       <p class="water-reminder-settings-status" data-campaign-impression-settings-status role="status" aria-live="polite"></p>
     </section>
+    <section class="card time-panel water-reminder-settings-card"><div class="time-panel-head"><h2>Campanhas com impressões sem análise</h2></div><p class="water-reminder-settings-description">Avise uma única vez por campanha quando ela atingir pela primeira vez o total de impressões definido sem avaliação dos termos de pesquisa no Diário. O padrão é 10 impressões acumuladas.</p><form class="water-reminder-settings-form" data-unreviewed-form><label class="water-reminder-settings-field">Impressões totais para avisar<input class="time-select water-reminder-settings-select" name="threshold" type="number" min="1" step="1" required value="${readThreshold()}"></label><div class="water-reminder-settings-actions"><button type="submit" class="btn primary">Salvar alerta</button></div></form><p class="water-reminder-settings-status" data-unreviewed-status role="status"></p></section>
   </div>`;
 
   const form = root.querySelector('[data-water-reminder-settings-form]');
@@ -90,7 +92,10 @@ export function mount({ root } = {}) {
     const input = impressionForm.elements.namedItem('threshold');
     const saved = input.validity.valid && saveCampaignImpressionThreshold(input.valueAsNumber);
     setStatus(impressionStatus, saved ? 'Alerta salvo.' : 'Informe um número inteiro maior que zero.', !saved);
+    if (saved) root.ownerDocument?.dispatchEvent(new CustomEvent('hub:google-ads-impression-notification-state-updated'));
   });
+  const unreviewedForm=root.querySelector('[data-unreviewed-form]');
+  unreviewedForm.addEventListener('submit',event=>{event.preventDefault();const input=unreviewedForm.elements.namedItem('threshold'),saved=input.validity.valid&&saveThreshold(input.valueAsNumber);setStatus(root.querySelector('[data-unreviewed-status]'),saved?'Alerta salvo.':'Informe um número inteiro maior que zero.',!saved)});
   root.querySelector('[data-water-reminder-pause-until-tomorrow]').addEventListener('click', () => {
     const pausedUntil = pauseWaterReminderUntilTomorrow();
     if (!pausedUntil) {

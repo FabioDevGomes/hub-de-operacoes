@@ -1,17 +1,51 @@
-import*as Domain from'./meu-tempo-domain.mjs?v=5';
-import*as Storage from'./meu-tempo-storage.mjs?v=2';
-import{recordWaterTrackerLog,WATER_TRACKER_ITEM_ID}from'./water-reminder.mjs?v=8';
+import*as Domain from'./meu-tempo-domain.mjs?v=6';
+import*as Storage from'./meu-tempo-storage.mjs?v=5';
+import{recordWaterTrackerLog,WATER_TRACKER_ITEM_ID,WATER_ENTRY_SYNC_KEY}from'./water-reminder.mjs?v=11';
 
 let root,notify=()=>{},setBrowserTitle=()=>{},data=null,tab='daily',historyMode='comparison',selectedDate=Domain.localDate(),historyStart=Domain.shiftDate(selectedDate,-13),historyEnd=selectedDate,historyCategory='all',historyItem='all',historyProductive='all',dailyCategoryFilter='all',editingItemId=null,mounted=false,dailyTableScrollTop=0;
 const TIME_ENTRY_TOAST_DURATION_MS=7200;
 const dailyDrafts=new Map(),pendingControlState=new WeakMap();
 let dailyActionPending=false;
+const OBSERVATIONS_HEIGHT_KEY='hub:meu-tempo:observations-height:v1';
+let observationsHeight=null,observationsResizeObserver=null;
+try{const value=Number(localStorage.getItem(OBSERVATIONS_HEIGHT_KEY));if(Number.isFinite(value)&&value>=84&&value<=5000)observationsHeight=value}catch{}
+function rememberObservationsHeight(element){
+  if(!element?.style.height)return;
+  const value=Number.parseFloat(element.style.height);
+  if(!Number.isFinite(value)||value<84||value>5000)return;
+  observationsHeight=value;
+  try{localStorage.setItem(OBSERVATIONS_HEIGHT_KEY,String(value))}catch{}
+}
+function bindObservationsHeight(){
+  const element=root.querySelector('#dayObservations');
+  if(!element)return;
+  if(observationsHeight!==null)element.style.height=observationsHeight+'px';
+  if(typeof ResizeObserver==='function'){
+    observationsResizeObserver?.disconnect();
+    observationsResizeObserver=new ResizeObserver(()=>rememberObservationsHeight(element));
+    observationsResizeObserver.observe(element);
+  }
+  element.addEventListener('pointerup',()=>rememberObservationsHeight(element));
+}
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const fmtNumber=(value,digits=0)=>new Intl.NumberFormat('pt-BR',{minimumFractionDigits:digits,maximumFractionDigits:digits}).format(Number(value)||0);
 const dateLabel=Domain.formatBrazilianDate;
 const itemMap=()=>new Map(data.items.map(item=>[item.id,item]));
 const categoryMap=()=>new Map(data.categories.map(category=>[category.id,category]));
 const dayFor=date=>data.days.find(day=>day.date===date)||{date,lastRecordedTime:null,output:'',observations:''};
+export function persistentObservationLines(text){return String(text||'').split(/\r?\n/).filter(line=>/^\s*---/.test(line)).join('\n')}
+export function observationForDay(days,settings,date,today){
+  const existing=days.find(day=>day.date===date),saved=String(existing?.observations||''),rules=settings?.observationFirstLines||{};
+  if(date<today||Object.hasOwn(rules,date))return saved;
+  const candidates=[...Object.keys(rules),...days.filter(day=>day.observations).map(day=>day.date)].filter(day=>day<date).sort((a,b)=>b.localeCompare(a));
+  if(!candidates.length)return saved;
+  const sourceDate=candidates[0],source=days.find(day=>day.date===sourceDate);
+  const permanent=persistentObservationLines(source?source.observations:rules[sourceDate]);
+  const present=new Set(saved.split(/\r?\n/));
+  const missing=permanent.split('\n').filter(line=>line&&!present.has(line));
+  return [saved,...missing].filter(Boolean).join('\n');
+}
+
 const entriesFor=date=>data.entries.filter(entry=>entry.date===date);
 const button=(label,attrs='',extraClass='')=>`<button class="btn${extraClass?' '+extraClass:''}" type="button" ${attrs}>${label}</button>`;
 const dateField=(id,iso,extraClass='',ariaLabel='')=>{const classes=['time-input','hub-inset-input',extraClass].filter(Boolean).join(' '),aria=ariaLabel?` aria-label="${esc(ariaLabel)}"`:'';return`<input id="${id}" class="${classes}" type="text" inputmode="numeric" autocomplete="off" placeholder="dd/mm/aaaa" value="${dateLabel(iso)}" data-iso="${iso||''}"${aria}>`};
@@ -48,18 +82,28 @@ function rememberDailyTableScroll(){const tableWrap=tab==='daily'?root?.querySel
 async function refresh(message,toastOptions={}){rememberDailyTableScroll();data=await Storage.snapshot();render();if(message)notify(message,false,toastOptions.duration,toastOptions.highlight)}
 function setMessage(message,error=false){const el=root.querySelector('#timeMessage');if(!el)return;el.textContent=message||'';el.className=error?'time-error':'time-success'}
 function viewTabs(){return`<div class="time-tabs" role="tablist"><button data-tab="daily" class="${tab==='daily'?'active':''}">Diário</button><button data-tab="history" class="${tab==='history'?'active':''}">Histórico</button><button data-tab="analysis" class="${tab==='analysis'?'active':''}">Análises</button><button data-tab="config" class="secondary ${tab==='config'?'active':''}">Configurar</button></div>`}
-function shell(content){root.innerHTML=`<div class="time-shell">${tab==='daily'||tab==='history'?'':viewTabs()}<div id="timeMessage"></div>${content}</div>${editingItemId?renderItemEditDialog(itemMap().get(editingItemId)):''}<dialog id="timeCellModal" class="time-cell-modal"></dialog><dialog id="timeObservationModal" class="time-cell-modal time-observation-modal" aria-labelledby="timeObservationTitle"></dialog>`;if(tab==='history')root.querySelector('.time-history-subtabs')?.insertAdjacentHTML('afterend',viewTabs());bindCommon();if(tab==='config')bindBackupAndMergeControls();if(editingItemId)bindItemEditDialog()}
+function shell(content){rememberObservationsHeight(root.querySelector('#dayObservations'));observationsResizeObserver?.disconnect();root.innerHTML=`<div class="time-shell">${tab==='daily'||tab==='history'?'':viewTabs()}<div id="timeMessage"></div>${content}</div>${editingItemId?renderItemEditDialog(itemMap().get(editingItemId)):''}<dialog id="timeCellModal" class="time-cell-modal"></dialog><dialog id="timeObservationModal" class="time-cell-modal time-observation-modal" aria-labelledby="timeObservationTitle"></dialog>`;if(tab==='history')root.querySelector('.time-history-subtabs')?.insertAdjacentHTML('afterend',viewTabs());bindCommon();if(tab==='config')bindBackupAndMergeControls();if(editingItemId)bindItemEditDialog()}
 function bindCommon(){root.querySelectorAll('[data-tab]').forEach(el=>el.onclick=()=>{tab=el.dataset.tab;render()})}
+
+export function syncNotesSaveState(field,save,saved){
+  if(!field||!save)return;
+  const normalizeLineBreaks=value=>String(value??'').replace(/\r\n?/g,'\n');
+  const changed=normalizeLineBreaks(field.value)!==normalizeLineBreaks(saved);
+  save.classList.toggle('time-save-day-pending',changed);
+  save.setAttribute('aria-label',changed?'Salvar dia — observações com alterações não salvas':'Salvar dia');
+}
 
 // Drafts belong to this view session, never to IndexedDB or a background autosave.
 function bindDailyDrafts(date){
-  for(const field of root.querySelectorAll('[data-manual],[data-value],#dayOutput,#dayObservations')){
+  const updateNotesSaveState=()=>syncNotesSaveState(root.querySelector('#dayObservations'),root.querySelector('#saveDay'),observationForDay(data.days,data.settings,date,Domain.localDate()));
+  for(const field of root.querySelectorAll('[data-manual],[data-value],#dayObservations')){
     const group=field.dataset.manual?'manual':field.dataset.value?'value':'notes',key=field.dataset.manual||field.dataset.value||field.id,draft=dailyDrafts.get(date);
     if(draft?.[group]&&Object.hasOwn(draft[group],key))field.value=draft[group][key];
-    const remember=()=>{let draft=dailyDrafts.get(date);if(!draft){draft={manual:{},value:{},notes:{}};dailyDrafts.set(date,draft)}draft[group][key]=field.value};
+    const remember=()=>{let draft=dailyDrafts.get(date);if(!draft){draft={manual:{},value:{},notes:{}};dailyDrafts.set(date,draft)}draft[group][key]=field.value;if(field.id==='dayObservations')updateNotesSaveState()};
     field.oninput=remember;
     if(field.tagName==='SELECT')field.onchange=remember;
   }
+  updateNotesSaveState();
 }
 function clearDailyDraftField(date,group,key,submittedValue){
   const draft=dailyDrafts.get(date);
@@ -70,23 +114,13 @@ function clearDailyDraftField(date,group,key,submittedValue){
 }
 function updateDailyPendingControls(){
   // Remember pre-existing disabled states (past-day Until now, boundary arrows).
-  for(const control of root.querySelectorAll('[data-until],[data-interval],[data-add-value],[data-productive],[data-move-item],[data-shift],[data-tab],#timeDate,#timeToday,#saveDay,#pausePreWorkCounter,#dailyCategory')){
+  for(const control of root.querySelectorAll('[data-until],[data-add-value],[data-boolean-value],[data-productive],[data-move-item],[data-shift],[data-tab],#timeDate,#timeToday,#saveDay,#pausePreWorkCounter,#dailyCategory')){
     if(dailyActionPending){if(!pendingControlState.has(control))pendingControlState.set(control,control.disabled);control.disabled=true}
     else if(pendingControlState.has(control)){control.disabled=pendingControlState.get(control);pendingControlState.delete(control)}
   }
   root.setAttribute('aria-busy',String(dailyActionPending));
 }
-function shouldConfirmAutomaticPreWorkPause(item,date){
-  return date===Domain.localDate()&&Domain.shouldAutoPausePreWorkCounter(item,data.entries,data.items,date,data.settings);
-}
-async function saveDurationLaunch(entry,item){
-  if(!shouldConfirmAutomaticPreWorkPause(item,entry.date)){await Storage.saveEntry(entry);return false}
-  const stop=confirm(`Este é o primeiro lançamento produtivo elegível do dia (${item.name}). Deseja parar automaticamente o contador “Tempo até começar a trabalhar” agora?\n\nSe escolher “Cancelar”, o lançamento será salvo e o contador continuará ativo.`);
-  if(!stop){await Storage.saveEntry(entry);return false}
-  const key=Domain.preWorkCounterPauseKey(entry.date),value={minutes:Domain.totalPreWorkDuration(data.entries,entry.date),pausedAt:new Date().toISOString()};
-  await Storage.saveEntryAndSetting(entry,key,value);
-  return true;
-}
+async function saveDurationLaunch(entry){await Storage.saveEntry(entry)}
 async function runDailyAction(work){
   if(dailyActionPending)return false;
   dailyActionPending=true;updateDailyPendingControls();
@@ -101,10 +135,12 @@ async function submitDailyValue(itemId){
 
 function dailyView(){
   if(dailyCategoryFilter!=='all'&&!data.categories.some(category=>category.id===dailyCategoryFilter&&category.active))dailyCategoryFilter='all';
-  const day=dayFor(selectedDate),daily=Domain.aggregateDay(data.entries,selectedDate),preWorkCounter=Domain.preWorkCounterState(data.entries,selectedDate,data.settings),categories=categoryMap(),items=data.items.filter(item=>item.active),today=Domain.localDate();
+  const day={...dayFor(selectedDate),observations:observationForDay(data.days,data.settings,selectedDate,Domain.localDate())},daily=Domain.aggregateDay(data.entries,selectedDate),preWorkCounter=Domain.preWorkCounterState(data.entries,selectedDate,data.settings),categories=categoryMap(),items=data.items.filter(item=>item.active),today=Domain.localDate();
   const topActivities=items.filter(item=>item.type==='duration'&&item.showInCharts&&item.id!=='item-dormindo').map(item=>({label:item.name,value:daily.byItem.get(item.id)?.minutes||0})).filter(item=>item.value>0).sort((a,b)=>b.value-a.value).slice(0,8);
-  shell(`<div class="time-daily-summary"><div class="time-date-controls"><div class="hub-month-navigation" role="group" aria-label="Navegação por dia"><button id="timePreviousDay" class="btn hub-month-arrow" type="button" data-shift="-1" aria-label="Dia anterior" title="Dia anterior">‹</button>${dateField('timeDate',selectedDate,'hub-month-date-entry hub-month-label','Data selecionada')}<button id="timeNextDay" class="btn hub-month-arrow" type="button" data-shift="1" aria-label="Próximo dia" title="Próximo dia">›</button></div><button id="timeToday" class="btn hub-month-current" type="button">Hoje</button></div><div class="time-kpis"><div class="time-kpi"><span>Tempo produtivo</span><strong>${Domain.formatDuration(daily.productiveMinutes)}</strong></div><div class="time-kpi"><span>Tempo total registrado</span><strong>${Domain.formatDuration(daily.totalMinutes)}</strong></div><div class="time-kpi"><span>Percentual produtivo</span><strong>${fmtNumber(daily.productivePercent,1)}%</strong></div><div class="time-kpi time-prework-kpi"><div class="time-prework-kpi-head"><span>Tempo até começar a trabalhar</span>${preWorkCounter.paused?'<small class="time-prework-paused" title="Este valor ficou congelado para o dia selecionado.">Parado</small>':button('Parar','id="pausePreWorkCounter" title="Parar a contagem deste indicador para este dia" aria-label="Parar a contagem do tempo até começar a trabalhar"','time-mini time-prework-pause')}</div><strong>${Domain.formatDuration(preWorkCounter.minutes)}</strong></div></div><div class="time-actions">${viewTabs()}</div></div><div class="time-grid"><section class="card time-panel"><div class="time-panel-head"><div><h2>Lançamento rápido</h2><p>Digite a duração e pressione Enter (110 = 1h10; -30 desconta 30min), ou complete até o horário atual.</p></div><select id="dailyCategory" class="time-select"><option value="all" ${dailyCategoryFilter==='all'?'selected':''}>Todas as categorias</option>${data.categories.filter(x=>x.active).map(category=>`<option value="${category.id}" ${category.id===dailyCategoryFilter?'selected':''}>${esc(category.name)}</option>`).join('')}</select></div><div class="time-table-wrap time-daily-table-wrap"><table class="time-table"><thead><tr><th>Atividade</th><th>Categoria</th><th>Produtiva</th><th>Total hoje</th><th>Registrar até agora</th><th>Adicionar manualmente</th><th>Ação</th></tr></thead><tbody>${items.map(item=>dailyItemRow(item,categories,daily,today)).join('')}</tbody></table></div></section><aside class="time-notes">${barChart('Top atividades do dia',topActivities,true,'time-daily-chart')}<section class="card time-panel"><h3>Output do dia</h3><textarea id="dayOutput" class="time-textarea time-output-textarea" placeholder="O que foi entregue hoje?">${esc(day.output||'')}</textarea><h3>Observações</h3><textarea id="dayObservations" class="time-textarea" placeholder="Notas livres sobre o dia">${esc(day.observations||'')}</textarea><div style="margin-top:8px">${button('Salvar dia','id="saveDay"','primary hub-white-button')}</div></section>${dailyLaunchHistory(data.entries,selectedDate)}</aside></div>`);
-  bindDaily(day);
+  shell(`<div class="time-daily-summary"><div class="time-date-controls"><div class="hub-month-navigation" role="group" aria-label="Navegação por dia"><button id="timePreviousDay" class="btn hub-month-arrow" type="button" data-shift="-1" aria-label="Dia anterior" title="Dia anterior">‹</button>${dateField('timeDate',selectedDate,'hub-month-date-entry hub-month-label','Data selecionada')}<button id="timeNextDay" class="btn hub-month-arrow" type="button" data-shift="1" aria-label="Próximo dia" title="Próximo dia">›</button></div><button id="timeToday" class="btn hub-month-current" type="button">Hoje</button></div><div class="time-kpis"><div class="time-kpi"><span>Tempo produtivo</span><strong>${Domain.formatDuration(daily.productiveMinutes)}</strong></div><div class="time-kpi"><span>Tempo total registrado</span><strong>${Domain.formatDuration(daily.totalMinutes)}</strong></div><div class="time-kpi"><span>Percentual produtivo</span><strong>${fmtNumber(daily.productivePercent,1)}%</strong></div><div class="time-kpi time-prework-kpi"><div class="time-prework-kpi-head"><span>Tempo até começar a trabalhar</span>${preWorkCounter.paused?'<small class="time-prework-paused" title="Este valor ficou congelado para o dia selecionado.">Parado</small>':button('Parar','id="pausePreWorkCounter" title="Parar a contagem deste indicador para este dia" aria-label="Parar a contagem do tempo até começar a trabalhar"','time-mini time-prework-pause')}</div><strong>${Domain.formatDuration(preWorkCounter.minutes)}</strong></div></div><div class="time-actions">${viewTabs()}</div></div><div class="time-grid"><section class="card time-panel"><div class="time-panel-head"><div><h2>Lançamento rápido</h2><p>Digite a duração e pressione Enter (110 = 1h10; -30 desconta 30min), ou complete até o horário atual.</p></div><select id="dailyCategory" class="time-select"><option value="all" ${dailyCategoryFilter==='all'?'selected':''}>Todas as categorias</option>${data.categories.filter(x=>x.active).map(category=>`<option value="${category.id}" ${category.id===dailyCategoryFilter?'selected':''}>${esc(category.name)}</option>`).join('')}</select></div><div class="time-table-wrap time-daily-table-wrap"><table class="time-table"><thead><tr><th>Atividade</th><th>Categoria</th><th>Produtiva</th><th>Total hoje</th><th>Registrar até agora</th><th>Adicionar manualmente</th><th>Ação</th></tr></thead><tbody>${items.map(item=>dailyItemRow(item,categories,daily,today)).join('')}</tbody></table></div></section><aside class="time-notes">${barChart('Top atividades do dia',topActivities,true,'time-daily-chart')}<section class="card time-panel time-observations-panel"><h3>Observações</h3><textarea id="dayObservations" class="time-textarea" placeholder="Notas livres sobre o dia">${esc(day.observations||'')}</textarea><div style="margin-top:8px">${button('Salvar dia','id="saveDay"','time-mini time-save-day')}</div></section>${dailyLaunchHistory(data.entries,selectedDate)}</aside></div>`);
+  // HTML strips a newline immediately after <textarea>; restore the exact saved value via the DOM property.
+  const observationsField=root.querySelector('#dayObservations');if(observationsField)observationsField.value=String(day.observations??'');
+  bindObservationsHeight();bindDaily(day);
 }
 
 function dailyLaunchHistory(entries,date){
@@ -118,15 +154,15 @@ function formatLaunchTime(value){const date=value?new Date(value):null;return da
 function dailyItemRow(item,categories,daily,today){
   const cell=daily.byItem.get(item.id),total=item.type==='duration'?Domain.formatDuration(cell?.minutes||0):formatValues(item,cell?.values||[]),totalIsZero=item.type==='duration'&&Number(cell?.minutes||0)===0,category=categories.get(item.categoryId)?.name||'Sem categoria',disabled=selectedDate!==today?'disabled title="Registrar até agora está disponível somente no dia atual."':'';
   let control='';
-  if(item.type==='duration')control=`<input class="time-input hub-inset-input quick-input" data-manual="${item.id}" inputmode="text" placeholder="110 / -30" title="110 = 1h10; -30 desconta 30min. Pressione Enter." aria-label="Duração de ${esc(item.name)}: valor negativo desconta tempo"><button class="time-mini" data-interval="${item.id}">Intervalo</button>`;
-  else if(item.type==='boolean')control=`<select class="time-select value-input" data-value="${item.id}"><option value="">Escolha</option><option value="1">Sim</option><option value="0">Não</option></select>`;
+  if(item.type==='duration')control=`<input class="time-input hub-inset-input quick-input" data-manual="${item.id}" inputmode="text" placeholder="110 / -30" title="110 = 1h10; -30 desconta 30min. Pressione Enter." aria-label="Duração de ${esc(item.name)}: valor negativo desconta tempo">`;
+  else if(item.type==='boolean')control=`<button type="button" class="time-mini" data-boolean-item="${esc(item.id)}" data-boolean-value="1" aria-label="Registrar sim para ${esc(item.name)}">Sim</button><button type="button" class="time-mini" data-boolean-item="${esc(item.id)}" data-boolean-value="0" aria-label="Registrar não para ${esc(item.name)}">Não</button>`;
   else if(Domain.SYMPTOM_SCALE_ITEM_IDS.includes(item.id))control=`<select class="time-select value-input" data-value="${item.id}"><option value="">Escolha</option>${Domain.SYMPTOM_SCALE_OPTIONS.map(option=>`<option value="${option.value}">${option.label}</option>`).join('')}</select>`;
   else if(item.type==='text')control=`<input class="time-input hub-inset-input value-input" data-value="${item.id}" placeholder="Texto">`;
   else if(item.type==='time')control=`<input class="time-input hub-inset-input value-input" data-value="${item.id}" type="time">`;
   else if(item.inputUnit==='water_unit')control=`<input class="time-input hub-inset-input value-input" data-value="${item.id}" type="text" inputmode="decimal" placeholder="copos (+/-)" aria-label="Copos de água: use valor negativo para corrigir um lançamento">`;
   else control=`<input class="time-input hub-inset-input value-input" data-value="${item.id}" inputmode="decimal" placeholder="valor">`;
   const productive=item.type==='duration'?item.id===Domain.PARTIALLY_PRODUCTIVE_ITEM_ID?`<span title="10% de cada lançamento entra no tempo produtivo">10%</span>`:`<label class="time-productive-check"><input type="checkbox" data-productive="${item.id}" ${item.productive?'checked':''}><span>${item.productive?'Sim':'Não'}</span></label>`:'—';
-  return`<tr class="${item.productive?'time-productive-row ':''}${item.id==='item-alcool'?'time-behavior-start':''}" data-category="${esc(item.categoryId)}" data-item-id="${esc(item.id)}"><td class="activity">${esc(item.name)}</td><td>${esc(category)}</td><td>${productive}</td><td class="${totalIsZero?'time-total-zero':''}">${total}</td><td>${item.type==='duration'?`<button class="time-mini" data-until="${esc(item.id)}" ${disabled}>Até agora</button>`:'—'}</td><td><div class="time-inline">${control}${item.type!=='duration'?`<button class="time-mini" data-add-value="${esc(item.id)}">Adicionar</button>`:''}</div></td><td class="time-row-actions"><div class="time-row-actions-buttons"><button class="time-mini" type="button" data-move-item="${esc(item.id)}" data-direction="-1" aria-label="Mover ${esc(item.name)} para cima" title="Mover para cima">↑</button><button class="time-mini" type="button" data-move-item="${esc(item.id)}" data-direction="1" aria-label="Mover ${esc(item.name)} para baixo" title="Mover para baixo">↓</button></div></td></tr>`;
+  return`<tr class="${item.productive?'time-productive-row ':''}${Domain.normalizedName(item.name)==='youtube video game distracoes'?'time-distractions-row ':''}${item.id==='item-alcool'?'time-behavior-start':''}" data-category="${esc(item.categoryId)}" data-item-id="${esc(item.id)}"><td class="activity">${esc(item.name)}</td><td>${esc(category)}</td><td>${productive}</td><td class="${totalIsZero?'time-total-zero':''}">${total}</td><td>${item.type==='duration'?`<button class="time-mini" data-until="${esc(item.id)}" ${disabled}>Até agora</button>`:'—'}</td><td><div class="time-inline">${control}${item.type!=='duration'&&item.type!=='boolean'?`<button class="time-mini" data-add-value="${esc(item.id)}">Adicionar</button>`:''}</div></td><td class="time-row-actions"><div class="time-row-actions-buttons"><button class="time-mini" type="button" data-move-item="${esc(item.id)}" data-direction="-1" aria-label="Mover ${esc(item.name)} para cima" title="Mover para cima">↑</button><button class="time-mini" type="button" data-move-item="${esc(item.id)}" data-direction="1" aria-label="Mover ${esc(item.name)} para baixo" title="Mover para baixo">↓</button></div></td></tr>`;
 }
 
 function formatValues(item,values){if(!values.length)return'—';const value=values.at(-1);if(item.type==='boolean')return value?'Sim':'Não';if(Domain.symptomScaleHistoryValue(item,value))return Domain.symptomScaleHistoryValue(item,value);if(item.type==='number'&&item.unit==='ml')return`${fmtNumber(values.reduce((a,b)=>a+Number(b||0),0))} ml`;if(item.type==='number'||item.type==='scale')return fmtNumber(value,Number(value)%1?1:0);return esc(value)}
@@ -140,14 +176,14 @@ function bindDaily(day){
   root.querySelectorAll('tbody tr[data-category]').forEach(row=>row.classList.toggle('hidden',dailyCategoryFilter!=='all'&&row.dataset.category!==dailyCategoryFilter));updateDailyMoveControls();
   root.querySelectorAll('input[data-manual],input[data-value]').forEach(input=>input.onkeydown=e=>submitManualOnEnter(e,input));
   root.querySelectorAll('[data-productive]').forEach(input=>input.onchange=()=>runDailyAction(()=>setActivityProductivity(input.dataset.productive,input.checked)));
-  root.querySelectorAll('[data-interval]').forEach(button=>button.onclick=()=>runDailyAction(()=>addInterval(button.dataset.interval)));
   root.querySelectorAll('[data-until]').forEach(button=>button.onclick=()=>runDailyAction(()=>addUntilNow(button.dataset.until)));
   root.querySelectorAll('[data-add-value]').forEach(button=>button.onclick=()=>submitDailyValue(button.dataset.addValue));
+  root.querySelectorAll('[data-boolean-value]').forEach(button=>button.onclick=()=>runDailyAction(()=>addValue(button.dataset.booleanItem,button.dataset.booleanValue)));
   root.querySelectorAll('[data-delete-entry]').forEach(button=>button.onclick=async()=>{if(!confirm('Excluir este lançamento?'))return;await Storage.deleteEntry(button.dataset.deleteEntry);await refresh('Lançamento excluído.')});
   root.querySelectorAll('[data-edit-entry]').forEach(button=>button.onclick=()=>editEntry(button.dataset.editEntry));
   const pausePreWorkButton=root.querySelector('#pausePreWorkCounter');
   if(pausePreWorkButton)pausePreWorkButton.onclick=()=>runDailyAction(async()=>{const date=selectedDate,minutes=Domain.totalPreWorkDuration(data.entries,date);await Storage.saveSetting(Domain.preWorkCounterPauseKey(date),{minutes,pausedAt:new Date().toISOString()});await refresh('Contagem pausada para este dia.')});
-  root.querySelector('#saveDay').onclick=()=>runDailyAction(async()=>{const date=selectedDate,output=root.querySelector('#dayOutput').value,observations=root.querySelector('#dayObservations').value;await Storage.saveDay({...day,date,lastRecordedTime:day.lastRecordedTime||null,output,observations});clearDailyDraftField(date,'notes','dayOutput',output);clearDailyDraftField(date,'notes','dayObservations',observations);await refresh('Dados do dia salvos.')});
+  root.querySelector('#saveDay').onclick=()=>runDailyAction(async()=>{const date=selectedDate,observations=root.querySelector('#dayObservations').value;await Storage.saveDayAndObservationTemplate({...day,date,lastRecordedTime:day.lastRecordedTime||null,observations},{...(data.settings.observationFirstLines||{}),[date]:persistentObservationLines(observations)});clearDailyDraftField(date,'notes','dayObservations',observations);await refresh('Dados do dia salvos.')});
   bindDailyDrafts(selectedDate);updateDailyPendingControls();
 }
 
@@ -167,10 +203,9 @@ async function moveDailyItem(itemId,direction){
 
 async function submitManualOnEnter(event,input){if(event.key!=='Enter'||event.isComposing||event.repeat)return;event.preventDefault();if(input.dataset.submitting==='true')return;const date=selectedDate,group=input.dataset.manual?'manual':'value',key=input.dataset.manual||input.dataset.value,raw=input.value;input.dataset.submitting='true';input.disabled=true;try{const saved=await runDailyAction(()=>input.dataset.manual?addManualDuration(input.dataset.manual,raw):addValue(input.dataset.value));if(saved===true)clearDailyDraftField(date,group,key,raw)}finally{if(input.isConnected){input.disabled=false;delete input.dataset.submitting}}}
 async function setActivityProductivity(itemId,productive){try{const item=itemMap().get(itemId),result=await Storage.setItemProductivity(item,productive);await refresh(`${item.name}: ${productive?'produtiva':'não produtiva'} em todos os dias; ${result.updatedEntries} lançamento(s) atualizado(s).`)}catch(error){setMessage(error.message,true)}}
-async function addManualDuration(itemId,raw){try{const item=itemMap().get(itemId),minutes=Domain.parseSignedQuickDuration(raw),formattedDuration=Domain.formatDuration(Math.abs(minutes));if(minutes<0){await Storage.removeDuration(selectedDate,itemId,-minutes);await refresh(`${item.name}: ${formattedDuration} removido.`,{duration:TIME_ENTRY_TOAST_DURATION_MS,highlight:formattedDuration});return true}await saveDurationLaunch({date:selectedDate,itemId,type:'duration',minutes,start:null,end:null,source:'manual',...Domain.snapshotFor(item)},item);await refresh(`${item.name}: ${formattedDuration} registrado.`,{duration:TIME_ENTRY_TOAST_DURATION_MS,highlight:formattedDuration});return true}catch(error){setMessage(error.message,true);return false}}
-async function addInterval(itemId){try{const item=itemMap().get(itemId),start=prompt('Horário inicial (HH:MM):',dayFor(selectedDate).lastRecordedTime||'');if(start==null)return;const end=prompt('Horário final (HH:MM):','');if(end==null)return;const minutes=Domain.minutesBetween(start,end),formattedDuration=Domain.formatDuration(minutes);await saveDurationLaunch({date:selectedDate,itemId,type:'duration',minutes,start,end,source:'manual',...Domain.snapshotFor(item)},item);await Storage.saveDay({...dayFor(selectedDate),lastRecordedTime:end});await refresh(`${item.name}: intervalo de ${formattedDuration} registrado.`,{duration:TIME_ENTRY_TOAST_DURATION_MS,highlight:formattedDuration})}catch(error){setMessage(error.message,true)}}
-async function addUntilNow(itemId){try{const item=itemMap().get(itemId),daily=Domain.aggregateDay(data.entries,selectedDate),now=new Date(),currentMinutes=now.getHours()*60+now.getMinutes(),interval=Domain.registeredIntervalUntil(daily.totalMinutes,currentMinutes),formattedDuration=Domain.formatDuration(interval.minutes);await saveDurationLaunch({date:selectedDate,itemId,type:'duration',minutes:interval.minutes,start:interval.start,end:interval.end,source:'registrar_ate_agora',...Domain.snapshotFor(item)},item);await refresh(`${item.name}: ${formattedDuration} registrado até ${interval.end}.`,{duration:TIME_ENTRY_TOAST_DURATION_MS,highlight:formattedDuration})}catch(error){setMessage(error.message,true)}}
-async function addValue(itemId){try{const item=itemMap().get(itemId),input=root.querySelector(`[data-value="${CSS.escape(itemId)}"]`),raw=input.value;if(raw==='')throw new Error('Informe um valor.');let value=raw;if(item.inputUnit==='water_unit')value=Domain.waterUnitsToMl(raw,data.settings.waterUnitMl).ml;else if(item.type==='number'||item.type==='scale')value=Domain.parseLocalizedNumber(raw);else if(item.type==='boolean')value=raw==='1';await Storage.saveEntry({date:selectedDate,itemId,type:item.type,value,source:'manual',...Domain.snapshotFor(item)});if(itemId===WATER_TRACKER_ITEM_ID)recordWaterTrackerLog({itemId,value});await refresh(`${item.name} registrado.`);return true}catch(error){setMessage(error.message,true);return false}}
+async function addManualDuration(itemId,raw){try{const item=itemMap().get(itemId),minutes=Domain.parseSignedQuickDuration(raw),formattedDuration=Domain.formatDuration(Math.abs(minutes));if(minutes<0){await Storage.removeDuration(selectedDate,itemId,-minutes);await refresh(`${item.name}: ${formattedDuration} removido.`,{duration:TIME_ENTRY_TOAST_DURATION_MS,highlight:formattedDuration});return true}await saveDurationLaunch({date:selectedDate,itemId,type:'duration',minutes,start:null,end:null,source:'manual',...Domain.snapshotFor(item)});await refresh(`${item.name}: ${formattedDuration} registrado.`,{duration:TIME_ENTRY_TOAST_DURATION_MS,highlight:formattedDuration});return true}catch(error){setMessage(error.message,true);return false}}
+async function addUntilNow(itemId){try{const item=itemMap().get(itemId),daily=Domain.aggregateDay(data.entries,selectedDate),now=new Date(),currentMinutes=now.getHours()*60+now.getMinutes(),interval=Domain.registeredIntervalUntil(daily.totalMinutes,currentMinutes),formattedDuration=Domain.formatDuration(interval.minutes);await saveDurationLaunch({date:selectedDate,itemId,type:'duration',minutes:interval.minutes,start:interval.start,end:interval.end,source:'registrar_ate_agora',...Domain.snapshotFor(item)});await refresh(`${item.name}: ${formattedDuration} registrado até ${interval.end}.`,{duration:TIME_ENTRY_TOAST_DURATION_MS,highlight:formattedDuration})}catch(error){setMessage(error.message,true)}}
+async function addValue(itemId,providedValue){try{const item=itemMap().get(itemId),input=providedValue===undefined?root.querySelector(`[data-value="${CSS.escape(itemId)}"]`):null,raw=providedValue??input?.value;if(raw==null||raw==='')throw new Error('Informe um valor.');let value=raw;if(item.inputUnit==='water_unit')value=Domain.waterUnitsToMl(raw,data.settings.waterUnitMl).ml;else if(item.type==='number'||item.type==='scale')value=Domain.parseLocalizedNumber(raw);else if(item.type==='boolean')value=raw==='1';await Storage.saveEntry({date:selectedDate,itemId,type:item.type,value,source:'manual',...Domain.snapshotFor(item)});if(itemId===WATER_TRACKER_ITEM_ID)recordWaterTrackerLog({itemId,value});await refresh(`${item.name} registrado.`);return true}catch(error){setMessage(error.message,true);return false}}
 async function editEntry(id){const entry=data.entries.find(x=>x.id===id);if(!entry)return;try{if(entry.type==='duration'){const raw=prompt('Nova duração em formato rápido:',String(entry.minutes<60?entry.minutes:`${Math.floor(entry.minutes/60)}${String(entry.minutes%60).padStart(2,'0')}`));if(raw==null)return;entry.minutes=Domain.parseQuickDuration(raw);entry.start=null;entry.end=null}else{const raw=prompt('Novo valor:',String(entry.value??entry.text??''));if(raw==null)return;entry.value=entry.type==='number'||entry.type==='scale'?Domain.parseLocalizedNumber(raw):entry.type==='boolean'?['1','sim','true'].includes(raw.toLowerCase()):raw}await Storage.saveEntry(entry);if(entry.itemId===WATER_TRACKER_ITEM_ID)recordWaterTrackerLog({itemId:entry.itemId,value:entry.value??entry.text});await refresh('Lançamento atualizado.')}catch(error){setMessage(error.message,true)}}
 
 function historyView(){
@@ -289,4 +324,13 @@ function bindItemEditDialog(){
 }
 
 function render(){if(!data)return;const titles={daily:'Diário',history:'Histórico',analysis:'Análises',config:'Configurar'};setBrowserTitle(`Meu Tempo · ${titles[tab]||'Diário'}`);tab==='daily'?dailyView():tab==='history'?historyView():tab==='analysis'?analysisView():configView()}
-export async function mount(options){root=options.root;notify=options.toast||(()=>{});setBrowserTitle=options.setBrowserTitle||(()=>{});if(!root)throw new Error('Contêiner do Meu Tempo não encontrado.');if(!mounted){mounted=true;root.innerHTML='<div class="time-empty">Carregando Meu Tempo...</div>'}data=await Storage.snapshot();render()}
+function applyWaterEntry(entry){
+  if(!data||entry?.itemId!==WATER_TRACKER_ITEM_ID||!entry.id||data.entries.some(existing=>existing.id===entry.id))return;
+  data.entries.push(entry);
+  if(tab!=='daily'||entry.date!==selectedDate||!root?.isConnected||root.closest('.hidden'))return;
+  const item=itemMap().get(WATER_TRACKER_ITEM_ID),row=root.querySelector(`[data-item-id="${WATER_TRACKER_ITEM_ID}"]`),total=row?.children[3];
+  if(item&&total)total.textContent=formatValues(item,Domain.aggregateDay(data.entries,selectedDate).byItem.get(item.id)?.values||[]);
+  const history=root.querySelector('.time-daily-launch-history');
+  if(history)history.outerHTML=dailyLaunchHistory(data.entries,selectedDate);
+}
+export async function mount(options){root=options.root;notify=options.toast||(()=>{});setBrowserTitle=options.setBrowserTitle||(()=>{});if(!root)throw new Error('Contêiner do Meu Tempo não encontrado.');if(!mounted){mounted=true;root.innerHTML='<div class="time-empty">Carregando Meu Tempo...</div>';globalThis.window?.addEventListener('hub-time-entry-added',event=>applyWaterEntry(event.detail?.entry));globalThis.window?.addEventListener('storage',event=>{if(event.key===WATER_ENTRY_SYNC_KEY&&event.newValue){try{applyWaterEntry(JSON.parse(event.newValue))}catch{}}})}data=await Storage.snapshot();render()}

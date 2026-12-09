@@ -152,7 +152,7 @@ export function resolveTrackingSaleCampaign(sale, campaignRows = []) {
     }
     const key = JSON.stringify([managerCustomerId, customerId, campaignId]);
     const identity = identities.get(key) || { managerCustomerId, customerId, campaignId, trusted: true };
-    if (!['hub_created', 'google_ads_api_snapshot'].includes(row?.google_ads_campaign_origem)) identity.trusted = false;
+    if (!['hub_created', 'hub_associated', 'google_ads_api_snapshot'].includes(row?.google_ads_campaign_origem)) identity.trusted = false;
     identities.set(key, identity);
   }
   if (identities.size > 1) return Object.freeze({ status: 'campaign_ambiguous', managerCustomerId: null, customerId: null, campaignId: candidate.campaignId });
@@ -203,6 +203,7 @@ export function normalizeTrackingSalesPage(value, expected = {}) {
     throw new Error('O próximo cursor da API de vendas é inconsistente.');
   }
   return Object.freeze({
+    schemaVersion: value.schema_version,
     snapshotMaxId,
     afterId,
     nextAfterId,

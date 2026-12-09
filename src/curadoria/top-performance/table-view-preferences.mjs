@@ -8,7 +8,7 @@ const FILTER_IDS = Object.freeze([
 const DYNAMIC_FILTER_IDS = new Set(['categoryFilter', 'countryFilter', 'languageFilter']);
 const SORT_KEYS = new Set([
   'id', 'product', 'trends', 'images', 'badges', 'details', 'countries',
-  'payout', 'movement', 'decision', 'lastSeen', 'glimpse', 'automaticSignal'
+  'payout', 'movement', 'decision', 'lastSeen', 'automaticSignal'
 ]);
 const FILTER_VALUE_LIMITS = Object.freeze({ search: 300, idFilter: 40, categoryFilter: 200 });
 

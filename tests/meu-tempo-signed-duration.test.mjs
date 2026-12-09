@@ -125,8 +125,9 @@ test('tabela tem somente um campo de ajuste com dica de negativos e conserva os 
   const markup = row(item,new Map(),Domain.aggregateDay([],selectedDate),selectedDate);
   assert.equal((markup.match(/<td(?:\s|>)/g)||[]).length,7);
   assert.ok(markup.includes('inputmode="text"') && markup.includes('valor negativo desconta tempo'));
-  assert.ok(markup.includes('data-manual=') && markup.includes('data-interval=') && markup.includes('data-until=') && markup.includes('data-move-item='));
+  assert.ok(markup.includes('data-manual=') && markup.includes('data-until=') && markup.includes('data-move-item='));
+  assert.ok(!markup.includes('data-interval='));
   const boolean = row({...item,type:'boolean'},new Map(),Domain.aggregateDay([],selectedDate),selectedDate);
   assert.equal((boolean.match(/<td(?:\s|>)/g)||[]).length,7);
-  assert.ok(boolean.includes('data-value=') && boolean.includes('data-add-value='));
+  assert.ok(boolean.includes('data-boolean-value="1"') && boolean.includes('data-boolean-value="0"'));
 });

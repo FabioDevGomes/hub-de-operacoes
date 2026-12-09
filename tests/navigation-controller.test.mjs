@@ -14,7 +14,7 @@ const routes=registry.enabledViews().filter(view=>view.id!=='presell');
 const groups={totals:'operation',tested:'products',tracking:'operation',macro:'finance',billing:'finance',cpa:'analysis',accounts:'analysis','account-directory':'analysis',time:'personal','personal-finance':'personal',copy:'creation',review:'creation'};
 function element(group){
   const classes=new Set(['hidden']);
-  return {textContent:'',dataset:{sidebarGroup:group},onclick:null,
+  return {textContent:'',dataset:{sidebarGroup:group},onclick:null,querySelectorAll:()=>[],scrollHeight:0,clientHeight:0,scrollWidth:0,clientWidth:0,
     closest:()=>group?{dataset:{sidebarGroup:group}}:null,
     classList:{contains:name=>classes.has(name),toggle:(name,enabled)=>{if(enabled)classes.add(name);else classes.delete(name)},add:name=>classes.add(name),remove:name=>classes.delete(name)}};
 }
@@ -22,7 +22,7 @@ function harness(overrides={}){
   const nodes=new Map(),renders=[],frames=[],errors=[],openedGroups=[],historyWrites=[],handlers=new Map();
   for(const view of routes){nodes.set(view.sectionId,element());nodes.set(view.navId,element(groups[view.id]))}
   for(const id of ['productView','presellView','presellNav','pageTitle','pageSubtitle','registerSale','correctCampaignDate'])nodes.set(id,element());
-  const body=element(),document={body,title:'',getElementById:id=>nodes.get(id)||null,defaultView:{HubSidebar:{setOpenGroup:group=>openedGroups.push(group)}}};
+  const body=element(),document={body,title:'',getElementById:id=>nodes.get(id)||null,defaultView:{scrollTo(){},HubSidebar:{setOpenGroup:group=>openedGroups.push(group)}}};
   const location={pathname:'/',search:''};
   const history={replaceState:(_state,_title,url)=>{historyWrites.push(url);const parsed=new URL(url,'http://example.test');location.pathname=parsed.pathname;location.search=parsed.search}};
   const eventTarget={addEventListener:(name,handler)=>handlers.set(name,handler),removeEventListener:name=>handlers.delete(name)};
@@ -54,8 +54,8 @@ function assertFrame(h,id){
 test('all registered transitions leave exactly one section, one menu and the correct body mode',()=>{
   const ids=[...routes.map(view=>view.id),'product'],h=harness(),database=h.state.database;
   for(const from of ids)for(const to of ids){
-    h.controller.open(from);h.controller.open(to);assertFrame(h,to);
-    assert.equal(h.openedGroups.at(-1),groups[to]||'products');
+    h.controller.open(from);const previousGroup=h.openedGroups.at(-1);h.controller.open(to);assertFrame(h,to);
+    assert.equal(h.openedGroups.at(-1),to==='product'?'products':groups[to]||previousGroup);
     assert.equal(h.document.title,to==='product'?'Campanha sintética':registry.definition(to).title);
   }
   assert.equal(h.state.database,database);
@@ -128,7 +128,7 @@ test('render adapters keep their existing storage and mounting contracts',()=>{
   assert.ok(template.includes('await restoreLocalBase({persist:false,renderPage:false});await syncMccDiaryRowsToBilling()'));
   assert.ok(template.includes('personalFinanceController.refresh()')&&template.includes('personalFinanceMountPromise=personalFinanceMountPromise||module.mount('));
   assert.ok(template.includes("render:()=>renderProduct(state.activeCampaign,state.activeSource,state.activeCampaignId)"));
-  assert.ok(template.includes('totals:{render:()=>renderTotals()}'));
+  assert.ok(template.includes('totals:{render:renderOverview}'));
   assert.doesNotMatch(source,/indexedDB|localStorage|fetch\(|import\(/);
   assert.doesNotMatch(template,/viewsBefore|beforeObservabilityShow|timeBaseShow|withRegisterSaleVisibility/);
 });

@@ -9,6 +9,8 @@ test('marks saved Trends drafts and metadata as analysis in progress',()=>{
   assert.equal(hasSavedAnalysisInput({trend:{searchHistory:[{term:'product'}]}}),true);
   assert.equal(hasSavedAnalysisInput({metadata:{manualCountries:['US']}}),true);
   assert.equal(hasSavedAnalysisInput({metadata:{brandBidding:'no_brand_bidding'}}),true);
+  assert.equal(hasSavedAnalysisInput({metadata:{affiliateUrl:'https://example.com/affiliate'}}),true);
+  assert.equal(hasSavedAnalysisInput({metadata:{affiliateUrl:'   '}}),false);
 });
 
 test('keeps untouched offers without saved inputs unsearched',()=>{

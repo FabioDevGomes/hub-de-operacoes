@@ -1,0 +1,45 @@
+#offerSheet .sheet-inner{max-width:1600px;width:min(1600px,calc(100% - 224px))}
+#offerSheet .guru-keyword-legacy{display:none!important}
+#offerSheet .guru-keyword-tables{display:grid;gap:12px;margin-top:18px}
+#offerSheet .guru-keyword-detail{display:grid;grid-template-columns:minmax(140px,1fr) auto minmax(220px,1.6fr) auto;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:#09192c}
+#offerSheet .guru-keyword-detail[hidden]{display:none}
+#offerSheet .guru-keyword-selected{font-size:.82rem;font-weight:400;overflow-wrap:anywhere}
+#offerSheet .guru-keyword-type{background:#113c33;color:#87eac1;border-radius:999px;padding:4px 8px;font-size:.69rem;font-weight:700}
+#offerSheet .guru-keyword-type[data-type="negative"]{background:#482334;color:#ffb4c2}
+#offerSheet .guru-keyword-reason-label{min-width:0}
+#offerSheet .guru-keyword-reason-label input{width:100%;min-width:0;font-size:.8rem}
+#offerSheet .guru-keyword-actions,#offerSheet .guru-keyword-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#offerSheet .guru-keyword-toolbar [data-history]{margin-left:auto}
+#offerSheet .guru-keyword-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+#offerSheet .guru-keyword-group{min-width:0;overflow:hidden;border-radius:12px;background:#0b192b}
+#offerSheet .guru-keyword-group header{display:flex;justify-content:space-between;gap:8px;padding:12px 14px;background:#132943;font-weight:700}
+#offerSheet .guru-keyword-group header small{color:#9db4cb;font-weight:500}
+#offerSheet .guru-keyword-scroll{overflow:auto;max-height:430px}
+#offerSheet .guru-keyword-group table{min-width:0;width:100%;table-layout:fixed;border-collapse:collapse}
+#offerSheet .guru-keyword-group th,#offerSheet .guru-keyword-group td{padding:10px;border-bottom:1px solid #253a52;overflow-wrap:anywhere;text-align:left}
+#offerSheet .guru-keyword-group th{font-size:.67rem;color:#9ab6d0}
+#offerSheet .guru-keyword-group th:last-child,#offerSheet .guru-keyword-group td:last-child{width:80px}
+#offerSheet .guru-keyword-group tr[data-row-type]{cursor:pointer}
+#offerSheet .guru-keyword-group tr.selected{background:#1a3a53;box-shadow:inset 3px 0 #52b8ec}
+#offerSheet .guru-keyword-word{font-weight:400;color:#75eac0}
+#offerSheet .negative .guru-keyword-word{color:#ff9fb3}
+#offerSheet .guru-keyword-search{font-size:.68rem;padding:4px 6px}
+#offerSheet .guru-keyword-group [data-confirm-empty]{margin:10px}
+.guru-keyword-dialog{width:min(700px,calc(100vw - 28px));max-height:calc(100vh - 32px);overflow:auto;padding:0;border:1px solid #35516d;border-radius:15px;background:#0d1e33;color:#e2edf7}
+.guru-keyword-dialog::backdrop{background:#020813c9}
+.guru-keyword-dialog header,.guru-keyword-dialog footer{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:16px 20px}
+.guru-keyword-dialog header h2{font-size:1rem;margin:0}.guru-keyword-dialog header p{font-size:.75rem;color:#9bb2ca;margin:4px 0 0}.guru-keyword-dialog footer{justify-content:flex-end}
+.guru-keyword-dialog-body{padding:8px 20px 16px}.guru-keyword-dialog-body label{display:grid;gap:8px}.guru-keyword-dialog textarea{width:100%;resize:vertical}.guru-keyword-kind{display:flex;gap:8px;margin-bottom:14px}.guru-keyword-kind [aria-pressed=true]{background:#204666;color:white}.guru-keyword-dialog [data-error]{color:#ff9fb3}
+@media(max-width:1100px){#offerSheet .guru-keyword-detail{grid-template-columns:minmax(0,1fr) auto}#offerSheet .guru-keyword-reason-label,#offerSheet .guru-keyword-actions{grid-column:1/-1}}
+@media(max-width:760px){#offerSheet .sheet-inner{width:100%;max-width:none}#offerSheet .guru-keyword-grid{grid-template-columns:1fr}}
+
+#offerSheet .guru-keyword-detail{grid-template-columns:minmax(140px,1fr) auto auto minmax(220px,1.6fr) auto}
+#offerSheet .guru-keyword-warning{position:relative}#offerSheet .guru-keyword-warning[hidden]{display:none}#offerSheet .guru-keyword-info{width:20px;height:20px;border:1px solid #ad8a4a;border-radius:50%;background:#392e1d;color:#ffdc97;cursor:pointer}#offerSheet .guru-keyword-warning [role=tooltip]{display:none;position:absolute;z-index:30;top:calc(100% + 8px);left:50%;transform:translateX(-50%);width:300px;max-width:70vw;padding:10px;border-radius:9px;background:#3c2d1a;color:#ffe0a6;box-shadow:0 10px 30px #0009;font-size:.75rem}#offerSheet .guru-keyword-warning:hover [role=tooltip],#offerSheet .guru-keyword-warning:focus-within [role=tooltip],#offerSheet .guru-keyword-info[aria-expanded=true]+[role=tooltip]{display:block}
+@media(max-width:1100px){#offerSheet .guru-keyword-detail{grid-template-columns:minmax(0,1fr) auto auto}#offerSheet .guru-keyword-reason-label,#offerSheet .guru-keyword-actions{grid-column:1/-1}}
+#offerSheet .guru-keyword-selected{grid-column:1}#offerSheet .guru-keyword-type{grid-column:2}#offerSheet .guru-keyword-warning{grid-column:3}#offerSheet .guru-keyword-reason-label{grid-column:4}#offerSheet .guru-keyword-actions{grid-column:5}
+@media(max-width:1100px){#offerSheet .guru-keyword-selected{grid-column:1}#offerSheet .guru-keyword-type{grid-column:2}#offerSheet .guru-keyword-warning{grid-column:3}#offerSheet .guru-keyword-reason-label,#offerSheet .guru-keyword-actions{grid-column:1/-1}}
+#offerSheet .guru-keyword-group th:last-child,#offerSheet .guru-keyword-group td:last-child{width:112px;text-align:right}
+#offerSheet .guru-keyword-group .guru-keyword-search{display:inline-flex;align-items:center;justify-content:center;min-width:86px;white-space:nowrap;word-break:normal;overflow-wrap:normal;font-size:.72rem;padding:6px 10px;border:1px solid #28644f;border-radius:8px;background:#0d3028;color:#9af1c7;box-shadow:none}
+#offerSheet .guru-keyword-group [data-confirm-empty][hidden]{display:none!important}
+
+#offerSheet .guru-keyword-translation{display:block;margin-top:4px;font-size:.72rem;line-height:1.3;font-weight:400;color:#b5c7db}

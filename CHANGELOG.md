@@ -2,6 +2,1406 @@
 
 As versões abaixo identificam entregas do Hub, não capturas MCC nem versões do banco.
 
+## [1.434.0] - 2026-12-09
+
+- Mantém detalhes da criação somente na aba
+
+## [1.433.2] - 2026-12-09
+
+- Entrega lê e atualiza o resumo compacto do lote no SQLite
+
+## [1.433.1] - 2026-12-09
+
+- Integração inicial da criação com resumo compacto do lote em SQLite
+
+## [1.433.0] - 2026-12-09
+
+- Adiciona persistência compacta para lotes da Entrega
+
+## [1.432.10] - 2026-12-09
+
+- Registra presença na cópia central única da entrega
+
+## [1.432.9] - 2026-12-09
+
+- Corrige confirmação manual em IDs de lote repetidos
+
+## [1.432.8] - 2026-12-09
+
+- Corrige confirmação manual de presença com lote normalizado
+
+## [1.432.7] - 2026-12-09
+
+- Corrige corrida de revisão na confirmação manual de presença
+
+## [1.432.6] - 2026-12-09
+
+- Corrige confirmação manual em campanhas recuperadas
+
+## [1.432.5] - 2026-12-06
+
+- Atualiza automaticamente o cache ClickBank usado na proteção de pausas.
+
+## [1.432.4] - 2026-12-06
+
+- Protege pausas locais de campanhas ClickBank com vendas atribuídas e cobertura do Tracking.
+
+## [1.432.3] - 2026-12-06
+
+- Usa vendas atribuídas do Tracking nas pausas GuruMedia dependentes de venda, com proteção para cobertura incompleta.
+
+## [1.432.2] - 2026-12-06
+
+- Corrige projeção de venda GuruMedia histórica vinculada
+
+## [1.432.1] - 2026-12-06
+
+- Confere vínculos históricos de vendas GuruMedia no MCP
+
+## [1.432.0] - 2026-12-06
+
+- Amplia conciliação MCP com atribuições históricas GuruMedia
+
+## [1.431.1] - 2026-12-06
+
+- Corrige gasto do produto após a primeira venda
+
+## [1.431.0] - 2026-12-06
+
+- Adiciona consulta local de Tracks GuruMedia ao MCP
+
+## [1.430.10] - 2026-12-06
+
+- Calcula gasto do produto após o recebimento da primeira venda no Hub.
+
+## [1.430.9] - 2026-12-06
+
+- Sincroniza situação dos produtos com os estados atuais da Visão Geral.
+
+## [1.430.8] - 2026-12-06
+
+- Exibe modal com progresso individual ao pausar campanhas de um produto.
+
+## [1.430.7] - 2026-12-06
+
+- Permite pausar as campanhas ativas de um produto com conferência e confirmação individual.
+
+## [1.430.6] - 2026-12-06
+
+- Permite selecionar e desmarcar linhas em Produtos Testados.
+
+## [1.430.5] - 2026-12-06
+
+- Exibe métricas estimadas por produto e data quando o vínculo do lote está incompleto.
+
+## [1.430.4] - 2026-12-06
+
+- Corrige a contagem de campanhas pausadas no gráfico do lote usando o status atual da Visão Geral.
+
+## [1.430.3] - 2026-12-05
+
+- Evita fechamento acidental do modal de ações de termos
+
+## [1.430.2] - 2026-12-05
+
+- Simplifica estado FDP e permite vincular Request existente
+
+## [1.430.1] - 2026-12-05
+
+- Documenta exclusão das pausas autônomas do servidor do escopo atual
+
+## [1.430.0] - 2026-12-05
+
+- Registra saldo avaliado nas pausas automáticas por saldo negativo
+
+## [1.429.6] - 2026-12-04
+
+- Remove conferência automática de cancelamentos manuais na abertura
+
+## [1.429.5] - 2026-12-04
+
+- Reduz reconstruções de imagens e título no Diário
+
+## [1.429.4] - 2026-12-04
+
+- Reduz reconstruções de apresentação no Diário de campanha
+
+## [1.429.3] - 2026-12-04
+
+- Detalha tempos de navegação do Diário e conciliação de cancelamentos
+
+## [1.429.2] - 2026-12-04
+
+- Correlaciona etapas da captura automática entre abas
+
+## [1.429.1] - 2026-12-04
+
+- Simplifica abertura de campanhas e copia o nome curto
+
+## [1.429.0] - 2026-12-04
+
+- Exibe custo por conversão nos termos de pesquisa do diário
+
+## [1.428.0] - 2026-12-04
+
+- Destaca automaticamente locais com maior CPC e gasto
+
+## [1.427.0] - 2026-12-04
+
+- Adiciona destaque configurável para gasto por dispositivo sem conversões
+
+## [1.426.71] - 2026-12-04
+
+- Agrupa leituras entre abas após pausas automáticas
+
+## [1.426.70] - 2026-12-04
+
+- Inclui orientação de carregamento na Request e revisão da pré-sell
+
+## [1.426.69] - 2026-12-03
+
+- Amplia período de gravações do Clarity para 30 dias.
+
+## [1.426.68] - 2026-12-03
+
+- Abre Diário na data mais recente e ajusta rolagem da tabela.
+
+## [1.426.67] - 2026-12-03
+
+- Abre gravações do Clarity filtradas pela pré-sell da campanha.
+
+## [1.426.66] - 2026-12-03
+
+- Corrige arredondamento e diagnóstico de moeda no ajuste de CPA.
+
+## [1.426.65] - 2026-12-03
+
+- Corrige largura do quadro de ajustes após confirmação.
+
+## [1.426.64] - 2026-12-03
+
+- Detalha marcos da coleta de lotes na aba Snapshots
+
+## [1.426.63] - 2026-12-03
+
+- Adiciona cliques na segunda venda e ajuste de colunas em Produtos testados.
+
+## [1.426.62] - 2026-12-03
+
+- Adiciona acesso à Visão geral na notificação de impressões.
+
+## [1.426.61] - 2026-12-03
+
+- Adia pausa e abre diário da campanha selecionada.
+
+## [1.426.60] - 2026-12-03
+
+- Mantém observações marcadas nos dias seguintes.
+
+## [1.426.59] - 2026-12-03
+
+- Inclui configuração de Google Analytics nas novas pré-sells.
+
+## [1.426.58] - 2026-12-03
+
+- Prepara consulta GA4 no Diário de campanha.
+
+## [1.426.57] - 2026-12-03
+
+- Esclarece a chave global do PageSpeed e os erros da API.
+
+## [1.426.56] - 2026-12-03
+
+- Mostra no Diário a pontuação PageSpeed da pré-sell.
+
+## [1.426.55] - 2026-12-03
+
+- Adiciona classificação DTC + TSL na curadoria GuruMedia.
+
+## [1.426.54] - 2026-12-03
+
+- Reordena os botões de colar e ampliar imagens do Trends.
+
+## [1.426.53] - 2026-12-03
+
+- Exibe data e hora acima das imagens do Google Trends na curadoria.
+
+## [1.426.52] - 2026-12-03
+
+- Alinha o campo de VPN com as classificações da oferta GuruMedia.
+
+## [1.426.51] - 2026-12-03
+
+- Adiciona análise PageSpeed sob demanda ao Diário da campanha.
+
+## [1.426.50] - 2026-12-03
+
+- Remove relatório geográfico diário da tela de snapshots.
+
+## [1.426.49] - 2026-12-03
+
+- Avisa quando a cobertura do Tracking é parcial no diagnóstico MCP de vendas.
+
+## [1.426.48] - 2026-12-03
+
+- Simplifica o texto do aviso de nova versão.
+
+## [1.426.47] - 2026-12-03
+
+- Agrupa atualização de status na aba executora durante lotes
+
+## [1.426.46] - 2026-12-03
+
+- Adiciona diagnóstico MCP de conciliação de vendas em modo somente leitura.
+
+## [1.426.45] - 2026-12-03
+
+- Corrige conciliação de conversões na Visão geral e Produtos Testados.
+
+## [1.426.44] - 2026-12-03
+
+- Evita duplicar no Diário vendas GuruMedia processadas e equivalentes às conversões do Google Ads.
+
+## [1.426.43] - 2026-12-03
+
+- Exibe a data da captura D0 nas notificações de impressões.
+
+## [1.426.42] - 2026-12-03
+
+- Detalha as etapas da atualização de status no diagnóstico de lotes
+
+## [1.426.41] - 2026-12-03
+
+- Alinha os campos de CPA e orçamento da ação em lote na mesma linha.
+
+## [1.426.40] - 2026-12-03
+
+- Adiciona acesso ao Diário da campanha nos detalhes de pausa automática.
+
+## [1.426.39] - 2026-12-03
+
+- Protege pausas por cliques quando a campanha possui conversões consolidadas.
+
+## [1.426.38] - 2026-12-02
+
+- Limita a 14 dias a retenção de recomendações inativas após consulta completa.
+
+## [1.426.37] - 2026-12-02
+
+- Exibe falhas de salvamento junto ao envio de imagens do lote.
+
+## [1.426.36] - 2026-12-02
+
+- Curadoria Guru Media permite definir BB ou NBB e sincronizar a entrega vinculada.
+
+## [1.426.35] - 2026-12-02
+
+- Agrupa avisos de lotes no Controle Macro e na Pré-sell
+
+## [1.426.34] - 2026-12-02
+
+- Corrige a identificação e a contagem de diagnósticos de lotes combinados
+
+## [1.426.33] - 2026-12-02
+
+- Combina ajustes de CPA e orçamento no Diário com execução sequencial.
+
+## [1.426.32] - 2026-12-02
+
+- Amplia a barra de rolagem dos dados do leilão.
+
+## [1.426.31] - 2026-12-02
+
+- Adiciona link diário de conversões GuruMedia no Diário da campanha.
+
+## [1.426.30] - 2026-12-02
+
+- Adiciona ordenação à tabela de localização dos cliques no Diário.
+
+## [1.426.29] - 2026-12-02
+
+- Simplifica os textos da área de vendas GuruMedia.
+
+## [1.426.28] - 2026-12-02
+
+- Permite ocultar e reexibir Tracks GuruMedia sem campanhas ativas.
+
+## [1.426.27] - 2026-12-02
+
+- Centraliza a coluna de comissão nas vendas GuruMedia.
+
+## [1.426.26] - 2026-12-02
+
+- Mostra status das campanhas relacionadas às Tracks GuruMedia.
+
+## [1.426.25] - 2026-12-02
+
+- Exibe horários do Brasil e UTC nas vendas GuruMedia.
+
+## [1.426.24] - 2026-12-02
+
+- Agrupa avisos de lote em Produtos testados preservando edições
+
+## [1.426.23] - 2026-12-02
+
+- Agrupa avisos de lote na Análise por Faixa de CPA
+
+## [1.426.22] - 2026-12-02
+
+- Agrupa avisos de lotes sem redesenhar as telas pessoais
+
+## [1.426.21] - 2026-12-02
+
+- Agrupa releituras de lote na Visão geral com proteção de prévias
+
+## [1.426.20] - 2026-12-02
+
+- Agrupa releituras de lote no Diário sem interromper edições
+
+## [1.426.19] - 2026-12-02
+
+- Protege ajustes do Diário durante sincronização de lote
+
+## [1.426.18] - 2026-12-02
+
+- Remove confirmação nativa ao atualizar todas as telas do Hub.
+
+## [1.426.17] - 2026-12-02
+
+- Preserva o rascunho de análise do Diário durante atualizações e salvamento
+
+## [1.426.16] - 2026-12-02
+
+- Testa a preservação de observações e orçamento concorrentes durante sincronização de lote
+
+## [1.426.15] - 2026-12-02
+
+- Corrige a quantidade de pontos verdes para cliques observados em snapshots sem referência.
+
+## [1.426.14] - 2026-12-02
+
+- Exibe status de campanhas com anúncios reprovados
+
+## [1.426.13] - 2026-12-02
+
+- Concilia vendas GuruMedia com campanha identificada
+
+## [1.426.12] - 2026-12-02
+
+- Adiciona opção de atualizar todas as telas do Hub
+
+## [1.426.11] - 2026-12-02
+
+- Recupera datas de cliques em pausas anteriores
+
+## [1.426.10] - 2026-12-02
+
+- Mostra datas dos últimos cliques na pausa automática
+
+## [1.426.9] - 2026-12-01
+
+- Atualiza conta do tracking assim que a base local carrega
+
+## [1.426.8] - 2026-12-01
+
+- Recupera conta pela campanha identificada no tracking
+
+## [1.426.7] - 2026-12-01
+
+- Corrige identificação do favorito da conta no tracking
+
+## [1.426.6] - 2026-12-01
+
+- Adiciona acesso à conta Google Ads nas vendas GuruMedia
+
+## [1.426.5] - 2026-12-01
+
+- Destaca consulta ClickView sem correspondência
+
+## [1.426.4] - 2026-12-01
+
+- Aplica validações de curadoria ao fluxo DTC
+
+## [1.426.3] - 2026-12-01
+
+- Reorganiza análise e decisão de curadoria lado a lado
+
+## [1.426.2] - 2026-12-01
+
+- Remove botão redundante de cópia da Request de curadoria
+
+## [1.426.1] - 2026-12-01
+
+- Destaca possíveis vendas duplicadas no Faturamento
+
+## [1.426.0] - 2026-12-01
+
+- Registra diagnóstico local de desempenho em ações em lote
+
+## [1.425.14] - 2026-12-01
+
+- Agrupa sincronizações do Diário em Snapshots durante ajustes em lote
+
+## [1.425.13] - 2026-12-01
+
+- Protege observações e eventos do Diário em gravações concorrentes da base
+
+## [1.425.12] - 2026-12-01
+
+- Instrumenta gravações do Diário e atualizações entre abas durante ações em lote
+
+## [1.425.11] - 2026-12-01
+
+- Corrige indicador de reativação sem pausa automática
+
+## [1.425.10] - 2026-12-01
+
+- Exibe indicador de reativação após pausa automática
+
+## [1.425.9] - 2026-12-01
+
+- Reorganiza variações de CPA no lote
+
+## [1.425.8] - 2026-12-01
+
+- Exibe sitelinks em uma linha
+
+## [1.425.7] - 2026-12-01
+
+- Aceitar de 3 a 15 títulos e 2 a 4 descrições em campanhas
+
+## [1.425.6] - 2026-12-01
+
+- Adiciona primeira linha padrão nas observações diárias
+
+## [1.425.5] - 2026-12-01
+
+- Organiza imagem do produto para computador
+
+## [1.425.4] - 2026-12-01
+
+- Organiza o quadro da imagem para Google Ads
+
+## [1.425.3] - 2026-12-01
+
+- Adiciona acesso à curadoria pela pré-sell
+
+## [1.425.2] - 2026-12-01
+
+- Organiza os eventos de pausa nas observações do Diário
+
+## [1.425.1] - 2026-12-01
+
+- Corrige a exibição da reativação após pausa automática
+
+## [1.425.0] - 2026-12-01
+
+- Adiciona reativação de campanha após pausa automática no Diário
+
+## [1.424.2] - 2026-12-01
+
+- Corrige alinhamento da confirmação de revisão da copy
+
+## [1.424.1] - 2026-12-01
+
+- Esclarece quando usar F5 ou reiniciar o servidor do Hub
+
+## [1.424.0] - 2026-12-01
+
+- Identificação de acessos de teste às pré-sells
+
+## [1.423.7] - 2026-12-01
+
+- Detalha o tempo da sincronização local de campanhas dos snapshots.
+
+## [1.423.6] - 2026-12-01
+
+- Atualiza teste do menu para o nome Pré-sell.
+
+## [1.423.5] - 2026-12-01
+
+- Atualiza ambiente dos testes de navegação e restauração de rolagem.
+
+## [1.423.4] - 2026-12-01
+
+- Evita cálculos de barra ocultos na tela de snapshots.
+
+## [1.423.3] - 2026-12-01
+
+- Detalha sequência de montagem da tela de snapshots.
+
+## [1.423.2] - 2026-12-01
+
+- Melhora o formulário da referência de cota GPT
+
+## [1.423.1] - 2026-12-01
+
+- Evita recuperação repetida dos cards e libera histórico enquanto confere cancelamentos.
+
+## [1.423.0] - 2026-12-01
+
+- Adiciona referência semanal de uso do GPT na barra lateral
+
+## [1.422.6] - 2026-12-01
+
+- Detalha recuperação dos cards e sequência de abertura dos snapshots.
+
+## [1.422.5] - 2026-12-01
+
+- Move gráficos para o quadro de dispositivos
+
+## [1.422.4] - 2026-12-01
+
+- Remove testes ClickBank com falhas
+
+## [1.422.3] - 2026-12-01
+
+- Detalha o tempo de abertura da tela de snapshots e a leitura da base.
+
+## [1.422.2] - 2026-12-01
+
+- Indica visualmente o envio de alterações em lote
+
+## [1.422.1] - 2026-12-01
+
+- Detalha a medição das etapas de renderização do histórico de snapshots.
+
+## [1.422.0] - 2026-12-01
+
+- Adiciona imagens do Google Trends ao diário da campanha
+
+## [1.421.3] - 2026-12-01
+
+- Agrupa atualizações de políticas na tela de snapshots para reduzir renderizações repetidas.
+
+## [1.421.2] - 2026-12-01
+
+- Instrumenta renderizações do histórico de snapshots
+
+## [1.421.1] - 2026-12-01
+
+- Atualiza antecipadamente a primeira semana fiscal do próximo mês
+
+## [1.421.0] - 2026-12-01
+
+- Exibe detalhes da confirmação nas notificações de pausa automática
+
+## [1.420.0] - 2026-12-01
+
+- Registra reativações e exceções de pausa no Diário
+
+## [1.419.3] - 2026-12-01
+
+- Organiza a data dos eventos de pausa no Diário
+
+## [1.419.2] - 2026-11-30
+
+- Detalha tempos da projeção operacional da API
+
+## [1.419.1] - 2026-11-30
+
+- Restringe invalidação do índice de primeira venda
+
+## [1.419.0] - 2026-11-30
+
+- Clarity na Request FDP da pré-sell
+
+## [1.418.0] - 2026-11-30
+
+- Integração Clarity nas novas pré-sells
+
+## [1.417.0] - 2026-11-30
+
+- Adiciona configuração global do projeto Microsoft Clarity
+
+## [1.416.16] - 2026-11-30
+
+- Adiciona lembrete e acesso ao Microsoft Clarity na pré-sell
+
+## [1.416.15] - 2026-11-30
+
+- Reaproveita projeção inicial ao carregar faturamento
+
+## [1.416.14] - 2026-11-30
+
+- Remove testes com falhas em áreas selecionadas
+
+## [1.416.13] - 2026-11-30
+
+- Remove quatro testes indisponíveis dos cartões
+
+## [1.416.12] - 2026-11-30
+
+- Remove testes indisponíveis dos cartões da Visão geral
+
+## [1.416.11] - 2026-11-30
+
+- Remove testes de interface obsoletos do Mapa por Conta
+
+## [1.416.10] - 2026-11-30
+
+- Atualiza testes de cobertura MCC e períodos
+
+## [1.416.9] - 2026-11-30
+
+- Corrige cenários de cobertura de MCC nos testes
+
+## [1.416.8] - 2026-11-30
+
+- Simplifica verificações visuais frágeis nos testes
+
+## [1.416.7] - 2026-11-30
+
+- Corrige ambiente simulado do teste de Produtos Testados
+
+## [1.416.6] - 2026-11-30
+
+- Indexa nomes para datas de campanhas na Visão geral
+
+## [1.416.5] - 2026-11-30
+
+- Reutiliza índices na busca operacional de campanhas
+
+## [1.416.4] - 2026-11-30
+
+- Detalha fases e invalidações no diagnóstico da Visão geral
+
+## [1.416.3] - 2026-11-30
+
+- Adiciona atalho de Informações do leilão no Diário usando favorito da extensão.
+
+## [1.416.2] - 2026-11-29
+
+- Limita aviso de impressões sem análise à primeira exibição por campanha
+
+## [1.416.1] - 2026-11-29
+
+- Suporte ao modificador até em recursos de promoção
+
+## [1.416.0] - 2026-11-29
+
+- Exige confirmação da revisão de copy antes da hospedagem da pré-sell
+
+## [1.415.0] - 2026-11-29
+
+- Copia instrução ao criar Request FDP de copy
+
+## [1.414.8] - 2026-11-29
+
+- Organiza imagens de normalização e referência lado a lado
+
+## [1.414.7] - 2026-11-29
+
+- Copia instrução para criação da pré-sell ao enviar Request FDP.
+
+## [1.414.6] - 2026-11-29
+
+- Orienta destaques integrados à imagem da pré-sell.
+
+## [1.414.5] - 2026-11-29
+
+- Copia instrução para o agente ao solicitar normalização de imagem.
+
+## [1.414.4] - 2026-11-29
+
+- Adiciona referência opcional para destaques do FAQ na pré-sell.
+
+## [1.414.3] - 2026-11-29
+
+- Amplia o deslocamento horizontal da imagem até menos 100%
+
+## [1.414.2] - 2026-11-29
+
+- Amplia o zoom de enquadramento da Pre-Sell para 300%
+
+## [1.414.1] - 2026-11-29
+
+- Mantém gráficos alinhados e permite redimensionamento diagonal
+
+## [1.414.0] - 2026-11-29
+
+- Permite ajustar e salvar a largura das prévias de gráficos GuruMedia
+
+## [1.413.0] - 2026-11-29
+
+- Adiciona seleção de necessidade de VPN por oferta GuruMedia
+
+## [1.412.3] - 2026-11-29
+
+- Exibe nomes completos das campanhas nas notificações de pausa cancelada
+
+## [1.412.2] - 2026-11-29
+
+- Conclui a etapa Página da curadoria ao selecionar seu tipo
+
+## [1.412.1] - 2026-11-29
+
+- Alinha classificação de tráfego à direita nas campanhas
+
+## [1.412.0] - 2026-11-29
+
+- Adiciona ajustes de CPA em lote de +6, -6 e +8 pontos percentuais
+
+## [1.411.1] - 2026-11-29
+
+- Organiza informações de captura das imagens do Trends
+
+## [1.411.0] - 2026-11-29
+
+- Permite duas imagens opcionais no gráfico de tendências Guru Media
+
+## [1.410.9] - 2026-11-29
+
+- Remove botões de intervalo do lançamento rápido em Meu Tempo
+
+## [1.410.8] - 2026-11-29
+
+- Prioriza cliques e impressões nos detalhes dos snapshots
+
+## [1.410.7] - 2026-11-29
+
+- Evita auditoria duplicada em capturas MCC repetidas
+
+## [1.410.6] - 2026-11-29
+
+- Copia instrução para iniciar curadoria ao gerar Request
+
+## [1.410.5] - 2026-11-29
+
+- Reposiciona os botões de troca na curadoria GuruMedia
+
+## [1.410.4] - 2026-11-29
+
+- Simplifica testes visuais preservando cobertura funcional
+
+## [1.410.3] - 2026-11-29
+
+- Corrige rolagem horizontal das abas de curadoria GuruMedia
+
+## [1.410.2] - 2026-11-29
+
+- Simplifica testes de aparência e remove dependência de configuração Git
+
+## [1.410.1] - 2026-11-29
+
+- Simplifica testes visuais frágeis e preserva verificações úteis
+
+## [1.410.0] - 2026-11-29
+
+- Adiciona troca FDP de curadoria GuruMedia com prévia sem aplicar dados
+
+## [1.409.20] - 2026-11-28
+
+- Adia atualização automática da aba em foco com aviso persistente
+
+## [1.409.19] - 2026-11-28
+
+- Isola falhas visuais da avaliação automática de pausa
+
+## [1.409.18] - 2026-11-28
+
+- Separa avaliação de pausa automática da renderização
+
+## [1.409.17] - 2026-11-28
+
+- Exibe a data no relatório de localização dos cliques
+
+## [1.409.16] - 2026-11-28
+
+- Otimiza registro de ajustes de CPA e orçamento
+
+## [1.409.15] - 2026-11-28
+
+- Adiciona registro de pouco tráfego
+
+## [1.409.14] - 2026-11-28
+
+- Mostra domínios em snapshots usando cache local
+
+## [1.409.13] - 2026-11-28
+
+- Organiza alterações de snapshots em cartões
+
+## [1.409.12] - 2026-11-28
+
+- Move confirmação de imagens para seção de envio
+
+## [1.409.11] - 2026-11-28
+
+- Amplia confirmação de aplicação dos sitelinks
+
+## [1.409.10] - 2026-11-28
+
+- Amplia confirmação de criação de campanhas
+
+## [1.409.9] - 2026-11-28
+
+- Verifica preenchimento e mantém enquadramentos FDP alinhados ao Hub.
+
+## [1.409.8] - 2026-11-28
+
+- Permite comparar as imagens original e normalizada na prévia.
+
+## [1.409.7] - 2026-11-28
+
+- Identifica imagem original ou normalizada em cada prévia.
+
+## [1.409.6] - 2026-11-28
+
+- Adiciona normalização opcional da imagem da pré-sell por dispositivo e verificação FDP.
+
+## [1.409.5] - 2026-11-28
+
+- Amplia zoom da imagem da pré-sell para 250%
+
+## [1.409.4] - 2026-11-28
+
+- Reforça a conferência do preenchimento das imagens nas solicitações FDP.
+
+## [1.409.3] - 2026-11-28
+
+- Esclarece cancelamento de pausa automática
+
+## [1.409.2] - 2026-11-28
+
+- Oculta avisos D-1 no centro de notificações
+
+## [1.409.1] - 2026-11-28
+
+- Notifica cancelamento de pausa automática
+
+## [1.409.0] - 2026-11-28
+
+- Inclui escolhas anteriores de copy no Request FDP
+
+## [1.408.1] - 2026-11-28
+
+- Organiza comparação na confirmação de pausa
+
+## [1.408.0] - 2026-11-28
+
+- Apresenta desempenho agregado das campanhas vinculadas à entrega
+
+## [1.407.0] - 2026-11-28
+
+- Adiciona situação pós-entrega com histórico e proteção concorrente
+
+## [1.406.0] - 2026-11-28
+
+- Organiza o quadro principal e as etapas expansíveis da entrega de campanha
+
+## [1.405.42] - 2026-11-28
+
+- Indica progresso e conclusão da ativação do lote
+
+## [1.405.41] - 2026-11-28
+
+- Amplia confirmação de status do lote
+
+## [1.405.40] - 2026-11-28
+
+- Aproxima confirmação de imagens da ativação do lote
+
+## [1.405.39] - 2026-11-28
+
+- Adia atualização da base na criação de campanhas
+
+## [1.405.38] - 2026-11-28
+
+- Registra campanhas na base atual em transação
+
+## [1.405.37] - 2026-11-28
+
+- Atalho para páginas com tracking pendente
+
+## [1.405.36] - 2026-11-28
+
+- Sincroniza lançamentos de água entre abas
+
+## [1.405.35] - 2026-11-28
+
+- Sincroniza validação de tracking no envio
+
+## [1.405.34] - 2026-11-28
+
+- Simplifica resultado de tracking por domínio
+
+## [1.405.33] - 2026-11-28
+
+- Oculta comunicação geral na pré-sell
+
+## [1.405.32] - 2026-11-28
+
+- Consulta tracking das páginas na pré-sell
+
+## [1.405.31] - 2026-11-28
+
+- Abre destino da pré-sell após publicação confirmada
+
+## [1.405.30] - 2026-11-28
+
+- Mostra pendências junto à confirmação de revisão
+
+## [1.405.29] - 2026-11-28
+
+- Indica carregamento da Response FDP
+
+## [1.405.28] - 2026-11-28
+
+- Detecta conflito de estilo no enquadramento da pré-sell
+
+## [1.405.27] - 2026-11-28
+
+- Preenche URLs selecionadas pelo prefixo
+
+## [1.405.26] - 2026-11-28
+
+- Esclarece URL pública ausente no Request FDP
+
+## [1.405.25] - 2026-11-28
+
+- Esclarece prefixo ausente no Request FDP
+
+## [1.405.24] - 2026-11-28
+
+- Remove cópia manual de dados da pré-sell
+
+## [1.405.23] - 2026-11-27
+
+- Bloqueia envio de pré-sell com tracking pendente
+
+## [1.405.22] - 2026-11-27
+
+- Organiza os botões FDP lado a lado com os respectivos horários.
+
+## [1.405.21] - 2026-11-27
+
+- Exibe o período da Response FDP no formato brasileiro.
+
+## [1.405.20] - 2026-11-27
+
+- Recolhe o caminho do Request FDP no Diário em uma seção expansível.
+
+## [1.405.19] - 2026-11-27
+
+- Recebe Response FDP da análise no Diário, preservando resumos anteriores.
+
+## [1.405.18] - 2026-11-27
+
+- Adiciona Request FDP manual para análise de campanha no Diário.
+
+## [1.405.17] - 2026-11-27
+
+- Corrige associação de oferta por identidade da entrega
+
+## [1.405.16] - 2026-11-27
+
+- Anima suavemente barra durante publicação
+
+## [1.405.15] - 2026-11-27
+
+- Protege aba durante operações de hospedagem
+
+## [1.405.14] - 2026-11-27
+
+- Indica envio em andamento por destino
+
+## [1.405.13] - 2026-11-27
+
+- Simplifica o histórico de revisões anteriores da pré-sell
+
+## [1.405.12] - 2026-11-27
+
+- Inclui última Response FDP na nova solicitação
+
+## [1.405.11] - 2026-11-27
+
+- Exibe resumo das alterações da Response FDP
+
+## [1.405.10] - 2026-11-27
+
+- Orienta exibição completa do produto no celular
+
+## [1.405.9] - 2026-11-27
+
+- Consolida instruções FDP e padrão de pré-sell
+
+## [1.405.8] - 2026-11-27
+
+- Permite revisão de imagem derivada sem bloqueio de pixels
+
+## [1.405.7] - 2026-11-27
+
+- Exige imagem única no modal da pré-sell
+
+## [1.405.6] - 2026-11-27
+
+- Detalha critérios de extensão da imagem da pré-sell
+
+## [1.405.5] - 2026-11-27
+
+- Adiciona efeito hover aos botões da pré-sell
+
+## [1.405.4] - 2026-11-27
+
+- Prefere imagem compartilhada em desktop e celular
+
+## [1.405.3] - 2026-11-27
+
+- Esclarece extensão de imagem da pré-sell
+
+## [1.405.2] - 2026-11-27
+
+- Orienta preenchimento contínuo de imagem na pré-sell
+
+## [1.405.1] - 2026-11-27
+
+- Documenta referência a arquivos existentes na comunicação local
+
+## [1.405.0] - 2026-11-27
+
+- Implementa Request e Response FDP para pré-sell
+
+## [1.404.0] - 2026-11-27
+
+- Integra dados da pré-sell à solicitação global do agente
+
+## [1.403.1] - 2026-11-27
+
+- Limita novas decisões Guru Media a uma opção
+
+## [1.403.0] - 2026-11-27
+
+- Adiciona tarefas locais de comunicação com agentes
+
+## [1.402.0] - 2026-11-27
+
+- Adiciona troca local para preparação e revisão de pré-sell
+
+## [1.401.1] - 2026-11-27
+
+- Abre diário de notificações na aba da Visão geral
+
+## [1.401.0] - 2026-11-27
+
+- Valida imagem derivada para preservar enquadramento aprovado
+
+## [1.400.0] - 2026-11-27
+
+- Adiciona controle de tamanho do logotipo por dispositivo
+
+## [1.399.0] - 2026-11-27
+
+- Adiciona logotipo por entrega à prévia de pré-sell
+
+## [1.398.6] - 2026-11-27
+
+- Registra preferência de revisão visual pelo usuário
+
+## [1.398.5] - 2026-11-27
+
+- Amplia a base do monitor na prévia de enquadramento
+
+## [1.398.4] - 2026-11-27
+
+- Corrige movimentação e recorte da imagem na prévia de pré-sell
+
+## [1.398.3] - 2026-11-27
+
+- Restaura a base do monitor na prévia de enquadramento
+
+## [1.398.2] - 2026-11-27
+
+- Corrige preenchimento e validação do zoom da prévia de pré-sell
+
+## [1.398.1] - 2026-11-27
+
+- Permite zoom de 50% a 200% no enquadramento
+
+## [1.398.0] - 2026-11-27
+
+- Salva o enquadramento aprovado da pré-sell e aplica ajustes às páginas preparadas
+
+## [1.397.20] - 2026-11-27
+
+- Organiza imagens da oferta em bloco horizontal
+
+## [1.397.19] - 2026-11-27
+
+- Compacta controles de enquadramento da pré-sell
+
+## [1.397.18] - 2026-11-27
+
+- Amplia movimento horizontal da imagem na prévia mobile
+
+## [1.397.17] - 2026-11-27
+
+- Usa confirmação interna ao reiniciar o servidor
+
+## [1.397.16] - 2026-11-27
+
+- Adiciona alerta de impressões acumuladas sem análise de termos
+
+## [1.397.15] - 2026-11-27
+
+- Permite pesquisar no Google Trends mundial sem vínculo com curadoria.
+
+## [1.397.14] - 2026-11-27
+
+- Indica mudanças comparáveis desde a referência numérica da análise de campanha.
+
+## [1.397.13] - 2026-11-27
+
+- Adiciona atalho de afiliado ao cartão Página da curadoria.
+
+## [1.397.12] - 2026-11-27
+
+- Distingue prévia sem criação do lote confirmado na entrega.
+
+## [1.397.11] - 2026-11-27
+
+- Registra avaliação de tráfego por produto no Diário e na Visão Geral.
+
+## [1.397.10] - 2026-11-27
+
+- Exibe o contexto dos dados e limites atuais junto aos resumos do Diário.
+
+## [1.397.9] - 2026-11-27
+
+- Inclui imagens da prévia na contagem de envios pendentes.
+
+## [1.397.8] - 2026-11-27
+
+- Identifica imagens enviadas e limita o envio às campanhas pendentes.
+
+## [1.397.7] - 2026-11-27
+
+- Adiciona acesso às campanhas de cada conta nos destinos.
+
+## [1.397.6] - 2026-11-27
+
+- Destaca em verde tentativas com criação de campanha confirmada.
+
+## [1.397.5] - 2026-11-26
+
+- Distingue CPA confirmado das campanhas associadas
+
+## [1.397.4] - 2026-11-26
+
+- Corrige a limpeza dos temporizadores nos testes da Visão geral.
+
+## [1.397.3] - 2026-11-26
+
+- Deixa discretos os botões de registro de água no lembrete.
+
+## [1.397.2] - 2026-11-26
+
+- Amplia de seis para oito os atalhos configuráveis do menu.
+
+## [1.397.1] - 2026-11-26
+
+- Adiciona registro rápido de água no lembrete do Meu Tempo.
+
+## [1.397.0] - 2026-11-26
+
+- Acrescenta ponto de atenção e conclusão ao Diário da campanha.
+
+## [1.396.0] - 2026-11-26
+
+- Adiciona referência local de análise de campanha com exportação independente.
+
+## [1.395.2] - 2026-11-26
+
+- Substitui diálogos nativos nas telas selecionadas por confirmações internas do Hub.
+
+## [1.395.1] - 2026-11-26
+
+- Substitui confirmação nativa de carregamento da base por diálogo interno.
+
+## [1.395.0] - 2026-11-26
+
+- Adiciona painel visual de análise de campanha em leitura no Diário
+
+## [1.394.3] - 2026-11-25
+
+- Aplica permanência em Ativas às pausas manuais confirmadas e destaca sua origem.
+
+## [1.394.2] - 2026-11-25
+
+- Atualiza o serviço central no reinício do Hub e mostra falhas de exclusão junto ao botão.
+
+## [1.394.1] - 2026-11-25
+
+- Permite remover entregas com etapas posteriores iniciadas, mas ainda não concluídas.
+
+## [1.394.0] - 2026-11-25
+
+- Permite remover entregas que ainda estão somente na Curadoria, preservando o histórico.
+
+## [1.393.2] - 2026-11-25
+
+- Amplia seletor de entregas e exibe o andamento de cada fluxo.
+
+## [1.393.1] - 2026-11-25
+
+- Move indicadores de cliques para o título das notificações.
+
+## [1.393.0] - 2026-11-25
+
+- Adiciona planejamento Mundo + Estados Unidos e bloqueia a criação de campanhas pelo Hub.
+
+## [1.392.3] - 2026-11-25
+
+- Remove mensagem de ausência de novos cliques das notificações.
+
+## [1.392.2] - 2026-11-25
+
+- Unifica a prévia de gráfico de tendência na curadoria.
+
+## [1.392.1] - 2026-11-25
+
+- Ajusta a altura responsiva das prévias de gráficos na curadoria.
+
+## [1.392.0] - 2026-11-25
+
+- Adiciona colagem e pré-visualização de gráficos por oferta na curadoria Guru Media.
+
+## [1.391.21] - 2026-11-25
+
+- Remove sombra do estado não pesquisado na curadoria
+
+## [1.391.20] - 2026-11-25
+
+- Restaura carregamento da curadoria Guru Media
+
+## [1.391.19] - 2026-11-25
+
+- Suaviza o estado não pesquisado na curadoria Guru Media
+
+## [1.391.18] - 2026-11-25
+
+- Remove aba e coluna Glimpse da plataforma Guru Media
+
+## [1.391.17] - 2026-11-25
+
+- Corrige persistência central de observações da curadoria
+
+## [1.391.16] - 2026-11-25
+
+- Adiciona observações ao Glimpse e ajusta tamanho dos campos
+
+## [1.391.15] - 2026-11-25
+
+- Adiciona observações por oferta na curadoria Guru Media
+
+## [1.391.14] - 2026-11-25
+
+- Considera solicitação enviada como análise em andamento
+
+## [1.391.13] - 2026-11-25
+
+- Considera link de afiliado no status de análise da Guru Media
+
+## [1.391.12] - 2026-11-25
+
+- Corrige identificação do domínio de hospedagem no Diário
+
+## [1.391.11] - 2026-11-25
+
+- Corrige vínculo do domínio hPanel no Diário de campanha
+
+## [1.391.10] - 2026-11-25
+
+- Adiciona link do hPanel ao Diário de campanha
+
+## [1.391.9] - 2026-11-24
+
+- Exibe somente os quatro últimos dígitos da conta nas recomendações.
+
+## [1.391.8] - 2026-11-24
+
+- Traduz recomendações adicionais exibidas pelo Google Ads.
+
+## [1.391.7] - 2026-11-24
+
+- Ajusta miniaturas visíveis e proporcionais no Asset Studio.
+
+## [1.391.6] - 2026-11-24
+
+- Adiciona consulta de recomendações Google Ads com intervalo configurável.
+
+## [1.391.5] - 2026-11-24
+
+- Adiciona comparação e prévias responsivas no Asset Studio.
+
+## [1.391.4] - 2026-11-24
+
+- Abre snapshots de notificações no topo da página
+
+## [1.391.3] - 2026-11-24
+
+- Ajusta a tabela de localização dos cliques à largura disponível
+
+## [1.391.2] - 2026-11-23
+
+- Ajusta largura e alinhamento da tabela de dispositivos
+
+## [1.391.1] - 2026-11-23
+
+- Aproxima quadro de dispositivos das palavras-chave
+
+## [1.391.0] - 2026-11-23
+
+- Adiciona relatorio central de dispositivos por campanha
+
+## [1.390.1] - 2026-11-23
+
+- Mostra metricas diarias juntas no tooltip
+
+## [1.390.0] - 2026-11-23
+
+- Adiciona grafico diario para todo o periodo
+
+## [1.389.0] - 2026-11-23
+
+- Concilia localizacao por estado e cidade
+
+## [1.388.4] - 2026-11-23
+
+- Calcula CPC medio nos totais do diario
+
+## [1.388.3] - 2026-11-23
+
+- Adiciona totais de cliques e gasto em tabelas do diario
+
+## [1.388.2] - 2026-11-23
+
+- Amplia destaque dos pontos do grafico
+
+## [1.388.1] - 2026-11-23
+
+- Destaca pontos do grafico ao passar o mouse
+
+## [1.388.0] - 2026-11-23
+
+- Mostra termos com cliques no diario da campanha
+
+## [1.387.2] - 2026-11-23
+
+- Ajusta destaque dos simbolos de moeda na localizacao
+
+## [1.387.1] - 2026-11-23
+
+- Exibe a moeda da conta nos valores geograficos
+
+## [1.387.0] - 2026-11-23
+
+- Adiciona filtro de cliques D0 na localizacao da campanha
+
+## [1.386.41] - 2026-11-23
+
+- Amplia consulta geografica para dois meses incluindo hoje
+
 ## [1.386.40] - 2026-11-22
 
 - Ajusta fundo da Pre-Sell à largura da tela no desktop e celular.

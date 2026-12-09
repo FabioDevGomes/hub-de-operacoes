@@ -54,10 +54,12 @@ test('normaliza somente respostas seguras e coerentes da allowlist', () => {
     { page_host: 'example.com', origin: 'https://example.com', created_at_utc: '2026-10-21 11:00:00' },
   ] }).map(row => [row.hostname, row.productKey, row.productLabel]), [['example.com', 'example.com', null], ['www.example.com', 'product-b', 'Product B']]);
   assert.throws(() => normalizeTrackingDomainList({ ok: true, domains: [{ page_host: 'example.com', origin: 'https://evil.example' }] }));
-  assert.deepEqual(normalizeTrackingDomainSave({ ok: true, product_key: 'product-a', added: ['example.com'], updated: [], already_allowed: ['www.example.com'] }), {
-    added: ['example.com'], updated: [], alreadyAllowed: ['www.example.com'], productKey: 'product-a', productLabel: null,
+  assert.deepEqual(normalizeTrackingDomainSave({ ok: true, platform: 'clickbank', product_key: 'product-a', added: ['example.com'], updated: [], already_allowed: ['www.example.com'] }), {
+    added: ['example.com'], updated: [], alreadyAllowed: ['www.example.com'], productKey: 'product-a', productLabel: null, platform: 'clickbank', offerId: null,
   });
-  assert.throws(() => normalizeTrackingDomainSave({ ok: true, added: ['*.example.com'], already_allowed: [] }));
+  assert.throws(() => normalizeTrackingDomainSave({ ok: true, added: ['example.com'], already_allowed: [] }), /não confirmou a plataforma/);
+  assert.throws(() => normalizeTrackingDomainSave({ ok: true, platform: 'clickbank', added: ['*.example.com'], already_allowed: [] }));
+  assert.throws(() => normalizeTrackingDomainSave({ ok: true, platform: 'clickbank', offer_id: '123', added: ['example.com'], already_allowed: [] }), /não é GuruMedia/);
 });
 
 test('gera token administrativo com 256 bits e produz apenas configuração PHP privada', () => {

@@ -1,0 +1,6 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {conferirMigracao} from '../src/google-ads/campanha-conferencia-migracao.mjs';
+const b={id:'lote',formSnapshot:{__hub_campaign_delivery_source:{deliveryId:'entrega'}},campaigns:[{id:'campanha'}],history:[{data:'original'}]};
+const args=()=>({local:{batches:[structuredClone(b)]},central:{batches:[structuredClone(b)]},copia:{data:{deliveryId:'entrega',localBatchProvenance:{batchId:'lote',capturedBatch:structuredClone(b)}}},deliveryId:'entrega',batchId:'lote'});
+test('compara os três registros antes de declarar convergência',()=>assert.equal(conferirMigracao(args()).status,'convergente'));
+test('identifica mudança após migração, preservando as versões',()=>{const a=args();a.local.batches[0].history.push({data:'posterior'});const before=JSON.stringify(a);assert.deepEqual(conferirMigracao(a),{status:'divergente',localMudou:true,centralMudou:false});assert.equal(JSON.stringify(a),before);});
+test('detecta também alteração central e identidade ambígua',()=>{const a=args();a.central.batches[0].campaigns.push({id:'nova'});assert.deepEqual(conferirMigracao(a),{status:'divergente',localMudou:false,centralMudou:true});a.local.batches.push(a.local.batches[0]);assert.equal(conferirMigracao(a).status,'identidade_ambigua');});

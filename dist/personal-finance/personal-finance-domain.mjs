@@ -163,7 +163,7 @@ export function normalizeMonth(month) {
   const appliedDay = String(month?.daily_actual_targets_applied_on || '');
   if (isoDay(appliedDay) && appliedDay.startsWith(`${month_key}-`)) normalized.daily_actual_targets_applied_on = appliedDay;
   const weeklyAppliedDay = String(month?.weekly_actual_targets_applied_on || '');
-  if (isoDay(weeklyAppliedDay) && weeklyAppliedDay.startsWith(`${month_key}-`)) normalized.weekly_actual_targets_applied_on = weeklyAppliedDay;
+  if (isoDay(weeklyAppliedDay) && (weeklyAppliedDay.startsWith(`${month_key}-`) || (monthWeekRange(month_key, 1)?.start_date <= weeklyAppliedDay && weeklyAppliedDay < `${month_key}-01`))) normalized.weekly_actual_targets_applied_on = weeklyAppliedDay;
   return normalized;
 }
 
@@ -455,7 +455,7 @@ function weeklyCategoryWeekNumber(entry) {
 
 function weeklyBudgetPace(entry, monthKey, now = new Date(), { includeCompleted = false } = {}) {
   const weekNumber = weeklyCategoryWeekNumber(entry);
-  if (weekNumber == null || entry?.currency !== 'BRL' || !isoMonth(monthKey) || monthKey > localMonthKey(now)) return null;
+  if (weekNumber == null || entry?.currency !== 'BRL' || !isoMonth(monthKey) || (monthKey > localMonthKey(now) && !(weekNumber === 1 && canEditActualForEntry(entry, now)))) return null;
   const plannedBudget = amountOrNull(entry.planned_amount, 'Orçamento semanal');
   if (plannedBudget == null) return null;
   const range = monthWeekRange(monthKey, weekNumber);
@@ -482,10 +482,11 @@ function weeklyBudgetPace(entry, monthKey, now = new Date(), { includeCompleted 
 }
 
 export function dailyActualTargetUpdates(entries = [], monthKey, now = new Date(), { includeMeals = true, includeWeeks = true } = {}) {
-  if (!isoMonth(monthKey) || monthKey !== localMonthKey(now)) return [];
+  if (!isoMonth(monthKey) || (monthKey !== localMonthKey(now) && monthKey !== localMonthKey(new Date(now.getFullYear(), now.getMonth()+1, 1)))) return [];
   return entries.flatMap(entry => {
     if (entry?.month_key !== monthKey || entry?.currency !== 'BRL') return [];
     const isWeekly = weeklyCategoryWeekNumber(entry) != null;
+    if (monthKey !== localMonthKey(now) && (!isWeekly || weeklyCategoryWeekNumber(entry)!==1 || !canEditActualForEntry(entry,now))) return [];
     if (isWeekly && !includeWeeks) return [];
     if (!isWeekly && !includeMeals) return [];
     if (!isWeekly && !isLunchDinnerCategory(entry) && !isBreakfastCategory(entry)) return [];

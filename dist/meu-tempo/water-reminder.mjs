@@ -1,4 +1,5 @@
 // Reminder state follows the Meu Tempo water-tracking item, not a finance expense.
+import {saveWaterReminderEntry} from './meu-tempo-storage.mjs?v=3';
 export const WATER_REMINDER_INTERVAL_MS = 90 * 60 * 1000;
 export const WATER_REMINDER_SNOOZE_MS = 20 * 60 * 1000;
 export const WATER_REMINDER_INTERVAL_OPTIONS = Object.freeze([60, 90, 120]);
@@ -6,6 +7,7 @@ export const WATER_REMINDER_SNOOZE_OPTIONS = Object.freeze([10, 20, 30, 60]);
 export const WATER_REMINDER_STORAGE_KEY = 'painel-water-reminder-v1';
 export const WATER_REMINDER_SETTINGS_KEY = 'painel-water-reminder-settings-v1';
 export const WATER_TRACKER_ITEM_ID = 'item-agua';
+export const WATER_ENTRY_SYNC_KEY = 'painel-water-entry-sync-v1';
 const REMINDER_START_HOUR = 8;
 const REMINDER_END_HOUR = 20;
 const DEFAULT_REMINDER_SETTINGS = Object.freeze({
@@ -214,6 +216,7 @@ export function mountGlobalWaterReminder({ documentRef = globalThis.document, wi
       .hub-water-reminder{position:fixed;z-index:2147483000;top:18px;right:18px;width:min(410px,calc(100vw - 36px));max-height:calc(100vh - 36px);overflow:auto;box-sizing:border-box;padding:16px 18px;border:1px solid #315579;border-left:4px solid #45d6aa;border-radius:14px;background:#102137;color:#eff6ff;box-shadow:0 16px 44px #0007;font:500 14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif;animation:hub-water-reminder-in .2s ease-out}
       .hub-water-reminder[hidden],.hub-water-reminder__settings[hidden]{display:none}.hub-water-reminder__head{display:flex;align-items:center;gap:10px;margin-bottom:6px}.hub-water-reminder__head strong{font-size:15px}.hub-water-reminder__icon{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#183c55;color:#70c9ff;font-size:16px}.hub-water-reminder__configure,.hub-water-reminder__close{border:0;background:transparent;color:#9eb8d4;cursor:pointer}.hub-water-reminder__configure{margin-left:auto;font-size:17px}.hub-water-reminder__close{font-size:22px;line-height:1}.hub-water-reminder button:focus-visible,.hub-water-reminder a:focus-visible,.hub-water-reminder select:focus-visible{outline:2px solid #70c9ff;outline-offset:2px}.hub-water-reminder p{margin:0 0 12px;color:#b8cce2}.hub-water-reminder__actions{display:flex;justify-content:flex-end;gap:8px}.hub-water-reminder__actions a,.hub-water-reminder__actions button,.hub-water-reminder__settings button{padding:7px 11px;border:1px solid #315579;border-radius:9px;background:#142b43;color:#d8eaff;text-decoration:none;font:inherit;cursor:pointer}.hub-water-reminder__actions a{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;padding-block:3.35px;border-color:#228ca9;background:#1584a7;color:white;font-weight:700}.hub-water-reminder__settings{display:grid;gap:9px;margin-top:12px;padding-top:12px;border-top:1px solid #315579}.hub-water-reminder__settings label{display:flex;align-items:center;justify-content:space-between;gap:10px;color:#c8d9eb;font-size:13px}.hub-water-reminder__settings select{max-width:140px;padding:6px 8px;border:1px solid #315579;border-radius:8px;background:#0a1728;color:#eff6ff;font:inherit}.hub-water-reminder__settings-actions{display:flex;justify-content:flex-end;gap:8px}.hub-water-reminder__settings button[data-water-reminder-pause]{border-color:#695124;background:#302515;color:#ffd071}.hub-water-reminder__settings [data-water-reminder-error]{margin:0;color:#ff9fa8;font-size:12px}.hub-water-reminder__settings [data-water-reminder-error][hidden]{display:none}
       @keyframes hub-water-reminder-in{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}
+      .hub-water-reminder__water-actions{justify-content:stretch;margin-bottom:10px}.hub-water-reminder__water-actions button{flex:1}.hub-water-reminder__water-actions button:hover:not(:disabled){background:#1b3752;color:#fff}.hub-water-reminder__water-actions button:disabled{opacity:.6;cursor:wait}.hub-water-reminder [data-water-reminder-save-error]{color:#ff9fa8;font-size:12px}.hub-water-reminder [data-water-reminder-save-error][hidden]{display:none}
       @media(prefers-reduced-motion:reduce){.hub-water-reminder{animation:none}}
     `;
     documentRef.head?.append(style);
@@ -224,7 +227,7 @@ export function mountGlobalWaterReminder({ documentRef = globalThis.document, wi
   banner.setAttribute('role', 'status');
   banner.setAttribute('aria-live', 'polite');
   banner.hidden = true;
-  banner.innerHTML = `<div class="hub-water-reminder__head"><span class="hub-water-reminder__icon" aria-hidden="true">⌁</span><strong>Hora de registrar Água</strong><button class="hub-water-reminder__configure" type="button" data-water-reminder-configure aria-label="Configurar aviso de água" title="Configurar aviso">⚙</button><button class="hub-water-reminder__close" type="button" aria-label="Dispensar lembrete">×</button></div><p data-water-reminder-message></p><div class="hub-water-reminder__actions"><button type="button" data-water-reminder-dismiss>Dispensar</button><a href="/?view=time">Abrir Meu Tempo</a></div>`;
+  banner.innerHTML = `<div class="hub-water-reminder__head"><span class="hub-water-reminder__icon" aria-hidden="true">⌁</span><strong>Hora de registrar Água</strong><button class="hub-water-reminder__configure" type="button" data-water-reminder-configure aria-label="Configurar aviso de água" title="Configurar aviso">⚙</button><button class="hub-water-reminder__close" type="button" aria-label="Dispensar lembrete">×</button></div><p data-water-reminder-message></p><div class="hub-water-reminder__actions hub-water-reminder__water-actions"><button type="button" data-water-reminder-glass="1">Registrar 1 copo</button><button type="button" data-water-reminder-glass="0.5">Registrar meio copo</button></div><p data-water-reminder-save-error role="alert" hidden></p><div class="hub-water-reminder__actions"><button type="button" data-water-reminder-dismiss>Dispensar</button><a href="/?view=time">Abrir Meu Tempo</a></div>`;
   documentRef.body.append(banner);
 
   let stopped = false;
@@ -247,6 +250,29 @@ export function mountGlobalWaterReminder({ documentRef = globalThis.document, wi
   });
   banner.querySelector('.hub-water-reminder__close')?.addEventListener('click', snooze);
   banner.querySelector('[data-water-reminder-dismiss]')?.addEventListener('click', snooze);
+  const waterButtons = [...banner.querySelectorAll('[data-water-reminder-glass]')];
+  let savingWater = false;
+  waterButtons.forEach(button => button.addEventListener('click', async () => {
+    if (savingWater) return;
+    savingWater = true;
+    waterButtons.forEach(control => { control.disabled = true; });
+    const error = banner.querySelector('[data-water-reminder-save-error]');
+    error.hidden = true;
+    try {
+      const current = asDate(now());
+      const entry = await saveWaterReminderEntry(Number(button.dataset.waterReminderGlass), current);
+      recordWaterTrackerLog({itemId:entry.itemId,value:entry.value,now:current});
+      windowRef.dispatchEvent(new CustomEvent('hub-time-entry-added', {detail:{entry}}));
+      try { windowRef.localStorage.setItem(WATER_ENTRY_SYNC_KEY, JSON.stringify(entry)); } catch { /* O lançamento já foi salvo; outras abas poderão atualizá-lo ao abrir. */ }
+      hide();
+    } catch (cause) {
+      error.textContent = `Não foi possível registrar a água: ${cause?.message || 'tente novamente.'}`;
+      error.hidden = false;
+    } finally {
+      savingWater = false;
+      waterButtons.forEach(control => { control.disabled = false; });
+    }
+  }));
 
   async function claimAndNotify() {
     if (checking || stopped) return;
@@ -261,7 +287,7 @@ export function mountGlobalWaterReminder({ documentRef = globalThis.document, wi
         if (!isVisible && !canUseSystemNotification) return;
         state = { ...state, lastNotifiedAt:current.toISOString(), snoozedUntil:null };
         if (!writeReminderState(state)) return;
-        const message = `Já se passaram pelo menos ${formatReminderInterval(state.settings.intervalMinutes)} desde o último lançamento de Água (${formatTime(state.lastLoggedAt)}). Abra Meu Tempo para lançar.`;
+        const message = `Já se passaram pelo menos ${formatReminderInterval(state.settings.intervalMinutes)} desde o último lançamento de Água (${formatTime(state.lastLoggedAt)}).`;
         if (canUseSystemNotification) {
           try {
             const notification = new Notification('Hora de registrar Água', { body:message, tag:'hub-water-expense-reminder' });

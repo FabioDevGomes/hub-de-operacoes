@@ -1,3 +1,9 @@
+import {hubTestUrl} from '../tracking/presell-test-url.mjs?v=1';
+import { cleanConfirmedAutoPauseCache } from './google-ads-auto-pause-cache-cleanup.mjs?v=1';
+import { validarRespostaCopy } from './campaign-copy-fdp-contract.mjs?v=2';
+import { loadCopyFeedback } from './campaign-copy-feedback.mjs?v=1';
+import { buildCopyFdpInstruction, copyCopyFdpInstruction } from './campaign-copy-request-instruction.mjs?v=1';
+import { findHistoricalPendingPlan, compareHistoricalPlanNames, applyHistoricalPendingNames } from './google-ads-historical-pending-plan.mjs?v=3';
 import {
   applyGoogleAdsAudienceExclusions,
   createGoogleAdsSearchCampaign,
@@ -12,17 +18,19 @@ import {
   temporaryValidateCampaignGoal,
   validateHubCampaignConversionGoal,
   validateHubCampaignPositiveGeoTarget,
-} from './google-ads-campaign-creation-service.mjs?v=28';
+} from './google-ads-campaign-creation-service.mjs?v=29';
 import {parseKeywordLine,keywordListError,migrateLegacyKeywordText} from './google-ads-keyword-match.mjs?v=1';
 import {saveCopySelection,loadCopySelection} from './google-ads-copy-selection-storage.mjs?v=1';
 import { buildGoogleAdsAudienceExclusionWorkbook } from './google-ads-audience-exclusion-workbook.mjs?v=2';
 import { applyGoogleAdsBatchNegativeKeywords, applyGoogleAdsBatchPositiveKeywords, applyGoogleAdsCampaignDestinationUrl, applyGoogleAdsCampaignSitelinks, changeGoogleAdsCampaignStatus, previewGoogleAdsBatchNegativeKeywords, previewGoogleAdsBatchPositiveKeywords } from './google-ads-campaign-actions-service.mjs?v=8';
 import { inspectGoogleAdsCampaignImageFile, uploadGoogleAdsCampaignImageAsset } from './google-ads-campaign-image-assets-service.mjs?v=3';
-import { loadGoogleAdsCampaignBatchImageAdjustments, loadGoogleAdsCampaignBatchImages, saveGoogleAdsCampaignBatchImage } from './google-ads-campaign-batch-image-storage.mjs?v=1.198.12';
+import { imageUploadCandidates, pendingImageUploadTasks } from './google-ads-campaign-image-pending.mjs?v=2';
+import { loadGoogleAdsCampaignBatchImageAdjustments as readGoogleAdsCampaignBatchImageAdjustments, loadGoogleAdsCampaignBatchImages as readGoogleAdsCampaignBatchImages, saveGoogleAdsCampaignBatchImage as writeGoogleAdsCampaignBatchImage } from './google-ads-campaign-batch-image-storage.mjs?v=1.198.12';
 import { calculateGoogleAdsCampaignImageCrop } from './google-ads-campaign-image-crop.mjs?v=4';
 import { findGoogleAdsCampaignImageAdjustment } from './google-ads-campaign-image-adjustments.mjs?v=1';
 import { loadGoogleAdsPresellProductRootHandle, readGoogleAdsPresellProductImages } from './google-ads-presell-product-images-bridge.mjs?v=3';
-import { fetchGoogleAdsAccounts } from './google-ads-service.mjs?v=16';
+import { fetchGoogleAdsAccounts, fetchGoogleAdsConfiguration } from './google-ads-service.mjs?v=16';
+import { normalizeGoogleAdsConfiguration } from './google-ads-config-domain.mjs?v=2';
 import { normalizeGoogleAdsAccounts } from './google-ads-domain.mjs?v=7';
 import { readTrackingHubToken } from '../tracking/tracking-token-storage.mjs?v=2';
 import { readGuruMediaConversionActionSettings } from '../tracking/tracking-gurumedia-conversion-actions-storage.mjs?v=1';
@@ -33,40 +41,49 @@ import { normalizeAccountDirectoryId } from '../accounts/accounts-list-domain.mj
 import { detectGoogleAdsCopyLanguage } from './google-ads-copy-language.mjs?v=1';
 import { detectGoogleAdsCopyDiscount } from './google-ads-discount-detection.mjs?v=1';
 import { parseGoogleAdsCopyImport } from './google-ads-copy-import.mjs?v=1';
-import { loadGoogleAdsCampaignDrafts, saveGoogleAdsCampaignDrafts } from './google-ads-campaign-drafts-storage.mjs?v=1';
-import { loadGoogleAdsCampaignBatches, saveGoogleAdsCampaignBatch, appendGoogleAdsCampaignToBatch, confirmGoogleAdsCampaignBatchStep } from './google-ads-campaign-batches-storage.mjs?v=13';
-import { loadGoogleAdsCampaignCsvWorkflows, saveGoogleAdsCampaignCsvWorkflow } from './google-ads-campaign-csv-workflow-storage.mjs?v=2';
-import { loadGoogleAdsCampaignActiveContext, saveGoogleAdsCampaignActiveContext } from './google-ads-campaign-active-context-storage.mjs?v=1';
+import { loadGoogleAdsCampaignDrafts as readGoogleAdsCampaignDrafts, saveGoogleAdsCampaignDrafts as writeGoogleAdsCampaignDrafts } from './google-ads-campaign-drafts-storage.mjs?v=1';
+import { localStorageCapacity } from './local-storage-capacity.mjs';
+import { loadGoogleAdsCampaignBatches as readGoogleAdsCampaignBatches, saveGoogleAdsCampaignBatch as writeGoogleAdsCampaignBatch, appendGoogleAdsCampaignToBatch as appendPersistedGoogleAdsCampaignToBatch, confirmGoogleAdsCampaignBatchStep as confirmPersistedGoogleAdsCampaignBatchStep } from './google-ads-campaign-batches-storage.mjs?v=16';
+import { imageVerificationForCampaign } from './google-ads-image-manual-verification.mjs';
+import {squareImageActivationReady} from './google-ads-square-image-confirmation.mjs';
+import { renderHistoricoLotes } from './google-ads-batch-history-view.mjs';
+import { renderPreviaReconciliacao } from './google-ads-batch-reconciliation-view.mjs';
+import { loadGoogleAdsCampaignCsvWorkflows as readGoogleAdsCampaignCsvWorkflows, saveGoogleAdsCampaignCsvWorkflow as writeGoogleAdsCampaignCsvWorkflow } from './google-ads-campaign-csv-workflow-storage.mjs?v=2';
+import { loadGoogleAdsCampaignActiveContext as readGoogleAdsCampaignActiveContext, saveGoogleAdsCampaignActiveContext as writeGoogleAdsCampaignActiveContext } from './google-ads-campaign-active-context-storage.mjs?v=1';
 import { resolveInitialGoogleAdsCampaignContext } from './google-ads-campaign-context-domain.mjs?v=1';
 import { fetchGoogleAdsCampaignsForDuplication, verifyGoogleAdsCampaignsForAssociation } from './google-ads-campaign-duplication-service.mjs?v=7';
 import { renderGoogleAdsCampaignCopySummary } from './google-ads-campaign-copy-summary-view.mjs?v=2';
 import {
-  invalidateGoogleAdsCampaignPreview,
-  linkGoogleAdsCampaignPreviewToBatch,
-  listGoogleAdsCampaignPreviews,
-  loadGoogleAdsCampaignPreview,
-  releaseGoogleAdsCampaignPreviewFromBatch,
-  saveGoogleAdsCampaignCreationAttempt,
-  saveGoogleAdsCampaignPreview,
-} from './google-ads-campaign-preview-storage.mjs?v=10';
-import { summarizeGoogleAdsCampaignCreationAudit } from './google-ads-campaign-creation-audit.mjs?v=2';
+  invalidateGoogleAdsCampaignPreview as invalidatePersistedGoogleAdsCampaignPreview,
+  linkGoogleAdsCampaignPreviewToBatch as linkPersistedGoogleAdsCampaignPreviewToBatch,
+  listGoogleAdsCampaignPreviews as listPersistedGoogleAdsCampaignPreviews,
+  loadGoogleAdsCampaignPreview as readGoogleAdsCampaignPreview,
+  releaseGoogleAdsCampaignPreviewFromBatch as releasePersistedGoogleAdsCampaignPreviewFromBatch,
+  saveGoogleAdsCampaignCreationAttempt as writeGoogleAdsCampaignCreationAttempt,
+  saveGoogleAdsCampaignCreationResolution as writeGoogleAdsCampaignCreationResolution,
+  saveGoogleAdsCampaignPreview as writeGoogleAdsCampaignPreview,
+} from './google-ads-campaign-preview-storage.mjs?v=11';
+import { summarizeGoogleAdsCampaignCreationAudit } from './google-ads-campaign-creation-audit.mjs?v=3';
 import { parseGoogleAdsCampaignName } from './google-ads-campaign-name-parser.mjs?v=6';
+import { firstResourceCampaignName } from './google-ads-resource-campaign-name.mjs?v=1';
 import { normalizeGoogleAdsCountryCodeInput, normalizeGoogleAdsCountryCodes } from './google-ads-country-codes.mjs?v=1';
 import { googleAdsCampaignGeoTargetingFromPayload } from './google-ads-campaign-geo-targeting.mjs?v=1';
 import { buildGoogleAdsCampaignBulkUploadCsv } from './google-ads-campaign-bulk-upload-csv.mjs?v=5';
 import { ensureGoogleAdsCampaignIdUrlParameter } from './google-ads-campaign-url-suffix.mjs?v=1';
 import { planCpaExpansion } from './google-ads-cpa-expansion.mjs?v=2';
+import { mesclarCampanhasConfirmadas } from './google-ads-resume-preserve.mjs?v=2';
 import { resolveCpaExpansionTargets } from './google-ads-cpa-expansion-targets.mjs?v=1';
 import { buildCpaExpansionEntries } from './google-ads-cpa-expansion-build.mjs?v=1';
-import { createCpaExpansion, readCpaExpansion, transitionCpaExpansion, cpaExpansionBlocksSharedSteps } from './google-ads-cpa-expansion-store.mjs?v=2';
+import { createCpaExpansion as createPersistedCpaExpansion, readCpaExpansion as readPersistedCpaExpansion, transitionCpaExpansion as transitionPersistedCpaExpansion, cpaExpansionBlocksSharedSteps } from './google-ads-cpa-expansion-store.mjs?v=2';
 import { runCpaExpansion } from './google-ads-cpa-expansion-runner.mjs?v=3';
-import { DELIVERY_MANUAL_STEPS, DELIVERY_SHARED_STEPS, campaignSetSignature, campaignSitelinksSignature as sitelinksSignatureForLinks, sharedStepStatus, pendingDeliveryManualSteps, linkedLegacyPresellJobIds, campaignDeliverySettingsVerified } from '../campaign-delivery/progress-domain.mjs?v=8';
+import { DELIVERY_MANUAL_STEPS, DELIVERY_SHARED_STEPS, campaignSetSignature, campaignSitelinksSignature as sitelinksSignatureForLinks, sharedStepStatus, audienceStepsNotApplicable, pendingDeliveryManualSteps, linkedLegacyPresellJobIds, campaignDeliverySettingsVerified } from '../campaign-delivery/progress-domain.mjs?v=13';
 import {deliveryCpaLevels,resolveDeliveryCpaSelection,prepareDeliveryCampaign,convertGoogleAdsCurrencyAmount,suggestedGoogleAdsDailyBudget,calculateGoogleAdsCommissionCpa} from './google-ads-auto-delivery-domain.mjs?v=4';
+import {samplingPlan, representativeCreationReady} from './google-ads-account-sampling.mjs?v=2';
 import {formatCommissionUsd,isCommissionUsd} from '../campaign-delivery/commission-domain.mjs?v=2';
 import {getAll as getClickBankRecords,STORES as clickBankStores} from '../curadoria/clickbank-top-offers/clickbank-top-offers-storage.mjs?v=17';
 import { listClickBankKeywordSources } from './google-ads-clickbank-keyword-bridge.mjs?v=3';
 import { getCampaignDelivery } from '../campaign-delivery/delivery-store.mjs?v=17';
-import { matchesGoogleAdsProductPhrase, readSelectedGoogleAdsPresellCampaignHandoff, resolveGoogleAdsPresellTargets } from './google-ads-presell-url-bridge.mjs?v=8';
+import { matchesGoogleAdsProductPhrase, readSelectedGoogleAdsPresellCampaignHandoff, resolveGoogleAdsPresellTargets } from './google-ads-presell-url-bridge.mjs?v=9';
 import {
   GOOGLE_ADS_PRESELL_HANDOFF_QUERY_PARAM,
   GOOGLE_ADS_PRESELL_HANDOFF_JOB_QUERY_PARAM,
@@ -75,7 +92,7 @@ import {
   googleAdsPresellCampaignHandoffFingerprint,
   readGoogleAdsPresellCampaignHandoff,
   validateGoogleAdsPresellCampaignHandoff,
-} from './google-ads-presell-campaign-handoff.mjs?v=4';
+} from './google-ads-presell-campaign-handoff.mjs?v=6';
 import { latestGoogleAdsCampaignIteration, makeSequencedGoogleAdsCampaignName, normalizeCampaignSequenceProduct } from './google-ads-campaign-sequence-domain.mjs?v=1';
 import { GOOGLE_ADS_CAMPAIGN_SEQUENCE_STORAGE_KEY, readGoogleAdsCampaignSequenceReservations, reserveGoogleAdsCampaignSequence } from './google-ads-campaign-sequence-storage.mjs?v=1';
 import { openGoogleAdsResourcesViaExtension, readGoogleAdsResourceBookmarksViaExtension } from './google-ads-resources-bridge.mjs?v=2';
@@ -144,8 +161,8 @@ function isUsableUsdBrlQuote(quote) {
 }
 
 function makeFields() {
-  const headlines = Array.from({ length: 10 }, (_, index) => '<label class="google-ads-creation-field"><span>Título ' + (index + 1) + ' <small>até 30 caracteres</small></span><input class="input" name="headline" type="text" maxlength="30" required autocomplete="off"></label>').join('');
-  const descriptions = Array.from({ length: 3 }, (_, index) => '<label class="google-ads-creation-field"><span>Descrição ' + (index + 1) + ' <small>até 90 caracteres</small></span><textarea class="input" name="description" maxlength="90" rows="2" required></textarea></label>').join('');
+  const headlines = Array.from({ length: 15 }, (_, index) => '<label class="google-ads-creation-field"><span>Título ' + (index + 1) + ' <small>até 30 caracteres</small> <button class="btn google-ads-copy-toggle" type="button" data-copy-toggle aria-label="Desativar título ' + (index + 1) + '">×</button></span><input class="input" name="headline" type="text" maxlength="30" required autocomplete="off"><small data-copy-translation></small></label>').join('');
+  const descriptions = Array.from({ length: 5 }, (_, index) => '<label class="google-ads-creation-field"><span>Descrição ' + (index + 1) + ' <small>até 90 caracteres</small> <button class="btn google-ads-copy-toggle" type="button" data-copy-toggle aria-label="Desativar descrição ' + (index + 1) + '">×</button></span><textarea class="input" name="description" maxlength="90" rows="2" required></textarea><small data-copy-translation></small></label>').join('');
   const occasionOptions = [
     ['', 'Nenhuma'], ['BACK_TO_SCHOOL', 'Volta às aulas'], ['BLACK_FRIDAY', 'Black Friday'], ['BOXING_DAY', 'Boxing Day'],
     ['CARNIVAL', 'Carnaval'], ['CHINESE_NEW_YEAR', 'Ano Novo Chinês'], ['CHRISTMAS', 'Natal'], ['CYBER_MONDAY', 'Cyber Monday'],
@@ -163,7 +180,7 @@ function makeFields() {
     '<section class="google-ads-creation-page-card" aria-labelledby="googleAdsCreationPageTitle">',
     '<header class="google-ads-creation-page-header"><div class="google-ads-creation-page-heading"><div class="google-ads-eyebrow">CRIAÇÃO CONTROLADA</div><h2 id="googleAdsCreationPageTitle">Nova campanha de Pesquisa</h2></div><div class="google-ads-creation-header-buttons"><button class="btn" type="button" data-google-ads-campaign-association-open>Associar campanhas existentes</button><button class="btn" type="button" data-google-ads-creation-refresh>Atualizar MCCs e contas</button></div><div class="google-ads-creation-header-actions"><div class="google-ads-creation-draft-controls"><div class="google-ads-creation-draft-picker"><label for="googleAdsDraftPickerTrigger">Contexto da campanha · preparação e lotes</label><div class="google-ads-creation-draft-select-wrap"><select id="googleAdsDraftPicker" class="input google-ads-creation-draft-native" data-google-ads-draft-picker aria-label="Selecionar contexto de campanha" aria-hidden="true" tabindex="-1" hidden></select><button id="googleAdsDraftPickerTrigger" class="input google-ads-creation-draft-trigger" type="button" data-google-ads-draft-trigger aria-haspopup="listbox" aria-expanded="false" aria-controls="googleAdsDraftMenu">Nova campanha · ainda não salva</button><div id="googleAdsDraftMenu" class="google-ads-creation-draft-menu" role="listbox" aria-label="Preparação e lotes" hidden></div></div></div><button class="btn" type="button" data-google-ads-new-draft>Nova campanha</button></div><small class="google-ads-creation-draft-status" data-google-ads-draft-status role="status" aria-label="Estado da preparação" aria-live="polite"></small><small class="google-ads-creation-draft-status google-ads-campaign-batch-status" data-google-ads-campaign-batch-status role="status" aria-label="Estado do lote" aria-live="polite"></small></div></header>',
     '<section class="google-ads-hub-campaign-recovery" data-google-ads-hub-campaign-recovery hidden aria-label="Vínculo local de campanhas criadas pelo Hub"><div><strong>Campanhas criadas neste Hub</strong><small>Use os IDs já salvos nos lotes para vinculá-las à base e às capturas guardadas, sem consultar o Google Ads.</small><small data-google-ads-hub-campaign-recovery-status role="status" aria-live="polite"></small></div><button class="btn" type="button" data-google-ads-hub-campaign-recovery-button></button></section>',
-    '<section class="google-ads-creation-mode" aria-labelledby="googleAdsCreationModeTitle"><fieldset><legend id="googleAdsCreationModeTitle">Escolha como criar as campanhas</legend><div class="google-ads-creation-mode-options"><label><input type="radio" name="google_ads_creation_mode" value="api" data-google-ads-creation-mode checked><span><strong>API do Hub</strong><small>Validar a prévia e criar campanhas pausadas pelo Hub.</small></span></label><label><input type="radio" name="google_ads_creation_mode" value="csv" data-google-ads-creation-mode><span><strong>CSV para Google Ads online</strong><small>Baixar o arquivo, importar no Google Ads e acompanhar o fluxo CSV.</small></span></label></div><p data-google-ads-creation-mode-status role="status" aria-live="polite"></p></fieldset></section>',
+    '<section class="google-ads-creation-mode" aria-labelledby="googleAdsCreationModeTitle"><fieldset><legend id="googleAdsCreationModeTitle">Escolha como criar as campanhas</legend><div class="google-ads-creation-mode-options"><label><input type="radio" name="google_ads_creation_mode" value="api" data-google-ads-creation-mode checked><span><strong>API do Hub</strong><small>Validar a prévia e criar campanhas ativas pelo Hub.</small></span></label><label><input type="radio" name="google_ads_creation_mode" value="csv" data-google-ads-creation-mode><span><strong>CSV para Google Ads online</strong><small>Baixar o arquivo, importar no Google Ads e acompanhar o fluxo CSV.</small></span></label></div><p data-google-ads-creation-mode-status role="status" aria-live="polite"></p></fieldset></section>',
     '<form class="google-ads-creation-form" novalidate>',
     '<div class="google-ads-creation-account-grid">',
     '<label class="google-ads-creation-field"><span>MCC</span><select class="input" name="manager" required></select></label>',
@@ -174,7 +191,7 @@ function makeFields() {
     '<fieldset class="google-ads-creation-fields" disabled>',
     '<div class="google-ads-creation-budget-grid"><div class="google-ads-creation-name-field"><label class="google-ads-creation-field"><span>Novo nome da campanha</span><input class="input" name="campaign_name" type="text" maxlength="128" required autocomplete="off"><small class="google-ads-creation-help" data-google-ads-batch-campaign-reference hidden></small></label><button class="btn google-ads-creation-calculate" type="button" data-google-ads-campaign-name-calculate>Calcular informações</button></div><label class="google-ads-creation-field"><span>Orçamento diário <small data-creation-currency>moeda da conta</small></span><input class="input" name="daily_budget" type="text" inputmode="decimal" value="100" placeholder="100" required></label><label class="google-ads-creation-field" data-bidding-field="max-cpc" hidden><span data-max-cpc-label>CPC máximo <small data-creation-currency>moeda da conta</small></span><input class="input" name="max_cpc_bid" type="text" inputmode="decimal" placeholder="2,00"></label></div>',
     '<label class="google-ads-creation-field"><span>Comissão da oferta (USD)</span><input class="input" type="text" data-clickbank-commission-field readonly placeholder="Comissão não informada"><small class="google-ads-creation-help">Valor recebido da oferta na Curadoria.</small></label>',
-    '<fieldset class="google-ads-creation-field google-ads-brand-bidding-field"><legend>Brand bidding da Curadoria</legend><div class="google-ads-brand-bidding-options" role="radiogroup" aria-label="Brand bidding da Curadoria"><label><input type="radio" name="brand_bidding" value="no_brand_bidding" data-curation-brand-bidding><span>NBB · No brand bidding</span></label><label><input type="radio" name="brand_bidding" value="brand_bidding" data-curation-brand-bidding><span>BB · Brand bidding</span></label></div><small class="google-ads-creation-help">BB é o padrão nesta tela; você pode alterar para NBB nesta campanha.</small></fieldset>',
+    '<fieldset class="google-ads-creation-field google-ads-brand-bidding-field"><legend>Brand bidding da Curadoria</legend><div class="google-ads-brand-bidding-options" role="radiogroup" aria-label="Brand bidding da Curadoria"><label><input type="radio" name="brand_bidding" value="no_brand_bidding" data-curation-brand-bidding><span>NBB · No brand bidding</span></label><label><input type="radio" name="brand_bidding" value="brand_bidding" data-curation-brand-bidding><span>BB · Brand bidding</span></label></div><small class="google-ads-creation-help">BB é o padrão nesta tela; você pode alterar para NBB nesta campanha. Segmentação positiva e exclusões de públicos aplicam-se somente a campanhas NBB; para BB, não aplique nenhuma das duas.</small></fieldset>',
     '<h3>Segmentação e lances</h3>',
     '<div class="google-ads-creation-settings-grid">',
     '<label class="google-ads-creation-field"><span>Estratégia de lances</span><select class="input" name="bidding_strategy" required><option value="TARGET_CPA" selected>CPA desejado</option><option value="MAXIMIZE_CONVERSIONS">Maximizar conversões</option><option value="TARGET_ROAS">ROAS desejado</option><option value="MAXIMIZE_CONVERSION_VALUE">Maximizar valor da conversão</option><option value="MAXIMIZE_CLICKS">Maximizar cliques</option><option value="TARGET_IMPRESSION_SHARE">Parcela de impressões desejada</option><option value="MANUAL_CPC">CPC manual</option></select></label>',
@@ -194,16 +211,17 @@ function makeFields() {
     '<fieldset class="google-ads-creation-network-options"><legend>Redes adicionais</legend><label><input name="target_search_network" type="checkbox"> Parceiros da Rede de Pesquisa do Google</label><label><input name="target_content_network" type="checkbox"> Rede de Display</label></fieldset>',
     '<div class="google-ads-creation-settings-grid"><label class="google-ads-creation-field"><span>Modelo de acompanhamento <small>opcional; aplicado à campanha</small></span><input class="input" name="tracking_url_template" type="text" maxlength="2048" placeholder="https://rastreador.example/?url={lpurl}"></label><label class="google-ads-creation-field"><span>Sufixo da URL final <small>o Hub inclui utm_campaign={campaignid}; outros parâmetros são opcionais</small></span><input class="input" name="final_url_suffix" type="text" maxlength="1024" value="utm_campaign={campaignid}" placeholder="utm_campaign={campaignid}&amp;utm_source=google"></label></div>',
     '</fieldset>',
-    '<details class="google-ads-copy-assets-details" data-google-ads-copy-assets-details><summary>Títulos e descrições</summary><div class="google-ads-copy-assets-content"><div class="google-ads-copy-assets-heading-row"><h3>10 títulos</h3><button class="btn primary" type="button" data-google-ads-copy-import-open>Colar copy do Gemini</button></div><fieldset class="google-ads-creation-fields google-ads-copy-assets-fields" disabled><div class="google-ads-creation-assets-grid">', headlines, '</div>',
-    '<h3>3 descrições</h3><div class="google-ads-creation-assets-grid">', descriptions, '</div></fieldset>',
+    '<details class="google-ads-copy-assets-details" data-google-ads-copy-assets-details><summary>Títulos, descrições e sitelinks</summary><div class="google-ads-copy-assets-content"><div class="google-ads-copy-assets-heading-row"><h3>15 títulos · selecione de 3 a 15 <small data-copy-count="headline"></small></h3><button class="btn" type="button" data-copy-fdp-request>Request FDP copy</button><button class="btn" type="button" data-copy-fdp-response>Response FDP copy</button><button class="btn primary" type="button" data-google-ads-copy-import-open>Colar copy do Gemini</button></div><p data-copy-fdp-status role="status" aria-live="polite"></p><fieldset class="google-ads-creation-fields google-ads-copy-assets-fields" disabled><div class="google-ads-creation-assets-grid">', headlines, '</div>',
+    '<h3>5 descrições · selecione de 2 a 4 <small data-copy-count="description"></small></h3><div class="google-ads-creation-assets-grid">', descriptions, '</div></fieldset><section aria-label="Sitelinks do contexto"><h3>Sitelinks</h3><div data-google-ads-draft-sitelinks aria-live="polite"></div></section>',
     '</div></details>',
     '<fieldset class="google-ads-creation-fields" disabled>',
-    '<details class="google-ads-copy-assets-details" data-google-ads-promotion-details><summary>Recurso de promoção</summary><div class="google-ads-copy-assets-content"><div class="google-ads-creation-promotion-grid">',
+    '<details class="google-ads-copy-assets-details" data-google-ads-promotion-details><summary><span>Recurso de promoção</span><span class="google-ads-promotion-missing" data-promotion-fdp-missing hidden>Response: dados de promoção não comprovados</span></summary><div class="google-ads-copy-assets-content"><label><input type="checkbox" name="promotion_enabled"> Incluir recurso de promoção</label><p>Desmarcado: a campanha será validada sem promoção; os dados preenchidos serão preservados no rascunho.</p><div class="google-ads-creation-promotion-grid">',
     '<label class="google-ads-creation-field"><span>Ocasião</span><select class="input" name="promotion_occasion">', occasionOptions, '</select></label>',
-    '<label class="google-ads-creation-field"><span>Idioma da promoção</span><input class="input" name="language_code" type="text" maxlength="20" placeholder="Detectado pela copy" required autocomplete="off" spellcheck="false"><small data-language-detection-status aria-live="polite">O idioma será detectado automaticamente pelos títulos e descrições. Você pode ajustar o código manualmente.</small></label>',
+    '<label class="google-ads-creation-field"><span>Idioma da promoção</span><input class="input" name="language_code" type="text" maxlength="20" placeholder="Detectado pela copy" autocomplete="off" spellcheck="false"><small data-language-detection-status aria-live="polite">O idioma será detectado automaticamente pelos títulos e descrições. Você pode ajustar o código manualmente.</small></label>',
     '<label class="google-ads-creation-field"><span>Tipo de desconto</span><select class="input" name="discount_type"><option value="percent_off">Percentual</option><option value="amount_off">Valor fixo</option></select></label>',
-    '<label class="google-ads-creation-field"><span data-discount-value-label>Desconto percentual (1–100)</span><input class="input" name="discount_value" type="text" inputmode="numeric" required placeholder="20"><small data-discount-detection-status aria-live="polite" hidden></small></label>',
-    '<label class="google-ads-creation-field"><span>Item</span><input class="input" name="promotion_target" type="text" maxlength="20" required placeholder="Metabo Drops"><small data-google-ads-product-target-status role="status" aria-live="polite">O nome do produto será sugerido pela campanha e conferido na copy.</small></label>',
+    '<label class="google-ads-creation-field"><span>Qualificação do desconto</span><select class="input" name="discount_modifier"><option value="none">Desconto fixo</option><option value="up_to">Até</option></select></label>',
+    '<label class="google-ads-creation-field"><span data-discount-value-label>Desconto percentual (1–100)</span><input class="input" name="discount_value" type="text" inputmode="numeric" placeholder="20"><small data-discount-detection-status aria-live="polite" hidden></small></label>',
+    '<label class="google-ads-creation-field"><span>Item</span><input class="input" name="promotion_target" type="text" maxlength="20" placeholder="Metabo Drops"><small data-google-ads-product-target-status role="status" aria-live="polite">O nome do produto será sugerido pela campanha e conferido na copy.</small></label>',
     '<label class="google-ads-creation-field"><span>URL final</span><input class="input" name="final_url" type="url" maxlength="2048" placeholder="https://exemplo.com/pagina" required autocomplete="url"><small data-google-ads-presell-url-status role="status" aria-live="polite">A URL da Ficha e Presell será usada quando o produto e a conta selecionados corresponderem.</small></label>',
     '<label class="google-ads-creation-field"><span>Detalhes da promoção</span><select class="input" name="trigger_type"><option value="none">Nenhuma</option><option value="promotion_code">Código promocional</option><option value="orders_over_amount">Pedido mínimo</option></select></label>',
     '<label class="google-ads-creation-field" data-promotion-trigger-field hidden><span data-trigger-value-label>Detalhe da promoção</span><input class="input" name="trigger_value" type="text" maxlength="20" disabled placeholder=""></label>',
@@ -216,6 +234,7 @@ function makeFields() {
     '<section class="google-ads-audience-targeting google-ads-audience-targeting--csv" aria-label="Segmentação e exclusões de públicos do lote">',
     '<div><h3 class="google-ads-audience-targeting-title">Segmentação por públicos <span class="google-ads-audience-targeting-spinner" data-google-ads-audience-loading hidden aria-hidden="true"></span></h3><p data-google-ads-audience-description>Os arquivos de segmentação e exclusões deste lote ficam reunidos aqui. A segmentação usa CSV por MCC; as exclusões usam Excel por MCC para importar manualmente no painel do Google Ads.</p></div>',
     '<div class="google-ads-audience-targeting-control" data-google-ads-audience-csv-panel></div>',
+    '<div data-google-ads-audience-confirmations></div>',
     '<section class="google-ads-audience-targeting-exclusions" aria-label="Arquivos de exclusões de público">',
     '<div><h4>Exclusões de público</h4><p>Baixe a planilha Excel com os públicos a excluir nas campanhas pendentes do lote e importe-a manualmente no painel do Google Ads. Baixar o arquivo não aplica alterações às campanhas.</p></div>',
     '<div class="google-ads-audience-exclusion-workbook-list" data-google-ads-audience-exclusion-exports></div><details><summary>Ver os 13 públicos</summary><ul>',
@@ -225,13 +244,13 @@ function makeFields() {
     '<div class="google-ads-creation-mode-panel" data-google-ads-creation-mode-panel="api">',
     '<section class="google-ads-creation-preview" hidden aria-live="polite"><h3 data-google-ads-creation-preview-title>Verificação da prévia</h3><p data-google-ads-creation-preview-description>A API procura primeiro o nome exato em cada conta. Se já existir, mostra ID, status e grupos; se estiver livre, valida com validateOnly. As consultas usam cota de leitura; esta etapa não cria campanhas.</p><dl data-google-ads-creation-preview-details></dl></section>',
     '<section class="google-ads-creation-result" hidden role="status" aria-live="polite"></section>',
-    '<footer class="google-ads-creation-actions"><button class="btn" type="button" data-google-ads-creation-preview disabled>Validar prévia</button><button class="btn" type="button" data-google-ads-creation-preview-next disabled>Validar próxima campanha</button><button class="btn primary" type="button" data-google-ads-creation-submit hidden disabled>Criar campanha pausada</button><p class="google-ads-creation-status google-ads-creation-status-bottom" data-google-ads-creation-status-bottom aria-live="off" hidden><span data-google-ads-creation-status-text></span><span class="google-ads-creation-status-spinner" data-google-ads-creation-status-spinner hidden aria-hidden="true"></span></p></footer>',
+    '<footer class="google-ads-creation-actions"><button class="btn" type="button" data-google-ads-creation-preview disabled>Validar prévia</button><button class="btn" type="button" data-google-ads-creation-preview-next disabled>Validar próxima campanha</button><button class="btn primary" type="button" data-google-ads-creation-submit disabled>Criar campanha (o fluxo será feito pelo Codex, direto no Google Ads)</button><p class="google-ads-creation-status google-ads-creation-status-bottom" data-google-ads-creation-status-bottom aria-live="off" hidden><span data-google-ads-creation-status-text></span><span class="google-ads-creation-status-spinner" data-google-ads-creation-status-spinner hidden aria-hidden="true"></span></p><button class="btn" type="button" data-google-ads-free-space>Liberar espaço</button><small data-google-ads-free-space-description>Remove dados de avaliação de pausa confirmados após 24 horas; preserva os pendentes e até os dois confirmados mais recentes dentro desse prazo.</small></footer>',
     '</div>',
     '</form></section>',
     '<dialog class="google-ads-copy-import-dialog" data-google-ads-copy-import-dialog aria-labelledby="googleAdsCopyImportTitle">',
     '<section class="google-ads-copy-import-panel">',
     '<header class="google-ads-copy-import-header"><div><div class="google-ads-eyebrow">IMPORTAÇÃO LOCAL</div><h2 id="googleAdsCopyImportTitle">Selecionar copy para a campanha</h2></div><button class="google-ads-copy-import-close" type="button" data-google-ads-copy-import-close aria-label="Fechar">×</button></header>',
-    '<div class="google-ads-copy-import-source"><label class="google-ads-creation-field"><span>Resposta completa do Gemini</span><textarea class="input" data-google-ads-copy-import-input rows="3" placeholder="A resposta será lida da área de transferência. Se necessário, cole aqui."></textarea></label></div>',
+    '<div class="google-ads-copy-import-source"><label class="google-ads-creation-field"><span>Resposta completa do Gemini</span><textarea class="input" data-google-ads-copy-import-input rows="3" placeholder="Cole aqui a copy desta oferta e confira o produto antes de aplicar."></textarea></label></div>',
     '<p class="google-ads-copy-import-status" data-google-ads-copy-import-status role="status" aria-live="polite"></p>',
     '<section class="google-ads-copy-import-results" data-google-ads-copy-import-results hidden>',
     '<div class="google-ads-copy-import-counts"><span data-copy-import-headline-count>0/10 títulos</span><span data-copy-import-description-count>0/3 descrições</span><span data-copy-import-promotion-count>0/1 promoção</span><span data-copy-import-sitelinks-count hidden>0/6 sitelinks</span></div>',
@@ -241,13 +260,66 @@ function makeFields() {
     '</section></dialog>',
     '<dialog class="google-ads-campaign-name-dialog" data-google-ads-campaign-name-dialog aria-labelledby="googleAdsCampaignNameDialogTitle"><section class="google-ads-campaign-name-panel"><header><div><div class="google-ads-eyebrow">LEITURA DO PADRÃO</div><h2 id="googleAdsCampaignNameDialogTitle">Informações da campanha</h2></div><button class="google-ads-copy-import-close" type="button" data-campaign-name-close aria-label="Fechar">×</button></header><div class="google-ads-campaign-name-content"><label class="google-ads-creation-field"><span>Nome para analisar</span><input class="input" type="text" data-campaign-name-source maxlength="128" autocomplete="off"></label><button class="btn" type="button" data-campaign-name-recalculate>Recalcular</button><p class="google-ads-campaign-name-status" data-campaign-name-status role="status" aria-live="polite"></p><dl data-campaign-name-details></dl></div><footer><button class="btn" type="button" data-campaign-name-close>Cancelar</button><button class="btn primary" type="button" data-campaign-name-apply>Aplicar nome, GEO e CPA calculado</button></footer></section></dialog>',
     '<dialog class="google-ads-image-eligibility-dialog" data-google-ads-image-eligibility-dialog aria-labelledby="googleAdsImageEligibilityTitle"><section class="google-ads-image-eligibility-panel"><header><div><div class="google-ads-eyebrow">VERIFICAÇÃO DA CONTA</div><h2 id="googleAdsImageEligibilityTitle">A conta permite recursos de imagem?</h2></div><button class="google-ads-copy-import-close" type="button" data-image-eligibility-close aria-label="Fechar">×</button></header><div class="google-ads-image-eligibility-content"><p data-image-eligibility-account></p><p>Confira a disponibilidade em Recursos no Google Ads e escolha o resultado. Essa informação fica salva neste navegador para esta conta.</p><div class="google-ads-image-eligibility-options"><button class="btn primary" type="button" data-image-eligibility-choice="allowed">Permite imagem</button><button class="btn" type="button" data-image-eligibility-choice="not_allowed">Não permite imagem</button></div></div><footer><button class="btn" type="button" data-image-eligibility-close>Cancelar</button></footer></section></dialog>',
-    '<dialog class="google-ads-campaign-association-dialog" data-google-ads-campaign-association-dialog aria-labelledby="googleAdsCampaignAssociationTitle"><section class="google-ads-campaign-association-panel"><header><div><div class="google-ads-eyebrow">RECUPERAÇÃO DE CAMPANHAS</div><h2 id="googleAdsCampaignAssociationTitle">Identificar e associar campanhas existentes</h2></div><button class="google-ads-copy-import-close" type="button" data-campaign-association-close aria-label="Fechar">×</button></header><div class="google-ads-campaign-association-content"><p>A busca consulta campanhas Search nas contas marcadas e compara o produto exato no padrão do nome. Cada busca usa uma leitura por conta; associar confirma nomes, IDs e grupos com duas leituras por conta. As consultas usam cota do Google Ads. O lote fica neste navegador; nenhuma campanha é criada ou alterada.</p><label class="google-ads-creation-field"><span>Produto para identificar</span><input class="input" type="text" data-campaign-association-product autocomplete="off"></label><fieldset class="google-ads-campaign-association-accounts"><legend>Contas de destino</legend><div data-campaign-association-accounts></div></fieldset><div class="google-ads-campaign-association-search"><button class="btn primary" type="button" data-campaign-association-search>Buscar campanhas</button><small data-campaign-association-status role="status" aria-live="polite">A busca só começa quando você clicar.</small></div><section class="google-ads-campaign-association-results" data-campaign-association-results hidden><div class="google-ads-campaign-association-results-header"><strong data-campaign-association-summary></strong><button class="btn" type="button" data-campaign-association-select-all hidden>Selecionar todas</button></div><ul data-campaign-association-list></ul></section></div><footer><button class="btn" type="button" data-campaign-association-close>Fechar</button><button class="btn primary" type="button" data-campaign-association-save disabled>Associar selecionadas (0)</button></footer></section></dialog></div>',
+    '<dialog class="google-ads-campaign-association-dialog" data-google-ads-campaign-association-dialog aria-labelledby="googleAdsCampaignAssociationTitle"><section class="google-ads-campaign-association-panel"><header><div><div class="google-ads-eyebrow">RECUPERAÇÃO DE CAMPANHAS</div><h2 id="googleAdsCampaignAssociationTitle">Identificar e associar campanhas existentes</h2></div><button class="google-ads-copy-import-close" type="button" data-campaign-association-close aria-label="Fechar">×</button></header><div class="google-ads-campaign-association-content"><p>A busca consulta campanhas Search nas contas marcadas e compara o produto exato no padrão do nome. Cada busca usa uma leitura por conta; associar confirma nomes, IDs e grupos com duas leituras por conta. As consultas usam cota do Google Ads. O lote fica neste navegador; nenhuma campanha é criada ou alterada.</p><label class="google-ads-creation-field"><span>Destino da associação</span><select class="input" data-campaign-association-destination><option value="new">Criar novo lote</option><option value="open">Acrescentar ao lote aberto</option></select></label><label class="google-ads-creation-field"><span>Produto para identificar</span><input class="input" type="text" data-campaign-association-product autocomplete="off"></label><fieldset class="google-ads-campaign-association-accounts"><legend>Contas de destino</legend><div data-campaign-association-accounts></div></fieldset><div class="google-ads-campaign-association-search"><button class="btn primary" type="button" data-campaign-association-search>Buscar campanhas</button><small data-campaign-association-status role="status" aria-live="polite">A busca só começa quando você clicar.</small></div><section class="google-ads-campaign-association-results" data-campaign-association-results hidden><div class="google-ads-campaign-association-results-header"><strong data-campaign-association-summary></strong><button class="btn" type="button" data-campaign-association-select-all hidden>Selecionar todas</button></div><ul data-campaign-association-list></ul></section></div><footer><button class="btn" type="button" data-campaign-association-close>Fechar</button><button class="btn primary" type="button" data-campaign-association-save disabled>Associar selecionadas (0)</button></footer></section></dialog></div>',
   ].join('');
 }
 
-export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCampaignNames = null, getUsdBrlQuote = null, refreshUsdBrlQuote = null, forceRefreshUsdBrlQuote = null, onCampaignCreated = null, onCampaignsCreated = null, onRegisterSavedHubCampaigns = null, getSavedHubCampaignRecoveryStatus = null, centralDraft = null, centralBatch = null, snapshotClient = null, centralHandoffClient = null, previewSimulation = null } = {}) {
+export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCampaignNames = null, getUsdBrlQuote = null, refreshUsdBrlQuote = null, forceRefreshUsdBrlQuote = null, onCampaignCreated = null, onCampaignsCreated = null, onRegisterSavedHubCampaigns = null, getSavedHubCampaignRecoveryStatus = null, centralDraft = null, centralBatch = null, snapshotClient = null, batchSummaryClient = null, centralHandoffClient = null, previewSimulation = null } = {}) {
   if (previewSimulation && (location.origin !== 'http://127.0.0.1:18796' || !snapshotClient || typeof previewSimulation.prepare !== 'function' || typeof previewSimulation.preview !== 'function' || typeof previewSimulation.create !== 'function')) throw new Error('Simulação indisponível.');
   if (!root) throw new Error('A área de criação de campanhas Google Ads não foi encontrada.');
+  if (!previewSimulation) {
+    // O fluxo novo mantém formulários, lotes e checkpoints somente nesta aba.
+    // A Entrega consome o resumo compacto SQLite; não depende de cópias integrais.
+    centralDraft = null;
+    centralBatch = null;
+    snapshotClient = null;
+  }
+  const sessionValues = new Map();
+  const sessionStorage = {
+    getItem: key => sessionValues.has(String(key)) ? sessionValues.get(String(key)) : null,
+    setItem: (key, value) => { sessionValues.set(String(key), String(value)); },
+    removeItem: key => { sessionValues.delete(String(key)); },
+    clear: () => sessionValues.clear(),
+  };
+  const sessionCampaignImages = new Map();
+  function loadGoogleAdsCampaignDrafts() { return readGoogleAdsCampaignDrafts({ storage: sessionStorage }); }
+  function saveGoogleAdsCampaignDrafts(value) { return writeGoogleAdsCampaignDrafts(value, { storage: sessionStorage }); }
+  function loadGoogleAdsCampaignBatches() { return readGoogleAdsCampaignBatches({ storage: sessionStorage }); }
+  function saveGoogleAdsCampaignBatch(batch) { return writeGoogleAdsCampaignBatch(batch, { storage: sessionStorage }); }
+  function appendGoogleAdsCampaignToBatch(batchId, campaign, options = {}) {
+    return appendPersistedGoogleAdsCampaignToBatch(batchId, campaign, { ...options, storage: sessionStorage });
+  }
+  function confirmGoogleAdsCampaignBatchStep(batchId, step, campaignSet) {
+    return confirmPersistedGoogleAdsCampaignBatchStep(batchId, step, campaignSet, { storage: sessionStorage });
+  }
+  function loadGoogleAdsCampaignCsvWorkflows() { return readGoogleAdsCampaignCsvWorkflows({ storage: sessionStorage }); }
+  function saveGoogleAdsCampaignCsvWorkflow(workflow) { return writeGoogleAdsCampaignCsvWorkflow(workflow, { storage: sessionStorage }); }
+  function loadGoogleAdsCampaignActiveContext() { return readGoogleAdsCampaignActiveContext({ storage: sessionStorage }); }
+  function saveGoogleAdsCampaignActiveContext(context) { return writeGoogleAdsCampaignActiveContext(context, { storage: sessionStorage }); }
+  function listGoogleAdsCampaignPreviews(options = {}) { return listPersistedGoogleAdsCampaignPreviews({ ...options, storage: sessionStorage }); }
+  function loadGoogleAdsCampaignPreview(previewId) { return readGoogleAdsCampaignPreview(previewId, { storage: sessionStorage }); }
+  function saveGoogleAdsCampaignPreview(preview) { return writeGoogleAdsCampaignPreview(preview, { storage: sessionStorage }); }
+  function invalidateGoogleAdsCampaignPreview(previewId) { return invalidatePersistedGoogleAdsCampaignPreview(previewId, { storage: sessionStorage }); }
+  function linkGoogleAdsCampaignPreviewToBatch(previewId, batchId) { return linkPersistedGoogleAdsCampaignPreviewToBatch(previewId, batchId, { storage: sessionStorage }); }
+  function releaseGoogleAdsCampaignPreviewFromBatch(previewId, batchId) { return releasePersistedGoogleAdsCampaignPreviewFromBatch(previewId, batchId, { storage: sessionStorage }); }
+  function saveGoogleAdsCampaignCreationAttempt(previewId, attempt) { return writeGoogleAdsCampaignCreationAttempt(previewId, attempt, { storage: sessionStorage }); }
+  function saveGoogleAdsCampaignCreationResolution(previewId, resolution) { return writeGoogleAdsCampaignCreationResolution(previewId, resolution, { storage: sessionStorage }); }
+  function readCpaExpansion(batchId) { return readPersistedCpaExpansion(batchId, sessionStorage); }
+  function createCpaExpansion(batchId, entries) { return createPersistedCpaExpansion(batchId, entries, sessionStorage); }
+  function transitionCpaExpansion(batchId, entryId, state, details = {}) { return transitionPersistedCpaExpansion(batchId, entryId, state, details, sessionStorage); }
+  async function saveGoogleAdsCampaignBatchImage(batchId, image) {
+    const blob = image?.file || image?.blob;
+    if (!(blob instanceof Blob)) throw new Error('A imagem só está disponível nesta sessão. Selecione-a novamente.');
+    const record = { ...image, batchId: String(batchId), blob, savedAt: new Date().toISOString() };
+    sessionCampaignImages.set(record.batchId + ':' + String(record.imageSha256 || '').toLowerCase(), record);
+    return record;
+  }
+  async function loadGoogleAdsCampaignBatchImages(batchId, imageHashes) {
+    return (Array.isArray(imageHashes) ? imageHashes : []).map(hash => sessionCampaignImages.get(String(batchId) + ':' + String(hash).toLowerCase())).filter(Boolean);
+  }
+  async function loadGoogleAdsCampaignBatchImageAdjustments(batchId) {
+    return [...sessionCampaignImages.values()].filter(image => image.batchId === String(batchId) && image.sourceImageSha256);
+  }
   const handoffQueryId = new URLSearchParams(window.location.search).get(GOOGLE_ADS_PRESELL_HANDOFF_QUERY_PARAM) || '';
   const handoffJobQueryId = new URLSearchParams(window.location.search).get(GOOGLE_ADS_PRESELL_HANDOFF_JOB_QUERY_PARAM) || '';
   const campaignDeliveryQueryId = new URLSearchParams(window.location.search).get('campaign_delivery_id') || '';
@@ -291,6 +363,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
   }
   function updateCampaignDeliveryGeoField(source = campaignDeliverySource) {
     const world = source?.geoTargetingMode === 'WORLD';
+    const worldAndUs = source?.geographyPlan === 'WORLD_US';
     const label = page.querySelector('[data-google-ads-geo-label]');
     const status = page.querySelector('[data-google-ads-delivery-geo-status]');
     geoCountryField.required = !world;
@@ -300,7 +373,10 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       ? 'Destino geográfico'
       : 'Países alvo <small>códigos de 2 letras, separados por vírgula; UK é normalizado para GB</small>';
     if (status) {
-      status.textContent = world
+      status.style.cssText = worldAndUs ? 'display:block;padding:10px;border:1px solid #42d6a0;border-radius:8px;color:#8ff3cf;background:#12372e;font-weight:700' : '';
+      status.textContent = worldAndUs
+        ? 'Mundo + Estados Unidos: criar campanhas separadas para Mundo e para Estados Unidos, na mesma quantidade por conta. O Codex fará a criação diretamente no Google Ads. Mundo inclui Estados Unidos até que exclusões sejam definidas.'
+        : world
         ? 'Mundo selecionado na Curadoria: a campanha será criada sem critérios positivos de país e poderá alcançar todas as regiões.'
         : '';
       status.hidden = !world;
@@ -312,12 +388,44 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
   const fields = [...page.querySelectorAll('.google-ads-creation-fields')];
   const copyAssetsDetails = page.querySelector('[data-google-ads-copy-assets-details]');
   const promotionDetails = page.querySelector('[data-google-ads-promotion-details]');
+  function setCopySelection(name, active) {
+    const inputs = [...form.querySelectorAll('[name="' + name + '"]')];
+    inputs.forEach((input, index) => {
+      const enabled = Array.isArray(active) && typeof active[index] === 'boolean' ? active[index] : index < (name === 'headline' ? 10 : 3);
+      input.dataset.copyInactive = enabled ? '' : 'true';
+      input.readOnly = !enabled; input.required = enabled;
+      const label = input.closest('label'); const button = label.querySelector('[data-copy-toggle]');
+      label.style.opacity = enabled ? '' : '0.5';
+      button.textContent = enabled ? 'Desativar' : 'Reativar';
+      button.setAttribute('aria-label', (enabled ? 'Desativar ' : 'Reativar ') + (name === 'headline' ? 'título ' : 'descrição ') + (index + 1));
+      button.setAttribute('aria-pressed', String(!enabled));
+    });
+    const counter = page.querySelector('[data-copy-count="' + name + '"]');
+    if (counter) {
+      const count = inputs.filter(input => input.dataset.copyInactive !== 'true').length;
+      const valid = name === 'headline' ? count >= 3 && count <= 15 : count >= 2 && count <= 4;
+      counter.textContent = '(' + count + ' ativos)' + (valid ? ' ✅' : '');
+      counter.className = valid ? 'is-complete' : '';
+    }
+  }
+  function copySelection(name) { return [...form.querySelectorAll('[name="' + name + '"]')].map(input => input.dataset.copyInactive !== 'true'); }
+  function activeCopy(name) { return [...form.querySelectorAll('[name="' + name + '"]')].filter(input => input.dataset.copyInactive !== 'true').map(input => input.value.trim()); }
+  setCopySelection('headline'); setCopySelection('description');
+  copyAssetsDetails.addEventListener('click', event => {
+    const button = event.target.closest('[data-copy-toggle]'); if (!button) return;
+    event.preventDefault();
+    const field = button.closest('label').querySelector('[name]'); const name = field.name;
+    const inputs = [...form.querySelectorAll('[name="' + name + '"]')]; const selected = copySelection(name);
+    selected[inputs.indexOf(field)] = !selected[inputs.indexOf(field)]; setCopySelection(name, selected);
+    clearPreview(); scheduleDraftSave({force:true});
+  });
   form.addEventListener('invalid', event => {
     if (copyAssetsDetails.contains(event.target)) copyAssetsDetails.open = true;
     if (promotionDetails.contains(event.target)) promotionDetails.open = true;
   }, true);
   const status = page.querySelector('.google-ads-creation-status');
   const bottomStatus = page.querySelector('[data-google-ads-creation-status-bottom]');
+  const freeSpaceButton = page.querySelector('[data-google-ads-free-space]');
   const bottomStatusText = bottomStatus.querySelector('[data-google-ads-creation-status-text]');
   const bottomStatusSpinner = bottomStatus.querySelector('[data-google-ads-creation-status-spinner]');
   const previewButton = page.querySelector('[data-google-ads-creation-preview]');
@@ -343,7 +451,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     if (creationModeStatus) {
       creationModeStatus.textContent = selectedMode === 'csv'
         ? 'Modo CSV: o Hub gera o arquivo para importar no Google Ads online. Ele cria somente campanhas; grupos, anúncios e ajustes de presença/meta seguem etapas próprias.'
-        : 'Modo API: a prévia e a criação pausada continuam sendo executadas pelo Hub, com o fluxo existente.';
+        : 'Modo API: as campanhas são criadas ativas e podem gerar custos após a análise do Google Ads. O Hub aplica e confere a meta durante a criação.';
     }
     if (persist) {
       try { window.localStorage.setItem(creationModeStorageKey, selectedMode); } catch {}
@@ -437,8 +545,12 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
   const audienceTargetingDescription = page.querySelector('[data-google-ads-audience-description]');
   const audienceTargetingLoadingIndicator = page.querySelector('[data-google-ads-audience-loading]');
   const audienceTargetingCsvPanel = page.querySelector('[data-google-ads-audience-csv-panel]');
+  const audienceConfirmations = page.querySelector('[data-google-ads-audience-confirmations]');
   const refreshButton = page.querySelector('[data-google-ads-creation-refresh]');
   const copyImportOpenButton = page.querySelector('[data-google-ads-copy-import-open]');
+  const copyFdpRequestButton = page.querySelector('[data-copy-fdp-request]');
+  const copyFdpResponseButton = page.querySelector('[data-copy-fdp-response]');
+  const copyFdpStatus = page.querySelector('[data-copy-fdp-status]');
   const draftPicker = page.querySelector('[data-google-ads-draft-picker]');
   const draftPickerWrap = page.querySelector('.google-ads-creation-draft-select-wrap');
   const draftPickerTrigger = page.querySelector('[data-google-ads-draft-trigger]');
@@ -447,6 +559,19 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
   let draftPickerMenuOpen = false;
   const newDraftButton = page.querySelector('[data-google-ads-new-draft]');
   const draftStatus = page.querySelector('[data-google-ads-draft-status]');
+  const capacityNotice = document.createElement('small');
+  capacityNotice.className = 'google-ads-creation-draft-status is-error';
+  capacityNotice.setAttribute('role', 'status');
+  draftStatus.before(capacityNotice);
+  function refreshLocalStorageCapacity() {
+    let capacity = null;
+    try { capacity = localStorageCapacity(globalThis.localStorage); } catch { /* Storage is unavailable. */ }
+    capacityNotice.textContent = !capacity || capacity.level === 'normal' ? ''
+      : 'Armazenamento local ' + (capacity.level === 'critical' ? 'quase cheio' : 'em uso elevado')
+        + ' (' + Math.round(100 * capacity.used / capacity.limit) + '% estimados). Novas gravações podem falhar.';
+  }
+  refreshLocalStorageCapacity();
+  globalThis.addEventListener('storage', refreshLocalStorageCapacity);
   const campaignBatchStatus = page.querySelector('[data-google-ads-campaign-batch-status]');
   const hubCampaignRecovery = page.querySelector('[data-google-ads-hub-campaign-recovery]');
   const hubCampaignRecoveryButton = page.querySelector('[data-google-ads-hub-campaign-recovery-button]');
@@ -456,6 +581,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
   const campaignAssociationOpenButton = page.querySelector('[data-google-ads-campaign-association-open]');
   const campaignAssociationDialog = page.querySelector('[data-google-ads-campaign-association-dialog]');
   const campaignAssociationProduct = page.querySelector('[data-campaign-association-product]');
+  const campaignAssociationDestination = page.querySelector('[data-campaign-association-destination]');
   const campaignAssociationAccounts = page.querySelector('[data-campaign-association-accounts]');
   const campaignAssociationSearchButton = page.querySelector('[data-campaign-association-search]');
   const campaignAssociationStatus = page.querySelector('[data-campaign-association-status]');
@@ -519,6 +645,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
   let directoryCachePersisted = Boolean(cachedDirectory);
   let knownCampaignNames = Array.isArray(campaignNames) ? campaignNames.map(String).filter(Boolean) : [];
   let previewSnapshot = '';
+  let resumeOriginalBatch = false;
   let previewFingerprint = '';
   let previewId = '';
   let previewValidatedAt = '';
@@ -558,6 +685,10 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
   let campaignEuPoliticalDeclarationBatchApplying = false;
   let campaignEuPoliticalDeclarationBatchProgress = null;
   let campaignEuPoliticalDeclarationBatchQuotaSummary = null;
+  let consultedCampaignStatuses = new Map();
+  const consultedCampaignCpas = new Map();
+  let campaignStatusReadBusy = false;
+  let campaignStatusReadMessage = '';
   let campaignSitelinksBatchApplying = false;
   let campaignSitelinksBatchAttempted = false;
   let campaignSitelinksBatchProgress = null;
@@ -572,6 +703,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
   let selectedCopySitelinks = new Map();
   let sitelinksSelectionTouched = false;
   let selectedPromotion = false;
+  let copyFdpPromotionMissing = false;
   let copyImportInputTimer = null;
   let copyImportStorageError = '';
   let copyImportMode = 'campaign';
@@ -581,6 +713,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
   let draftStorageError = '';
   let activeCampaignContextStorageError = '';
   let campaignBatchStore = { schemaVersion: 1, batches: [] };
+  let compactBatchSummaryWriteQueue = Promise.resolve(true);
   let activeCampaignBatchId = '';
   let campaignCsvWorkflowStore = { schemaVersion: 1, workflows: [] };
   let activeCampaignCsvWorkflowId = '';
@@ -588,7 +721,6 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
   let cpaExpansionAccounts = new Set();
   let cpaExpansionPercents = new Set();
   let cpaExpansionMessage = '';
-  let campaignBatchChangedInOtherTab = false;
   let campaignAssociationCandidates = [];
   let campaignAssociationBusy = false;
   let campaignAssociationSearchReady = false;
@@ -606,6 +738,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
   let campaignBatchPositiveKeywordsSaveTimer = 0;
   let activeCampaignBatchFormSnapshot = null;
   let pendingDraftSitelinks = [];
+  let copyTranslations = {};
   let activePresellCampaignHandoff = null;
   let imageUploadConfirmed = false;
   let imageUploadConfirmedAccountIds = [];
@@ -757,7 +890,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
   let clickBankKeywordSourcesError = '';
   let campaignDeliverySource = null;
   let deliveryBrandBiddingOverride = false;
-  let deliveryCpaStart=40,deliveryCpaSelections=new Set([40]),deliveryAutoName='',deliveryAutoCpa='',deliveryQuoteRequested=false;
+  let deliveryCpaStart=30,deliveryCpaSelections=new Set([30]),deliveryAutoName='',deliveryAutoCpa='',deliveryQuoteRequested=false;
   let clickBankCurationCommission = null;
   let pendingClickBankOfferKeyRestore = '';
   let finalUrlSource = '';
@@ -792,7 +925,8 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     const messageText = String(message || '');
     const existingBatchMode = campaignBatchRestored && Boolean(activeCampaignBatchId);
     const rawMessage = existingBatchMode && !isError && !isLoading && /prévia/i.test(messageText) ? '' : messageText;
-    const needsPreview = Boolean(rawMessage) && !isError && !isLoading && !previewSnapshot && !completed && !uncertain && !existingBatchMode;
+    const representativeComplete = batchEntries.length > 0 && samplingPlan(batchEntries).complete;
+    const needsPreview = Boolean(rawMessage) && !isError && !isLoading && !previewSnapshot && !representativeComplete && !completed && !uncertain && !existingBatchMode;
     const displayMessage = needsPreview && !/prévia não validada/i.test(rawMessage)
       ? rawMessage + ' Prévia não validada: clique em “Validar prévia”.'
       : rawMessage;
@@ -807,6 +941,14 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     });
     bottomStatusSpinner.hidden = !isLoading;
   }
+
+  freeSpaceButton.addEventListener('click', () => {
+    try {
+      const result = cleanConfirmedAutoPauseCache(globalThis.localStorage);
+      refreshLocalStorageCapacity();
+      setStatus(result.removed ? `${result.removed} conjunto(s) antigo(s) removido(s); cerca de ${result.characters.toLocaleString('pt-BR')} caracteres liberados. Valide a prévia novamente antes de criar campanhas.` : 'Não há conjuntos confirmados elegíveis para limpeza.');
+    } catch (error) { setStatus(error.message || 'Não foi possível liberar espaço.', true); }
+  });
 
   function clickBankMatchTypeLabel() {
     return ({PHRASE:'Frase',EXACT:'Exata',BROAD:'Ampla'})[keywordMatchTypeField.value] || 'não selecionada';
@@ -838,13 +980,17 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     return Boolean(left&&right&&String(left.offerKey||'')===String(right.offerKey||'')&&keywordSourcePlatform(left)===keywordSourcePlatform(right));
   }
 
+  function presellOfferIdentity(offer) {
+    return { deliveryId: String(campaignDeliverySource?.deliveryId || ''), offerKey: String(campaignDeliverySource?.offerKey || ''), selectedOfferKey: String(offer?.offerKey || ''), platform: campaignDeliverySource ? keywordSourcePlatform(campaignDeliverySource) : '', selectedPlatform: offer ? keywordSourcePlatform(offer) : '' };
+  }
+
   function campaignDeliveryKeywordSource(delivery) {
     if (!delivery?.offerKey) return null;
     const platformCode = keywordSourcePlatform(delivery);
     const brandBidding = ['brand_bidding','no_brand_bidding'].includes(delivery.brandBidding)
       ? delivery.brandBidding
       : platformCode === 'GM' ? 'no_brand_bidding' : undefined;
-    const geoTargetingMode = delivery.geoTargetingMode === 'WORLD'
+    const geoTargetingMode = ['WORLD','WORLD_US'].includes(delivery.geoTargetingMode)
       || (Array.isArray(delivery.countries) && delivery.countries.some(value => String(value || '').trim().toUpperCase() === 'WORLD'))
       ? 'WORLD' : 'COUNTRIES';
     return {
@@ -858,6 +1004,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       negativeKeywords: Array.isArray(delivery.negativeKeywords) ? delivery.negativeKeywords : [],
       negativeKeywordCountries: Array.isArray(delivery.negativeKeywordCountries) ? delivery.negativeKeywordCountries : [],
       geoTargetingMode,
+      geographyPlan: delivery.geoTargetingMode === 'WORLD_US' || delivery.geographyPlan === 'WORLD_US' ? 'WORLD_US' : '',
       countries: geoTargetingMode === 'WORLD' ? [] : (Array.isArray(delivery.countries) ? delivery.countries : []),
       ...(delivery.commissionCurrency === 'USD' && isCommissionUsd(delivery.commissionAmountUsd) ? {commissionAmountUsd:delivery.commissionAmountUsd,commissionCurrency:'USD'} : {}),
       ...(brandBidding?{brandBidding}:{}),
@@ -946,7 +1093,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     const campaignProduct = campaignProductForFinalUrl();
     const offer = selectedClickBankKeywordSource();
     const handoff = effectivePresellCampaignHandoff();
-    const ficha = resolveGoogleAdsPresellTargets({ handoff, campaignProduct, offerName: offer?.offerName || '' });
+    const ficha = resolveGoogleAdsPresellTargets({ handoff, campaignProduct, offerName: offer?.offerName || '', identity: presellOfferIdentity(offer) });
     if (ficha.matched) {
       const targets = ficha.targets.map(target => {
         const accountId = String(target.accountId || '').replace(/\D/g, '');
@@ -1140,7 +1287,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     return campaignBatchTargetState() || campaignTargetState();
   }
 
-  function createGoogleAdsResourcesBookmarkControl({ accountId, accountName, linkText, ariaLabel, linkClassName }) {
+  function createGoogleAdsResourcesBookmarkControl({ accountId, accountName, linkText, ariaLabel, linkClassName, copyCampaignName = '' }) {
     const match = matchGoogleAdsResourceBookmark(resourceBookmarks, { accountId, accountName });
     if (match.status !== 'matched') {
       const warning = document.createElement('small');
@@ -1163,10 +1310,22 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     link.textContent = linkText;
     link.setAttribute('aria-label', ariaLabel);
     link.title = 'Abre o favorito associado a esta conta, preservando o URL salvo.';
+    const copyStatus = document.createElement('small');
+    copyStatus.className = 'google-ads-image-upload-account-status';
+    copyStatus.setAttribute('role', 'status');
 
     link.addEventListener('click', event => {
       event.preventDefault();
       if (link.getAttribute('aria-busy') === 'true') return;
+      if (copyCampaignName) {
+        try {
+          const copy = globalThis.navigator?.clipboard?.writeText?.(copyCampaignName);
+          if (!copy) throw new Error('Área de transferência indisponível');
+          Promise.resolve(copy).then(() => { copyStatus.textContent = 'Nome copiado: ' + copyCampaignName; }).catch(() => { copyStatus.textContent = 'Não foi possível copiar o nome da campanha.'; });
+        } catch { copyStatus.textContent = 'Não foi possível copiar o nome da campanha.'; }
+      } else if (linkClassName === 'google-ads-image-upload-resources-link') {
+        copyStatus.textContent = 'Nome da primeira campanha indisponível.';
+      }
       link.setAttribute('aria-busy', 'true');
       void openGoogleAdsResourcesViaExtension({
         document,
@@ -1179,26 +1338,27 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     });
 
     const control = document.createDocumentFragment();
-    control.append(link);
+    control.append(link, copyStatus);
     return control;
   }
 
-  function createGoogleAdsCampaignBookmarkControl(managerCustomerId) {
+  function createGoogleAdsCampaignBookmarkControl(managerCustomerId, targetAccountName = null) {
     const accountId = String(managerCustomerId || '').replace(/\D/g, '');
     const manager = (directory?.managers || []).find(item => String(item.customerId || '').replace(/\D/g, '') === accountId);
+    const isAccount = targetAccountName !== null;
     const match = matchGoogleAdsCampaignBookmark(campaignBookmarks, {
       accountId,
-      accountName: String(manager?.name || '').trim(),
-      firstMatch: true,
+      accountName: String(isAccount ? targetAccountName : manager?.name || '').trim(),
+      firstMatch: !isAccount,
     });
     if (match.status !== 'matched') {
       const warning = document.createElement('small');
       warning.className = 'google-ads-resource-bookmark-unavailable';
       warning.setAttribute('role', 'status');
-      warning.textContent = match.status === 'ambiguous' ? 'Mais de um favorito de campanhas corresponde a esta MCC.' : 'Link de campanhas não salvo para esta MCC.';
+      warning.textContent = match.status === 'ambiguous' ? 'Mais de um favorito de campanhas corresponde a esta ' + (isAccount ? 'conta.' : 'MCC.') : 'Link de campanhas não salvo para esta ' + (isAccount ? 'conta.' : 'MCC.');
       warning.title = match.status === 'ambiguous'
-        ? 'Ajuste os títulos dos favoritos para identificar uma única página de campanhas desta MCC.'
-        : 'Salve o favorito da página Campanhas desta MCC em contas ou em contas > pag recursos.';
+        ? 'Ajuste os títulos dos favoritos para identificar uma única página de campanhas desta ' + (isAccount ? 'conta.' : 'MCC.')
+        : 'Salve o favorito da página Campanhas desta ' + (isAccount ? 'conta' : 'MCC') + ' em contas ou em contas > pag recursos.';
       return warning;
     }
     const link = document.createElement('a');
@@ -1207,7 +1367,8 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     link.textContent = 'Abrir campanhas ↗';
-    link.title = 'Abre a página Campanhas da MCC pelo favorito salvo e pela extensão Hub 2.0.';
+    link.title = 'Abre a página Campanhas ' + (isAccount ? 'da conta' : 'da MCC') + ' pelo favorito salvo e pela extensão Hub 2.0.';
+    if (isAccount) link.setAttribute('aria-label', 'Abrir campanhas da conta ' + targetAccountName + ' · ' + accountId);
     link.addEventListener('click', event => {
       event.preventDefault();
       if (link.getAttribute('aria-busy') === 'true') return;
@@ -1320,11 +1481,10 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
         + (isBatch ? ' · ' + target.campaignCount + ' campanha(s) no lote' : '');
       const emailKey = normalizeAccountDirectoryId(target.accountId);
       const accountEmail = emailKey ? accountEmails[emailKey] || '' : '';
-      const creationDate = formatCampaignTargetCreationDate(target.account?.creationDate);
       const emailLine = document.createElement('small');
       emailLine.className = 'google-ads-campaign-target-email' + (accountEmail ? '' : ' is-missing');
-      emailLine.textContent = (accountEmail ? 'E-mail: ' + accountEmail : 'E-mail não cadastrado em Contas')
-        + ' · Criação: ' + (creationDate || 'data indisponível');
+      emailLine.textContent = accountEmail ? 'E-mail: ' + accountEmail : 'E-mail não cadastrado em Contas';
+      emailLine.append(document.createTextNode(' · '), createGoogleAdsCampaignBookmarkControl(target.accountId, name));
       item.append(summary, emailLine);
       const preferredBatchUrl = batchDestinationByAccount.get(target.accountId) || '';
       const preSellUrls = isBatch
@@ -1343,7 +1503,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
         safePreSellUrls.forEach((url, index) => {
           if (index) preSellLine.append(document.createTextNode(' · '));
           const preSellLink = document.createElement('a');
-          preSellLink.href = url;
+          preSellLink.href = hubTestUrl(url);
           preSellLink.target = '_blank';
           preSellLink.rel = 'noopener noreferrer';
           preSellLink.textContent = url;
@@ -1399,7 +1559,6 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     if (isBatch) {
       const referenceCampaign = createdCampaign || createdCampaigns[0];
       campaignTargetsStatus.textContent = createdCampaigns.length + ' campanha(s) recuperada(s) do lote em ' + state.targets.length + ' conta(s).'
-        + (referenceCampaign?.campaignName ? ' Campanha de referência: ' + referenceCampaign.campaignName + '.' : '')
         + (activeCampaignBatchFormRestored
           ? ' As configurações salvas do formulário foram recuperadas.'
           : ' Este lote ainda não tem um retrato completo do formulário salvo.');
@@ -1471,9 +1630,9 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     const offer=selectedClickBankKeywordSource();
     const handoff=effectivePresellCampaignHandoff();
     if (!activePresellCampaignHandoff && handoff) activePresellCampaignHandoff = handoff;
-    const ficha=resolveGoogleAdsPresellTargets({handoff,campaignProduct:product,offerName:offer?.offerName||''});
+    const ficha=resolveGoogleAdsPresellTargets({handoff,campaignProduct:product,offerName:offer?.offerName||'',identity:presellOfferIdentity(offer)});
     const firstFichaTarget=ficha.matched?(ficha.targets.find(target=>target.accountId===accountId&&target.ok)||ficha.targets.find(target=>target.ok)):null;
-    const result=firstFichaTarget||{...resolveGoogleAdsPresellTargets({handoff,campaignProduct:product,offerName:offer?.offerName||''}),...{ok:false,reason:ficha.reason}};
+    const result=firstFichaTarget||{...resolveGoogleAdsPresellTargets({handoff,campaignProduct:product,offerName:offer?.offerName||'',identity:presellOfferIdentity(offer)}),...{ok:false,reason:ficha.reason}};
     const current=String(finalUrlField.value||'').trim();
     const stillAutomatic=finalUrlSource==='presell'&&current===finalUrlAutoValue;
     if(result.ok){
@@ -1782,7 +1941,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     });
   }
 
-  function handleClickBankKeywordImport() {
+  async function handleClickBankKeywordImport() {
     const selected=selectedClickBankKeywordSource();
     const keywords=selected?.keywords||[];
     const negativeKeywords=selected?.negativeKeywords||[];
@@ -1790,7 +1949,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     const requiresDeliveryConfirmation=selected?.sourceType==='campaign-delivery'&&(keywords.length||negativeKeywords.length)&&hasCurrentTerms
       &&!(keywordFieldMatches(keywordField,keywords)&&keywordFieldMatches(negativeKeywordField,negativeKeywords));
     if(!requiresDeliveryConfirmation)return importSelectedClickBankKeywords();
-    const confirmed=globalThis.confirm('A entrega de “'+selected.offerName+'” tem '+keywords.length+' candidata(s) positiva(s) e '+negativeKeywords.length+' negativa(s). Já existem termos diferentes no formulário.\n\nSubstituir os dois campos pelos dados desta entrega? O campo sem candidatas também será limpo para evitar misturar termos de outra oferta.');
+    const confirmed=await globalThis.HubDialogs.confirm('A entrega de “'+selected.offerName+'” tem '+keywords.length+' candidata(s) positiva(s) e '+negativeKeywords.length+' negativa(s). Já existem termos diferentes no formulário.\n\nSubstituir os dois campos pelos dados desta entrega? O campo sem candidatas também será limpo para evitar misturar termos de outra oferta.');
     if(!confirmed){
       updateClickBankKeywordImportState('Substituição cancelada. Os termos existentes foram preservados.');
       return { imported: false, cancelled: true };
@@ -1926,7 +2085,8 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       convertField('maxCpcBid', 'o CPC máximo');
       basePayload.maxCpcBidCurrency = targetCurrency;
     } else basePayload.maxCpcBidCurrency = '';
-    const promotion = { ...(basePayload.promotion || {}) };
+    if (!basePayload.promotion) return basePayload;
+    const promotion = { ...basePayload.promotion };
     if (promotion.discount_type === 'amount_off' && promotion.discount_value) {
       const converted = convertGoogleAdsCurrencyAmount({ amount: promotion.discount_value, sourceCurrency, targetCurrency, usdBrlRate: rate });
       if (!converted) throw new Error('Não foi possível converter o valor fixo da promoção de ' + sourceCurrency + ' para ' + targetCurrency + ' na conta ' + (target.account?.name || target.accountId) + '.');
@@ -1987,13 +2147,8 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
 
   function updateCpaVariantSelectionCount() {
     if (batchEntries.length) {
-      const pendingCount = batchEntries.filter(entry => ['pending', 'preview_stale'].includes(entry.state)).length;
-      const failedCount = batchEntries.filter(entry => entry.state === 'preview_failed').length;
-      setPreviewButtonLabel(pendingCount
-        ? 'Validar pendentes/desatualizadas (' + pendingCount + ')'
-        : failedCount
-          ? 'Tentar validações com falha (' + failedCount + ')'
-          : 'Revalidar todas (' + batchEntries.length + ')');
+      const count = samplingPlan(batchEntries).representatives.length;
+      setPreviewButtonLabel(count ? 'Validar representantes (' + count + ')' : 'Representantes validadas');
       return;
     }
     const source = campaignNameSource();
@@ -2005,7 +2160,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     ).length;
     const accountCount = Math.max(1, campaignTargetState().targets.length);
     const selectedCount = accountCount * (available ? 1 + selectedExtras : 1);
-    setPreviewButtonLabel('Validar prévia (' + selectedCount + ' campanha' + (selectedCount === 1 ? '' : 's') + ')');
+    setPreviewButtonLabel('Validar uma por conta (' + accountCount + ')');
   }
 
   function syncDeliveryAutomaticCampaign() {
@@ -2081,11 +2236,18 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     const startLabel=document.createElement('label');startLabel.className='google-ads-creation-field';
     const caption=document.createElement('span');caption.textContent='Primeira faixa (%)';
     const start=document.createElement('input');start.className='input';start.type='number';start.min='30';start.max='80';start.step='0.01';start.value=String(deliveryCpaStart);start.setAttribute('data-delivery-cpa-start','');
-    startLabel.append(caption,start);cpaVariantsOptions.append(startLabel);
+    startLabel.append(caption,start);
+    const summary=document.createElement('div');summary.className='google-ads-cpa-delivery-summary';
+    const heading=document.createElement('strong');heading.textContent='FAIXA BASE';
+    const amount=document.createElement('span');amount.textContent=base+'% · '+formatCpaAmountForTargets(source,base);
+    summary.append(heading,amount,startLabel);cpaVariantsOptions.append(summary);
+    const group=document.createElement('div');group.className='google-ads-cpa-delivery-group';
+    const groupTitle=document.createElement('strong');groupTitle.textContent='Faixas do lote';group.append(groupTitle);
+    const cards=document.createElement('div');cards.className='google-ads-cpa-delivery-cards';group.append(cards);cpaVariantsOptions.append(group);
     for(const percent of valid){
       const label=document.createElement('label');label.className='google-ads-cpa-variant';label.dataset.cpaVariantLabel=String(percent);label.classList.toggle('is-base',percent===base);
       const input=document.createElement('input');input.type='checkbox';input.name='cpa_variant';input.value=String(percent);input.checked=deliveryCpaSelections.has(percent);
-      const text=document.createElement('span');const detail=formatCpaAmountForTargets(source,percent);text.textContent=percent+'%'+(percent===base?' · menor faixa':'')+(detail?' · '+detail:'');label.append(input,text);cpaVariantsOptions.append(label);
+      const text=document.createElement('span');const detail=formatCpaAmountForTargets(source,percent);const title=document.createElement('strong');title.textContent=percent+'%'+(percent===base?' · BASE':'');const amount=document.createElement('small');amount.textContent=detail;text.append(title,amount);label.append(input,text);cards.append(label);
     }
     updateCpaVariantSelectionCount();
     cpaVariantsStatus.textContent=issue||('A menor faixa marcada ('+base+'%) define o nome e o CPA base. As demais faixas marcadas serão incluídas no lote, em passos de 10 pontos.');
@@ -2170,13 +2332,16 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       + (enabled.length ? 'Marque os próximos níveis em passos de 10 pontos; o último nunca ultrapassa 80%.' : 'Não há outro nível em passos de 10 pontos até o limite de 80%.');
   }
 
-  function buildCampaignBatchEntries() {
+  function buildCampaignBatchEntries({includeAlreadyLinked = false} = {}) {
+    const headlines = activeCopy('headline'), descriptions = activeCopy('description');
+    if (headlines.length < 3 || headlines.length > 15 || descriptions.length < 2 || descriptions.length > 4 || headlines.some(text => !text || Array.from(text).length > 30) || descriptions.some(text => !text || Array.from(text).length > 90)) throw new Error('Selecione e preencha de 3 a 15 títulos e de 2 a 4 descrições válidas antes de continuar.');
     const basePayload = collectPayload();
+    if (campaignCreationMode() === 'api') basePayload.initialStatus = 'ENABLED';
     const source = campaignNameSource();
     const targetsState = campaignTargetState();
     const targets = targetsState.targets;
     const selectedPercents = getCpaVariantLabels().map(label => ({ input: label.querySelector('input'), percent: Number(label.dataset.cpaVariantLabel) }))
-      .filter(item => item.input.checked && !item.input.disabled && item.percent > source.percent)
+      .filter(item => item.input.checked && (includeAlreadyLinked || !item.input.disabled) && item.percent > source.percent)
       .map(item => item.percent)
       .sort((left, right) => left - right);
     if (!targets.length) throw new Error('Não foi possível identificar nenhuma conta de destino. Selecione contas na Ficha e Presell ou uma conta de referência.');
@@ -2198,7 +2363,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     if(campaignDeliverySource&&(!parsed.ok||Number(parsed.targetCpaPercent)!==Math.min(...deliveryCpaSelections)||!cpaVariantIsAvailable(source)))throw new Error('Confira o nome, a menor faixa marcada, o CPA e a moeda antes de validar a entrega.');
     if (!parsed.ok) {
       if (targets.length > 1 || selectedPercents.length) throw new Error('Calcule as informações de um nome no padrão antes de criar em várias contas ou usar níveis de CPA.');
-      const payload = applyConversionActionForManager({ ...basePayload, promotion: { ...basePayload.promotion } }, targets[0].managerCustomerId);
+      const payload = applyConversionActionForManager({ ...basePayload, promotion: basePayload.promotion ? { ...basePayload.promotion } : null }, targets[0].managerCustomerId);
       applyAccountCurrencyToPayload(payload, targets[0], referenceCurrency, fxRate);
       if (payload.targetCpa) {
         if (payload.targetCpaCurrency !== targets[0].currencyCode) throw new Error('O CPA informado precisa estar na moeda da conta de destino.');
@@ -2254,6 +2419,21 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
         }
         entries.push({ payload, percent, iteration, product, targetSource: target.source, accountName: target.account?.name || target.accountId, accountCurrency: target.currencyCode });
       }
+    }
+    // A uniquely matched lot and its historical preview define the names of its remaining combinations.
+    const launchSignature = campaignBatchLaunchSignature(basePayload.campaignName);
+    const matchingBatches = launchSignature ? campaignBatchStore.batches.filter(batch => batch.campaigns?.length && batch.campaigns.every(c => campaignBatchLaunchSignature(c.campaignName) === launchSignature)) : [];
+    if (matchingBatches.length > 1) throw new Error('Há mais de um lote compatível. Abra o lote original antes de preparar campanhas.');
+    if (matchingBatches.length === 1) {
+      const batch = matchingBatches[0];
+      const historical = findHistoricalPendingPlan(listGoogleAdsCampaignPreviews(), batch.campaigns);
+      if (historical?.conflict) throw new Error('As prévias históricas do lote divergem. Confira o histórico antes de continuar.');
+      if (historical && includeAlreadyLinked) {
+        const original = batch.previewId ? loadGoogleAdsCampaignPreview(batch.previewId) : null;
+        if (!original || original.batchId !== batch.id || original.draftId !== batch.draftId) throw new Error('Prévia original do lote indisponível.');
+        return applyHistoricalPendingNames(entries, original.entries, [], parseGoogleAdsCampaignName);
+      }
+      if (historical) return applyHistoricalPendingNames(entries, historical.entries, batch.campaigns, parseGoogleAdsCampaignName);
     }
     return entries;
   }
@@ -2412,7 +2592,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       && Boolean(workflow.euDeclarationConfirmedAtUtc) && workflow.euDeclarationCampaignSet === signature;
   }
 
-  function openCampaignCsvWorkflow() {
+  async function openCampaignCsvWorkflow() {
     if (campaignCsvWorkflowStorageError) {
       setCampaignCsvStatus(campaignCsvWorkflowStorageError, true);
       return;
@@ -2420,7 +2600,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     let workflow = currentCampaignCsvWorkflow();
     let allowAdditionalFlow = false;
     if (workflow && !workflow.batchId && activeDraftId && workflow.draftId === activeDraftId && !csvWorkflowCurrentPlanMatches(workflow)) {
-      const startAnother = globalThis.confirm('As contas, faixas ou nomes da preparação mudaram desde que este fluxo foi salvo. Quer iniciar um novo fluxo para a preparação atual? O fluxo anterior e suas confirmações serão preservados.');
+      const startAnother = await globalThis.HubDialogs.confirm('As contas, faixas ou nomes da preparação mudaram desde que este fluxo foi salvo. Quer iniciar um novo fluxo para a preparação atual? O fluxo anterior e suas confirmações serão preservados.');
       if (!startAnother) {
         activeCampaignCsvWorkflowId = workflow.id;
         renderCampaignCsvWorkflowDialog();
@@ -2478,7 +2658,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       if (existingPlan) workflow = existingPlan;
       else {
         if (sameDraftWorkflows.length && !allowAdditionalFlow
-            && !globalThis.confirm('Já existe outro fluxo CSV salvo para esta preparação. Quer criar um novo fluxo mantendo o histórico anterior?')) return;
+            && !await globalThis.HubDialogs.confirm('Já existe outro fluxo CSV salvo para esta preparação. Quer criar um novo fluxo mantendo o histórico anterior?')) return;
         const now = new Date().toISOString();
         workflow = {
           id: 'csv-flow-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10),
@@ -2599,8 +2779,8 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       uploadDone.className = 'btn' + (workflow.uploadedManagerIds.includes(manager.managerCustomerId) ? ' is-complete' : '');
       uploadDone.textContent = workflow.uploadedManagerIds.includes(manager.managerCustomerId) ? 'Upload concluído ✓' : 'Concluir upload desta MCC';
       uploadDone.disabled = busy || !workflow.downloadedManagerIds.includes(manager.managerCustomerId) || workflow.uploadedManagerIds.includes(manager.managerCustomerId);
-      uploadDone.addEventListener('click', () => {
-        if (!globalThis.confirm('Confirma que o arquivo desta MCC foi importado e aplicado no Google Ads online e que você conferiu o resultado do upload? Não confirme se o arquivo está apenas baixado ou ainda em análise.')) return;
+      uploadDone.addEventListener('click', async () => {
+        if (!await globalThis.HubDialogs.confirm('Confirma que o arquivo desta MCC foi importado e aplicado no Google Ads online e que você conferiu o resultado do upload? Não confirme se o arquivo está apenas baixado ou ainda em análise.')) return;
         const ids = [...new Set([...workflow.uploadedManagerIds, manager.managerCustomerId])];
         const saved = persistCampaignCsvWorkflow(workflow, { uploadedManagerIds: ids });
         if (saved) renderCampaignCsvWorkflowDialog();
@@ -2641,8 +2821,8 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     associationComplete.className = 'btn' + (associationDone ? ' is-complete' : '');
     associationComplete.textContent = associationDone ? 'Associação concluída ✓' : 'Concluir associação';
     associationComplete.disabled = !associationMatches || associationDone;
-    associationComplete.addEventListener('click', () => {
-      if (!globalThis.confirm('Confirma que este lote contém todas as campanhas previstas no fluxo?')) return;
+    associationComplete.addEventListener('click', async () => {
+      if (!await globalThis.HubDialogs.confirm('Confirma que este lote contém todas as campanhas previstas no fluxo?')) return;
       const saved = persistCampaignCsvWorkflow(workflow, { associationConfirmedAtUtc: new Date().toISOString(), associationCampaignSet: activeSet,
         euDeclarationConfirmedAtUtc: '', euDeclarationCampaignSet: '', deliverySettingsConfirmedAtUtc: '', deliverySettingsCampaignSet: '', completedAtUtc: '' });
       if (saved) renderCampaignCsvWorkflowDialog();
@@ -2666,8 +2846,8 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     euAction.className = 'btn' + (euDone ? ' is-complete' : '');
     euAction.textContent = euDone ? 'Fase concluída ✓' : 'Concluir conferência da declaração';
     euAction.disabled = !linkedBatch || !associationDone || busy || euDone;
-    euAction.addEventListener('click', () => {
-      if (!globalThis.confirm('Confirma que baixou e aplicou o CSV atualizado e que o resultado do Google Ads não mostra erros na coluna “EU political ads”?')) return;
+    euAction.addEventListener('click', async () => {
+      if (!await globalThis.HubDialogs.confirm('Confirma que baixou e aplicou o CSV atualizado e que o resultado do Google Ads não mostra erros na coluna “EU political ads”?')) return;
       const saved = persistCampaignCsvWorkflow(workflow, { euDeclarationConfirmedAtUtc: new Date().toISOString(), euDeclarationCampaignSet: activeSet,
         deliverySettingsConfirmedAtUtc: '', deliverySettingsCampaignSet: '', completedAtUtc: '' });
       if (saved) renderCampaignCsvWorkflowDialog();
@@ -2865,8 +3045,13 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     const isExporting = audienceTargetingCsvExportingManagerIds.size > 0;
     if (audienceTargetingLoadingIndicator) audienceTargetingLoadingIndicator.hidden = !isExporting;
     audienceTargetingCsvPanel.setAttribute('aria-busy', String(isExporting));
-    audienceTargetingDescription.textContent = 'Use o CSV por MCC para segmentação positiva em cada grupo de anúncios. A planilha Excel de exclusões do lote fica logo abaixo para importação manual no painel do Google Ads.';
+    const audienceBatch = campaignBatchStore?.batches?.find(item => item.id === activeCampaignBatchId);
+    const audienceNotApplicable = audienceStepsNotApplicable(audienceBatch)
+      || (!audienceBatch && form.querySelector('[name="brand_bidding"]:checked')?.value === 'brand_bidding');
+    page.querySelector('[aria-label="Arquivos de exclusões de público"]').style.display = audienceNotApplicable ? 'none' : '';
+    audienceTargetingDescription.textContent = audienceNotApplicable ? 'Campanhas BB: segmentação e exclusões de públicos não se aplicam.' : 'Use o CSV por MCC para segmentação positiva em cada grupo de anúncios. A planilha Excel de exclusões do lote fica logo abaixo para importação manual no painel do Google Ads.';
     audienceTargetingCsvPanel.replaceChildren();
+    if (audienceNotApplicable) return;
     if (sharedActionsBlocked()) {
       const notice = document.createElement('p');
       notice.textContent = 'Conclua a ampliação do lote para liberar a segmentação.';
@@ -2983,28 +3168,19 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     if (!upload || upload.customerId !== accountId || upload.status !== 'uploaded'
         || upload.width !== upload.height) return false;
     const expectedIds = imageUploadBatchCampaignIds(accountId);
-    const uploadedIds = [...new Set(upload.campaignIds || [])].sort();
-    return expectedIds.length > 0 && expectedIds.length === uploadedIds.length
-      && expectedIds.every((campaignId, index) => campaignId === uploadedIds[index]);
+    return expectedIds.length > 0 && pendingImageUploadTasks(
+      [{customerId:accountId,campaignIds:expectedIds}],
+      [{imageSha256:upload.imageSha256}],
+      campaignImageAssetUploads,
+    ).length === 0;
   }
 
   function campaignImageUploadFilesForBatch(batchPreviewItems = campaignImageBatchPreviewItems()) {
-    if (campaignImageUploadFiles.length) return campaignImageUploadFiles;
-    return batchPreviewItems.filter(image => image.localSaved && image.blob instanceof Blob
-        && Number.isInteger(image.width) && Number.isInteger(image.height))
-      .map(image => ({
-        ...image,
-        file: image.blob,
-        size: Number.isInteger(image.size) ? image.size : image.blob.size,
-      }));
+    return imageUploadCandidates(campaignImageUploadFiles, batchPreviewItems.filter(image => image.localSaved));
   }
 
   function pendingCampaignImageUploadTasks(targets, images) {
-    return targets.flatMap(account => images
-      .filter(image => !campaignImageAssetUploads.some(upload => upload.customerId === account.customerId
-        && upload.imageSha256 === image.imageSha256 && upload.status === 'uploaded'
-        && imageAssetUploadCoversBatch(upload, account.customerId)))
-      .map(image => ({ account, image })));
+    return pendingImageUploadTasks(targets, images, campaignImageAssetUploads);
   }
 
   function campaignImageUploadSelectedAccountIdSet(targets, eligibility = accountImageEligibilityStorage.read()) {
@@ -3198,8 +3374,8 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
           campaignImageBatchPreviewStorageError = '';
           campaignImageAssetUploads = campaignImageAssetUploads.map(item => item.status === 'uploaded'
             && item.imageSha256 === image.imageSha256
-            ? { ...item, message: String(item.message || '').includes('Cópia local salva neste lote.')
-              ? String(item.message || '') : String(item.message || '') + ' Cópia local salva neste lote.' }
+            ? { ...item, message: String(item.message || '').includes('Cópia disponível nesta aba.')
+              ? String(item.message || '') : String(item.message || '') + ' Cópia disponível nesta aba.' }
             : item);
           recoveredUploadedImages += 1;
         } catch (error) {
@@ -3302,7 +3478,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     upscaleLabel.className = 'google-ads-image-crop-upscale';
     const upscale = document.createElement('input');
     upscale.type = 'checkbox';
-    upscale.checked = cropSettings?.allowUpscale === true;
+    upscale.checked = cropSettings?.allowUpscale !== false;
     upscale.setAttribute('aria-label', 'Permitir ampliação até o tamanho mínimo');
     const upscaleText = document.createElement('span');
     upscaleText.textContent = 'Permitir ampliação até o mínimo (pode reduzir a nitidez)';
@@ -3522,14 +3698,18 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     }
     const maxWrites = tasks.reduce((sum, task) => sum + task.account.campaignIds.length + 1, 0);
     const pendingAccounts = [...new Map(tasks.map(task => [task.account.customerId, task.account])).values()];
-    const targetLabel = pendingAccounts.map(account => account.accountName + ' (' + account.campaignIds.length + ' campanha(s))').join('\n• ');
+    const targetLabel = pendingAccounts.map(account => account.accountName + ' (' + new Set(tasks.filter(task => task.account.customerId === account.customerId).flatMap(task => task.account.campaignIds)).size + ' campanha(s) pendente(s))').join('\n• ');
     const confirmed = await confirmCopyReplacement('Enviar ' + new Set(tasks.map(task => task.image.imageSha256)).size + ' imagem(ns) para ' + pendingAccounts.length
       + ' conta(s) e associar às campanhas Search deste lote? O Hub reutiliza cada imagem dentro da própria conta e não altera o status das campanhas. Estimativa máxima: '
       + maxWrites + ' gravações da cota Google Ads, além das consultas de validação. Recursos já ativos serão ignorados; associações pausadas serão reativadas.'
       + '\n\nContas e campanhas:\n• ' + targetLabel, {title:'Confirmar envio de imagens',confirmLabel:'Enviar imagens'});
     if (!confirmed) return;
     if (!saveActiveCampaignBatch()) {
-      setStatus('Não foi possível salvar o lote antes do envio. Nenhuma imagem foi enviada.', true);
+      const detail = String(campaignBatchStatus?.textContent || '').trim();
+      campaignImageUploadSelectionError = 'Não foi possível salvar o lote antes do envio. Nenhuma imagem foi enviada nesta tentativa.'
+        + (detail ? ' ' + detail : '');
+      setStatus(campaignImageUploadSelectionError, true);
+      renderCampaignResult();
       return;
     }
     campaignImageUploadApplying = true;
@@ -3567,13 +3747,13 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
           let localImageMessage = '';
           const alreadySaved = campaignImageBatchPreviews.some(item => item.imageSha256 === image.imageSha256 && item.localSaved);
           if (alreadySaved) {
-            localImageMessage = ' Cópia local salva neste lote.';
+            localImageMessage = ' Cópia disponível somente nesta aba.';
           } else {
             try {
               const savedImage = await saveGoogleAdsCampaignBatchImage(activeCampaignBatchId, image);
               upsertCampaignImageBatchPreview(savedImage, true);
               campaignImageBatchPreviewStorageError = '';
-              localImageMessage = ' Cópia local salva neste lote.';
+              localImageMessage = ' Cópia disponível somente nesta aba.';
             } catch (error) {
               upsertCampaignImageBatchPreview(image, false);
               campaignImageBatchPreviewStorageError = error?.message || 'Não foi possível salvar a cópia local da imagem neste lote.';
@@ -3616,7 +3796,9 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
             status: verificationRequired ? 'verification_required' : 'failed',
             message: verificationRequired
               ? 'Google Ads informou que a conta ainda não está verificada. Isso não confirma que imagens estão proibidas.' + apiStatusMessage
-              : formatRequestFailure(error, 'Não foi possível enviar a imagem.', 'audience'),
+              : (Number(error?.diagnostic?.curlErrno) === 28
+                ? 'Tempo esgotado na comunicação com o Google Ads. Etapa: ' + ({ImageAuthentication:'autenticação', ImageAuthorization:'autorização da conta', ImageCampaignRead:'consulta das campanhas', ImageAssetRead:'consulta da imagem existente', ImageLinkRead:'consulta dos vínculos existentes', ImageMutation:'envio da imagem e vínculo', ImageVerify:'conferência dos vínculos'}[error?.diagnostic?.apiOperation] || 'não informada') + '. O resultado pode ser incerto: confira se a imagem está vinculada à campanha no Google Ads antes de reenviar. ' + formatRequestFailure(error, 'Não foi possível enviar a imagem.', 'audience')
+                : formatRequestFailure(error, 'Não foi possível enviar a imagem.', 'audience')),
             linkedCount: 0,
             alreadyPresentCount: 0,
             reactivatedCount: 0,
@@ -3629,9 +3811,13 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
         campaignImageUploadProgress = { processed, total: tasks.length, currentAccountId: '', currentImageName: '' };
         renderCampaignResult();
       }
-      const uploaded = campaignImageAssetUploads.filter(item => item.status === 'uploaded'
-        && tasks.some(task => task.account.customerId === item.customerId && task.image.imageSha256 === item.imageSha256)).length;
+      const uploaded = tasks.filter(task => pendingImageUploadTasks([task.account], [task.image], campaignImageAssetUploads).length === 0).length;
       const failed = tasks.length - uploaded;
+      if (saveFailed) {
+        const detail = String(campaignBatchStatus?.textContent || '').trim();
+        campaignImageUploadSelectionError = 'O envio foi interrompido porque o Hub não conseguiu salvar o lote. Algumas imagens podem já ter sido enviadas; confira os vínculos antes de tentar novamente.'
+          + (detail ? ' ' + detail : '');
+      }
       setStatus(saveFailed
         ? 'O envio foi interrompido depois de ' + processed + ' resultado(s), porque o Hub não conseguiu salvar o lote. Confira as contas e retome somente as imagens pendentes.'
         : 'Envio de imagens concluído: ' + uploaded + '/' + tasks.length + ' associações confirmadas · ' + failed + ' com falha ou verificação pendente.',
@@ -3644,6 +3830,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       campaignImageUploadNeedsAdjustment = [];
       campaignImageUploadFilesSource = 'none';
       saveActiveCampaignBatch();
+      if (snapshotClient) void syncLocalConfirmations();
       renderCampaignResult();
       updateControlState();
     }
@@ -3676,8 +3863,10 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     }
     return {
       ok: true,
-      key: [activeCampaignBatchId, handoff.sourceJobId, handoff.product].join('|'),
+      key: [activeCampaignBatchId, handoff.sourceJobId, handoff.product, handoff.presellType || 'popup'].join('|'),
       product: handoff.product,
+      deliveryId: String(handoff.campaignDeliveryId || ''),
+      presellType: handoff.presellType || 'popup',
       source: 'presell-handoff',
     };
   }
@@ -3699,7 +3888,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       const adjustmentCount = source.images.filter(image => image.dimensionsSupported === false).length;
       const savedCropCount = source.images.filter(image => image.adjustedFromSaved).length;
       status.classList.add(adjustmentCount ? 'is-warning' : 'is-success');
-      status.textContent = source.images.length + ' imagem(ns) carregada(s) da pasta local e exibida(s) na prévia.'
+      status.textContent = source.images.length + (source.imageSource === 'modal' ? ' imagem(ns) da pré-sell carregada(s) e exibida(s) na prévia.' : ' imagem(ns) carregada(s) da pasta local e exibida(s) na prévia.')
         + (savedCropCount ? ' ' + savedCropCount + ' recorte(s) salvo(s) no lote foi/foram restaurado(s).' : '')
         + (adjustmentCount ? ' ' + adjustmentCount + ' precisa(m) de ajuste antes do envio; use “Ajustar para liberar envio”.' : '')
         + ' O envio ao Google Ads só acontece quando você clicar no botão de envio.';
@@ -3780,8 +3969,15 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
         const selected = document.createElement('span');
         const isSelected = campaignImageUploadFilesSource === 'presell'
           && campaignImageUploadFiles.some(candidate => candidate.imageSha256 === image.imageSha256);
+        const uploaded = campaignImageAssetUploads.some(record => record.status === 'uploaded' && record.imageSha256 === image.imageSha256);
+        const targets = campaignImageUploadTargetsForCreatedBatch();
+        const selectedIds = campaignImageUploadSelectedAccountIdSet(targets);
+        const selectedTargets = targets.filter(account => selectedIds.has(account.customerId));
+        const pending = pendingImageUploadTasks(selectedTargets, [image], campaignImageAssetUploads);
         selected.className = 'google-ads-presell-image-selection-tag' + (isSelected ? ' is-selected' : '');
-        selected.textContent = image.adjustedFromSaved
+        selected.textContent = uploaded && selectedTargets.length && !pending.length ? 'Já enviada'
+          : uploaded && selectedTargets.length ? 'Parcialmente enviada'
+          : uploaded ? 'Já enviada' : image.adjustedFromSaved
           ? isSelected ? 'Recorte salvo e selecionado' : 'Recorte salvo'
           : image.dimensionsSupported === false ? 'Formato precisa de ajuste'
             : isSelected ? 'Pré-selecionada' : 'Disponível';
@@ -3856,6 +4052,30 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     campaignPreSellImageSelection = { key: context.key, phase: 'loading', product: context.product, images: [], rootHandle: null, message: '' };
     void (async () => {
       try {
+        if (/^delivery-[A-Za-z0-9-]{1,100}$/.test(context.deliveryId || '')) {
+          const fetchImage=async (endpoint,slot)=>{const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deliveryId:context.deliveryId,presellType:context.presellType||'popup',...(slot?{slot}:{})})});if(!response.ok)throw new Error('Não foi possível consultar as imagens desta pré-sell.');return response.json()};
+          let results=await Promise.all([fetchImage('/api/presell/ads-image/latest',1),fetchImage('/api/presell/ads-image/latest',2)]);
+          let dedicatedImage=results.some(result=>result.found===true);
+          if(!dedicatedImage)results=[await fetchImage('/api/presell/modal-image/latest')];
+          if(sequence!==campaignPreSellImageLookupSequence)return;
+          const available=results.filter(result=>result.found===true);
+          if(available.length){
+            const inspected=[];
+            for(const [index,result] of available.entries()){
+              if(typeof result.data!=='string'||!result.data)throw new Error('A imagem da pré-sell está indisponível.');
+              const raw=atob(result.data),bytes=Uint8Array.from(raw,character=>character.charCodeAt(0));
+              const file=new File([bytes],dedicatedImage?'produto-google-ads-'+(index+1)+'.png':'produto-presell.png',{type:'image/png'});
+              inspected.push(await inspectGoogleAdsCampaignImageFile(file,{allowUnsupportedDimensions:true}));
+            }
+            await campaignImageBatchPreviewRestorePromise;
+            if(sequence!==campaignPreSellImageLookupSequence)return;
+            const images=await restoreSavedCampaignImageAdjustments(inspected);
+            if(sequence!==campaignPreSellImageLookupSequence)return;
+            campaignPreSellImageSelection={...campaignPreSellImageSelection,phase:'ready',images,imageSource:'modal',message:''};
+            if(campaignImageUploadFilesSource!=='manual')await selectCampaignImageUploadFiles(images.map(image=>image.file),{source:'presell',inspectedFiles:images});
+            renderCampaignResult();return;
+          }
+        }
         const rootHandle = await loadGoogleAdsPresellProductRootHandle();
         if (sequence !== campaignPreSellImageLookupSequence) return;
         if (!rootHandle) {
@@ -3898,6 +4118,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     const selectedAccountIds = campaignImageUploadSelectedAccountIdSet(uploadTargets, eligibilityByAccount);
     const selectedTargets = uploadTargets.filter(account => selectedAccountIds.has(account.customerId));
     const pendingUploadTasks = pendingCampaignImageUploadTasks(selectedTargets, uploadImages);
+    const pendingImageCount = new Set(pendingUploadTasks.map(task => task.image.imageSha256)).size;
     const selectedCampaignKeys = new Set(selectedTargets.flatMap(account =>
       account.campaignIds.map(campaignId => account.customerId + ':' + campaignId)));
     const pendingCampaignKeys = new Set(pendingUploadTasks
@@ -3939,9 +4160,13 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
         campaignImageUploadPreviewUrls.push(previewUrl);
         thumbnail.src = previewUrl;
         const caption = document.createElement('figcaption');
-        caption.textContent = image.fileName + (image.localSaved ? ' · Salva no lote'
+        const alreadySent = campaignImageAssetUploads.some(upload => upload.status === 'uploaded' && upload.imageSha256 === image.imageSha256);
+        const pendingForImage = pendingImageUploadTasks(selectedTargets, [image], campaignImageAssetUploads);
+        caption.textContent = image.fileName + (alreadySent && selectedTargets.length && !pendingForImage.length ? ' · Já enviada às contas selecionadas'
+          : alreadySent && selectedTargets.length ? ' · Envio parcial; há campanhas pendentes' : alreadySent ? ' · Já enviada' : image.localSaved ? ' · Salva no lote'
           : image.requiresAdjustment ? ' · Carregada · precisa de ajuste'
             : image.selected ? ' · Selecionada' : ' · Envio confirmado nesta sessão');
+        figure.title = caption.textContent;
         figure.append(thumbnail, caption);
         previewGrid.append(figure);
       });
@@ -3969,6 +4194,24 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     fileInput.disabled = busy || campaignImageUploadApplying || campaignImageUploadSelectionBusy;
     fileInput.addEventListener('change', () => { void selectCampaignImageUploadFiles(fileInput.files); });
     picker.append(pickerText, fileInput);
+    const pasteImage = document.createElement('textarea');
+    pasteImage.className = 'input google-ads-campaign-image-paste';
+    pasteImage.rows = 2;
+    pasteImage.setAttribute('aria-label', 'Colar imagem do produto');
+    pasteImage.placeholder = 'Copie a imagem do produto e cole aqui (Ctrl+V). Confira a prévia antes do envio.';
+    pasteImage.disabled = busy || campaignImageUploadApplying || campaignImageUploadSelectionBusy;
+    pasteImage.addEventListener('paste', event => {
+      const files = [...(event.clipboardData?.items || [])]
+        .filter(item => item.kind === 'file' && /^image\/(png|jpeg)$/.test(item.type))
+        .map(item => item.getAsFile()).filter(Boolean);
+      event.preventDefault();
+      if (!files.length) {
+        pasteImage.value = '';
+        pasteImage.placeholder = 'Nenhuma imagem PNG ou JPG encontrada. Copie a imagem e tente novamente.';
+        return;
+      }
+      void selectCampaignImageUploadFiles(files);
+    });
 
     const adjustmentList = document.createElement('div');
     adjustmentList.className = 'google-ads-campaign-image-adjustment-list';
@@ -4034,7 +4277,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       : imageFormatNeedsAdjustment ? 'Envio bloqueado · ajuste obrigatório'
       : campaignImageUploadNeedsAdjustment.length && !pendingCampaignKeys.size ? 'Ajuste as imagens pendentes'
       : pendingCampaignKeys.size
-        ? 'Enviar imagens para ' + pendingCampaignKeys.size + ' campanhas'
+        ? 'Enviar ' + pendingImageCount + (pendingImageCount === 1 ? ' imagem pendente' : ' imagens pendentes') + ' para ' + pendingCampaignKeys.size + ' campanhas'
         : uploadImages.length ? 'Imagens confirmadas nas contas selecionadas'
           : 'Enviar imagens para ' + selectedCampaignKeys.size + ' campanhas';
     send.disabled = busy || campaignImageUploadApplying || campaignImageUploadSelectionBusy
@@ -4102,6 +4345,17 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
           : lastUpload.status === 'verification_required' ? 'is-warning' : 'is-error');
         result.textContent = lastUpload.fileName + ': ' + lastUpload.message;
         row.append(result);
+        const batch = campaignBatchStore?.batches?.find(item => item.id === activeCampaignBatchId);
+        const campaignIds = Array.isArray(lastUpload.campaignIds) ? lastUpload.campaignIds : [];
+        const confirmed = (batch?.campaigns || []).filter(campaign => campaign.customerId === account.accountId && campaignIds.includes(String(campaign.campaignId))).filter(campaign => {
+          try { const verification = imageVerificationForCampaign(batch, campaign); return Boolean(verification && verification.recordedAt && lastUpload.updatedAt && Date.parse(verification.recordedAt) >= Date.parse(lastUpload.updatedAt)); } catch { return false; }
+        });
+        if (confirmed.length) {
+          const manual = document.createElement('span');
+          manual.className = 'google-ads-image-upload-account-result';
+          manual.textContent = 'Conferência manual posterior: ' + confirmed.map(campaign => campaign.campaignName).join(', ') + ' · imagem vinculada no Google Ads; falha anterior preservada.';
+          row.append(manual);
+        }
       }
       row.append(createGoogleAdsResourcesBookmarkControl({
         accountId: account.accountId,
@@ -4109,16 +4363,18 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
         linkText: 'Abrir recursos ↗',
         ariaLabel: 'Abrir recursos de imagem de ' + account.name + ' · ' + account.accountId,
         linkClassName: 'google-ads-image-upload-resources-link',
+        copyCampaignName: firstResourceCampaignName(campaignBatchStore?.batches?.find(item => item.id === activeCampaignBatchId)?.campaigns, account.accountId),
       }));
       accountList.append(row);
     });
-    panel.append(overview, renderCampaignPreSellImageCandidates(), picker, adjustmentList, selectedSummary,
+    panel.append(overview, renderCampaignPreSellImageCandidates(), picker, pasteImage, adjustmentList, selectedSummary,
       accountSelectionTitle, accountList, estimate);
     if (sendRequirement) panel.append(sendRequirement);
     panel.append(send);
     if (campaignImageUploadSelectionError) {
       const error = document.createElement('p');
       error.className = 'google-ads-campaign-image-upload-status is-warning';
+      error.setAttribute('role', 'alert');
       error.textContent = campaignImageUploadSelectionError;
       panel.append(error);
     }
@@ -4146,7 +4402,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       checkbox.checked = imageUploadConfirmationMatchesCurrentAccounts();
       checkbox.disabled = busy || campaignStatusBatchApplying || apiConfirmed;
       const checkboxText = document.createElement('span');
-      checkboxText.textContent = 'Já confirmei manualmente o envio de imagens quadradas em todas as contas compatíveis listadas acima.';
+      checkboxText.textContent = 'Confirme a imagem quadrada para ativação em lote nas contas compatíveis.';
       label.append(checkbox, checkboxText);
       checkbox.addEventListener('change', () => {
         const previousValue = imageUploadConfirmed;
@@ -4159,6 +4415,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
           imageUploadConfirmed = previousValue;
           imageUploadConfirmedAccountIds = previousAccountIds;
         }
+        if (snapshotClient) void syncLocalConfirmations();
         renderCampaignResult();
         updateControlState();
       });
@@ -4170,7 +4427,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
         ? 'O Google Ads confirmou pelo menos uma imagem quadrada em todas as contas compatíveis deste lote. O resultado ficou salvo no lote.'
         : isConfirmed
           ? 'Conferência manual salva neste lote.'
-          : 'Pendente: confirme manualmente ou envie uma imagem quadrada pelo Hub; a ativação em massa fica bloqueada enquanto as contas marcadas como compatíveis não forem confirmadas.';
+          : 'Para ativação em lote, confirme a imagem quadrada ou envie pelo Hub. A conferência de vínculo por campanha não informa o formato da imagem.';
       panel.append(status);
     } else {
       const status = document.createElement('p');
@@ -4277,7 +4534,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
             setStatus('Conclua a declaração UE no fluxo CSV antes de aplicar presença e meta personalizada.', true);
             return;
           }
-          const confirmed = globalThis.confirm('Conferir a campanha ' + campaign.campaignName + ' (ID ' + campaign.campaignId + ')? Se houver divergência, o Hub corrigirá PRESENCE e a meta personalizada de compra. As metas padrão de conversão deixarão de ser usadas para lances. Esta ação exige que a campanha continue pausada; ela não ativa nem cria campanhas.');
+          const confirmed = await globalThis.HubDialogs.confirm('Conferir a campanha ' + campaign.campaignName + ' (ID ' + campaign.campaignId + ')? Se houver divergência, o Hub corrigirá PRESENCE e a meta personalizada de compra. As metas padrão de conversão deixarão de ser usadas para lances. Esta ação exige que a campanha continue pausada; ela não ativa nem cria campanhas.');
           if (!confirmed) return;
           saveAudienceStateForCurrentCampaign();
           campaignDeliverySettingsBusyKey = key;
@@ -4431,7 +4688,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     const names = pending.slice(0, 20).map(campaign => '• ' + campaign.campaignName + ' · ' + (campaign.accountName || campaign.customerId)
       + ' · ' + (campaign.status || 'status atual será conferido')).join('\n');
     const remaining = pending.length - Math.min(pending.length, 20);
-    const confirmed = globalThis.confirm('Aplicar a declaração “Não contém publicidade política da UE” a ' + pending.length
+    const confirmed = await globalThis.HubDialogs.confirm('Aplicar a declaração “Não contém publicidade política da UE” a ' + pending.length
       + ' campanha(s) Search deste lote, em ' + grouped.size + ' conta(s)? O Hub consultará cada conta e enviará somente as campanhas divergentes, em uma mutação por conta. A operação não pausa nem ativa campanhas. O resultado e as operações de cota ficam salvos no lote.\n\n'
       + names + (remaining ? '\n• e mais ' + remaining + ' campanha(s)' : '')
       + (activeCount ? '\n\n' + activeCount + ' campanha(s) estão ativas; o status será preservado.' : '')
@@ -4580,7 +4837,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     if (!pending.length) return;
     const accounts = new Set(pending.map(campaign => campaign.customerId));
     const names = pending.map(campaign => '• ' + campaign.campaignName + ' · ' + (campaign.accountName || campaign.customerId)).join('\n');
-    const confirmed = globalThis.confirm('Conferir ' + pending.length + ' campanha(s) Search pausada(s) em ' + accounts.size + ' conta(s)?\n\n'
+    const confirmed = await globalThis.HubDialogs.confirm('Conferir ' + pending.length + ' campanha(s) Search pausada(s) em ' + accounts.size + ' conta(s)?\n\n'
       + 'O Hub processará uma campanha por vez via Google Ads API. Se encontrar divergência, corrigirá PRESENCE e a meta personalizada de compra; se já estiverem corretas, não fará essas gravações. O status continuará pausado. A operação usa cota e salva o resultado de cada campanha no lote.\n\n'
       + names);
     if (!confirmed) return;
@@ -4754,6 +5011,10 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
         ? campaignStatusActionGerund(progressAction) + ' ' + (campaignStatusBatchProgress.processed + 1) + ' de ' + campaignStatusBatchProgress.total
           + ': ' + current.campaignName + ' · ' + (current.accountName || current.customerId) + '.'
         : campaignStatusBatchProgress.processed + ' de ' + campaignStatusBatchProgress.total + ' concluídas. Preparando a próxima solicitação.';
+      const spinner = document.createElement('span');
+      spinner.className = 'google-ads-creation-status-spinner';
+      spinner.setAttribute('aria-hidden', 'true');
+      progress.prepend(spinner);
       panel.append(progress);
     }
 
@@ -4778,6 +5039,13 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
         + (completedActions.length + legacyCompletedActions.length) + ' ' + actionLabel + ' confirmadas pelo servidor · ' + changed + ' alteradas agora · '
         + alreadyAtTarget + ' já estavam ' + alreadyLabel + ' na consulta local · ' + logPending.length
         + ' pendentes' + (failed ? ' (' + failed + ' com falha)' : '') + '.';
+      if (allActivationsConfirmed && !campaignStatusBatchApplying) {
+        const check = document.createElement('span');
+        check.className = 'google-ads-activation-success-check';
+        check.setAttribute('aria-label', 'Ativação concluída');
+        check.textContent = '✓';
+        total.prepend(check);
+      }
       panel.append(total);
       const list = document.createElement('ul');
       list.className = 'google-ads-audience-batch-list';
@@ -4841,12 +5109,12 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     const accounts = new Set(pending.map(campaign => campaign.customerId));
     const names = pending.map(campaign => '• ' + campaign.campaignName + ' · ' + (campaign.accountName || campaign.customerId)).join('\n');
     const actionName = isPausing ? 'Pausar' : 'Ativar';
-    const confirmed = globalThis.confirm(actionName + ' ' + pending.length + ' campanha(s) do lote em ' + accounts.size + ' conta(s)?\n\n'
+    const confirmed = await globalThis.HubDialogs.confirm(actionName + ' ' + pending.length + ' campanha(s) do lote em ' + accounts.size + ' conta(s)?\n\n'
       + 'O Hub enviará uma solicitação por campanha em sequência e o servidor verificará o status atual antes de cada alteração. Se alguma falhar, as demais continuarão.\n\n'
       + (isPausing
         ? 'As campanhas pausadas deixam de veicular até serem ativadas novamente.'
         : 'Campanhas ativadas podem voltar a veicular e gerar custos conforme orçamento, revisão e elegibilidade do Google Ads.') + '\n\n'
-      + names);
+      + names, {wide:true});
     if (!confirmed) return;
 
     if (!activeCampaignBatchId) {
@@ -4892,6 +5160,26 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     let processed = 0;
     let stoppedForStorage = false;
     try {
+      if (snapshotClient) {
+        try {
+          const {recordConfirmedCampaign} = await import('./campanha-copia-central.mjs');
+          for (const campaign of createdCampaigns) {
+            const copy = await snapshotClient.read(activeDraftId);
+            const saved = copy.snapshot?.data?.createdCampaigns;
+            if (!Array.isArray(saved)) throw new Error('Campanhas centrais não encontradas.');
+            const existing = saved.find(item => String(item.customerId) === String(campaign.customerId) && String(item.campaignId) === String(campaign.campaignId));
+            if (existing) {
+              if (existing.campaignName && campaign.campaignName && existing.campaignName !== campaign.campaignName) throw new Error('Identidade da campanha diverge da cópia central.');
+              continue;
+            }
+            if (campaign.verified !== true || !campaign.campaignId || !campaign.customerId) throw new Error('Campanha sem identificação confirmada para associação central.');
+            await recordConfirmedCampaign(snapshotClient, activeDraftId, campaign);
+          }
+        } catch (error) {
+          setStatus('Não foi possível associar as campanhas à cópia central: ' + error.message + '. Nenhuma nova alteração de status foi enviada.', true);
+          return;
+        }
+      }
       for (let index = 0; index < pending.length; index += 1) {
         const campaign = pending[index];
         campaignStatusBatchProgress = { operation, processed: index, total: pending.length, currentCampaignKey: campaignOperationKey(campaign) };
@@ -4979,6 +5267,56 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
         anchors.add(item.anchor);
         return true;
       }).slice(0, 6);
+  }
+
+  function renderDraftSitelinks() {
+    const container = page.querySelector('[data-google-ads-draft-sitelinks]');
+    if (!container) return;
+    container.replaceChildren();
+    const links = activeCampaignBatchId ? activeCampaignBatchSitelinks : pendingDraftSitelinks;
+    if (!links.length) {
+      const empty = document.createElement('p');
+      empty.textContent = 'Nenhum sitelink salvo neste contexto. Importe e selecione sitelinks pela copy para visualizá-los aqui.';
+      container.append(empty);
+      return;
+    }
+    const note = document.createElement('p');
+    note.textContent = `${links.length} sitelinks salvos no contexto. A aplicação às campanhas é uma etapa separada.`;
+    container.append(note);
+    const list = document.createElement('div');
+    list.className = 'google-ads-draft-sitelinks-list';
+    for (const link of links) {
+      const item = document.createElement('article');
+      item.className = 'google-ads-draft-sitelink';
+      const title = document.createElement('strong');
+      title.textContent = link.title;
+      item.append(title);
+      appendCopyTranslation(item,link.title);
+      const fragment = document.createElement('span');
+      fragment.className = 'google-ads-draft-sitelink-fragment';
+      fragment.textContent = 'Fragmento #' + link.anchor;
+      item.append(fragment);
+      for (const value of [link.description1, link.description2]) {
+        if (!value) continue;
+        const line = document.createElement('div');
+        line.textContent = value;
+        item.append(line);
+        appendCopyTranslation(item,value);
+      }
+      list.append(item);
+    }
+    container.append(list);
+  }
+  function appendCopyTranslation(container,source) {
+    const translation=copyTranslations[source];
+    if(typeof translation!=='string'||!translation.trim()) return;
+    const small=document.createElement('small'); small.className='google-ads-copy-import-translation'; small.textContent='PT: '+translation; container.append(small);
+  }
+  function renderCopyTranslations() {
+    for(const field of form.querySelectorAll('[name="headline"], [name="description"]')) {
+      const target=field.parentElement?.querySelector('[data-copy-translation]');
+      if(target) target.textContent=copyTranslations[field.value]?'PT: '+copyTranslations[field.value]:'';
+    }
   }
 
   function sitelinksFromParsedCopy() {
@@ -5274,7 +5612,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     const names = preview.campaigns.slice(0, 12).map(campaign => '• ' + campaign.campaignName + ' · ' + campaign.customerId
       + ' · ' + (campaign.status === 'ENABLED' ? 'ATIVA' : 'PAUSADA')).join('\n');
     const remaining = preview.campaigns.length - Math.min(preview.campaigns.length, 12);
-    const confirmed = globalThis.confirm('Enviar ' + preview.toCreateCount + ' palavra(s)-chave negativa(s) como critérios individuais para ' + preview.campaignCount
+    const confirmed = await globalThis.HubDialogs.confirm('Enviar ' + preview.toCreateCount + ' palavra(s)-chave negativa(s) como critérios individuais para ' + preview.campaignCount
       + ' campanha(s) deste lote? ' + preview.alreadyPresentCount + ' combinação(ões) já existem e serão ignoradas.\n\n'
       + preview.campaignCount + ' campanhas × ' + preview.termCount + ' termos = ' + preview.pairCount + ' combinações conferidas.\n\n'
       + 'Campanhas incluídas:\n' + names + (remaining > 0 ? '\n• e mais ' + remaining + ' campanha(s)' : '')
@@ -5573,7 +5911,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     const names = preview.campaigns.slice(0, 12).map(campaign => '• ' + campaign.campaignName + ' · ' + campaign.customerId
       + ' · grupo ' + campaign.adGroupId + ' · ' + (campaign.status === 'ENABLED' ? 'ATIVA' : 'PAUSADA')).join('\n');
     const remaining = preview.campaigns.length - Math.min(preview.campaigns.length, 12);
-    const confirmed = globalThis.confirm('Incluir ' + preview.toCreateCount + ' palavra(s)-chave positiva(s) nos grupos de anúncios de ' + preview.campaignCount
+    const confirmed = await globalThis.HubDialogs.confirm('Incluir ' + preview.toCreateCount + ' palavra(s)-chave positiva(s) nos grupos de anúncios de ' + preview.campaignCount
       + ' campanha(s) deste lote? ' + preview.alreadyPresentCount + ' combinação(ões) já existem e serão ignoradas.\n\n'
       + preview.campaignCount + ' campanhas × ' + preview.termCount + ' termos = ' + preview.pairCount + ' combinações conferidas.\n\n'
       + 'Campanhas e grupos incluídos:\n' + names + (remaining > 0 ? '\n• e mais ' + remaining + ' campanha(s)' : '')
@@ -5637,10 +5975,9 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     controls.className = 'google-ads-campaign-sitelinks-controls';
     const choose = document.createElement('button');
     choose.type = 'button';
-    choose.className = 'btn google-ads-campaign-sitelinks-choose'
-      + (!activeCampaignBatchSitelinks.length && createdCampaigns.length ? ' is-pending' : '');
+    choose.className = 'btn google-ads-campaign-sitelinks-choose';
     choose.textContent = activeCampaignBatchSitelinks.length ? 'Editar sitelinks do lote' : 'Selecionar sitelinks da copy';
-    if (!activeCampaignBatchSitelinks.length && createdCampaigns.length) choose.title = 'Pendência: selecione os sitelinks da copy e aplique-os ao lote.';
+    if (!activeCampaignBatchSitelinks.length && createdCampaigns.length) choose.title = 'Seleciona sitelinks para uso pelo Hub; a ausência de seleção não indica se já foram aplicados manualmente.';
     choose.disabled = busy || campaignSitelinksBatchApplying;
     choose.addEventListener('click', () => { void openCopyImportDialog('batch-sitelinks'); });
     const apply = document.createElement('button');
@@ -5678,7 +6015,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     } else {
       const empty = document.createElement('p');
       empty.className = 'google-ads-audience-batch-total is-warning';
-      empty.textContent = 'Pendência: importe a copy, selecione os sitelinks e aplique-os ao lote.';
+      empty.textContent = 'Nenhuma seleção de sitelinks salva neste lote no Hub. Isso não determina se foram aplicados ou conferidos manualmente no Google Ads.';
       panel.append(empty);
     }
 
@@ -5753,7 +6090,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     urlProcessTitle.textContent = 'URLs finais';
     content.append(urlProcessTitle);
     const help = document.createElement('p');
-    help.textContent = 'Use esta seção para revisar e alterar as URLs finais das campanhas que já estão neste lote. Na criação inicial, a URL publicada da Pre-Sell selecionada é carregada no formulário acima quando produto e conta correspondem; sem correspondência, preencha a URL final no próprio formulário. Cada campo abaixo vale para todas as campanhas dessa conta neste lote. Depois clique em “Atualizar URLs em N campanhas”. O Hub altera anúncios, palavras-chave e assets das campanhas, incluindo sitelinks e promoções; mantém modelos/sufixos de acompanhamento e as seções #1–#6. Assets compartilhados fora do lote ou no nível da conta ficam intactos e são apontados no resultado. A alteração pode iniciar nova análise editorial no Google Ads.';
+    help.textContent = 'Use esta seção para revisar e alterar as URLs finais das campanhas que já estão neste lote. Na criação inicial, a URL publicada da Pre-Sell selecionada é carregada no formulário acima quando produto e conta correspondem; sem correspondência, preencha a URL final no próprio formulário. Cada campo abaixo vale para todas as campanhas dessa conta neste lote. Depois clique em “Atualizar URLs em N campanhas”. O Hub altera anúncios, palavras-chave e assets das campanhas, incluindo sitelinks e promoções; mantém modelos/sufixos de acompanhamento e os fragmentos existentes. Assets compartilhados fora do lote ou no nível da conta ficam intactos e são apontados no resultado. A alteração pode iniciar nova análise editorial no Google Ads.';
     content.append(help);
     const sourceStatus = document.createElement('p');
     sourceStatus.className = source.ok ? 'is-success' : 'is-warning';
@@ -5933,9 +6270,9 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     const accountDetails = targets.map(target => '• ' + (target.accountName || target.accountId) + ': ' + target.url).join('\n');
     const campaigns = pending.map(campaign => '• ' + campaign.campaignName + ' · ' + (campaign.accountName || campaign.customerId)
       + ' → ' + targetByAccount.get(String(campaign.customerId || '').replace(/\D/g, ''))?.url).join('\n');
-    const confirmed = globalThis.confirm('Atualizar os destinos finais de ' + pending.length + ' campanha(s) do lote?\n\n'
+    const confirmed = await globalThis.HubDialogs.confirm('Atualizar os destinos finais de ' + pending.length + ' campanha(s) do lote?\n\n'
       + 'URLs por conta:\n' + accountDetails + '\n\nCampanhas:\n' + campaigns + '\n\n'
-      + 'O Hub alterará URLs em anúncios, palavras-chave e assets diretamente vinculados às campanhas, incluindo sitelinks e promoções. Modelos/sufixos de acompanhamento serão preservados e âncoras #1–#6 dos sitelinks mantidas. Assets compartilhados com campanhas fora do lote e assets no nível da conta não serão alterados; o resultado indicará se houver algum. Alterações de URL podem iniciar análise editorial e interromper a veiculação enquanto aguardam revisão.'
+      + 'O Hub alterará URLs em anúncios, palavras-chave e assets diretamente vinculados às campanhas, incluindo sitelinks e promoções. Modelos/sufixos de acompanhamento serão preservados e fragmentos existentes dos sitelinks mantidos. Assets compartilhados com campanhas fora do lote e assets no nível da conta não serão alterados; o resultado indicará se houver algum. Alterações de URL podem iniciar análise editorial e interromper a veiculação enquanto aguardam revisão.'
       + '\n\nA operação faz leituras e gravações pela cota da Google Ads API.'
       + (activeCount ? '\n\n' + activeCount + ' campanha(s) estão ativas.' : ''));
     if (!confirmed) return;
@@ -6015,7 +6352,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     const confirmed = await confirmCopyReplacement('Aplicar ' + activeCampaignBatchSitelinks.length + ' sitelink(s) em ' + pending.length
       + ' campanha(s), distribuídas em ' + accountCount + ' conta(s)? Para cada campanha, o servidor consulta a URL do anúncio e os sitelinks existentes, grava o que faltar e confirma o resultado. Isso usa leituras e gravações da cota Google Ads. Links iguais ativos não serão duplicados; associações pausadas serão reativadas.'
       + (activeCount ? '\n\n' + activeCount + ' campanha(s) estão ativas; a alteração pode mudar os recursos exibidos nos anúncios.' : '')
-      + '\n\nSitelinks:\n' + linkSummary + '\n\nCampanhas:\n' + names, {title:'Confirmar aplicação dos sitelinks',confirmLabel:'Aplicar sitelinks'});
+      + '\n\nSitelinks:\n' + linkSummary + '\n\nCampanhas:\n' + names, {title:'Confirmar aplicação dos sitelinks',confirmLabel:'Aplicar sitelinks',wide:true});
     if (!confirmed) return;
     if (!saveActiveCampaignBatch()) {
       setStatus('Não foi possível salvar a seleção no lote. Nenhum sitelink foi enviado.', true);
@@ -6068,6 +6405,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       campaignSitelinksBatchProgress = null;
       busy = false;
       saveActiveCampaignBatch();
+      if (snapshotClient) void syncLocalConfirmations();
       renderCampaignResult();
       updateControlState();
     }
@@ -6443,7 +6781,6 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
   }
 
   function sharedActionsBlocked() {
-    if (campaignBatchChangedInOtherTab) return true;
     if (cpaExpansionBlocked()) return true;
     if (!activeCampaignBatchId || !createdCampaigns.length) return false;
     try {
@@ -6462,17 +6799,12 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     if (!campaignDeliverySource?.deliveryId || !activeCampaignBatchId || !createdCampaigns.length) return;
     const batch = campaignBatchStore.batches.find(item => item.id === activeCampaignBatchId);
     if (!batch) return;
-    const panel = document.createElement('section');
-    panel.className = 'google-ads-campaign-result-account google-ads-delivery-confirmations';
-    const heading = document.createElement('h4'); heading.textContent = 'Confirmações da entrega';
-    const help = document.createElement('p');
-    help.textContent = 'Segmentação, exclusões e imagens: estes botões apenas registram sua confirmação neste Hub; não aplicam nem verificam alterações no Google Ads. Sitelinks são confirmados automaticamente quando o servidor verifica o envio para todas as campanhas do lote. Ao acrescentar campanhas, confira as etapas para o novo conjunto; o histórico anterior é preservado.';
-    panel.append(heading, help);
     const state = sharedStepStatus(batch);
     for (const [step, label] of Object.entries(DELIVERY_MANUAL_STEPS)) {
+      if ((step === 'targeting' || step === 'exclusions') && audienceStepsNotApplicable(batch)) continue;
       const row = document.createElement('p');
       row.classList.toggle('is-confirmed', state[step]);
-      row.textContent = label + ': ' + (state[step] ? 'confirmada para todas as campanhas' : 'pendente');
+      row.textContent = label + ': ' + (state[step] ? 'confirmação manual registrada no Hub para todas as campanhas; não é verificação automática' : 'sem confirmação manual registrada no Hub');
       const button = document.createElement('button'); button.type = 'button'; button.className = 'btn';
       button.classList.toggle('is-confirmed', state[step]);
       button.textContent = state[step] ? 'Confirmada' : 'Confirmar ' + label.toLocaleLowerCase('pt-BR');
@@ -6489,26 +6821,42 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
           renderCampaignResult();
         } catch (error) { setCampaignBatchStatus(error.message || 'Não foi possível confirmar a etapa.', true); }
       });
-      row.append(' ', button); panel.append(row);
+      row.append(' ', button);
+      const imagePanel = step === 'images' ? resultArea.querySelector('.google-ads-campaign-image-upload-checklist') : null;
+      if (imagePanel) imagePanel.insertBefore(row, imagePanel.querySelector('.google-ads-campaign-image-upload-send'));
+      else if (step === 'targeting' || step === 'exclusions') audienceConfirmations.append(row);
+      else resultArea.append(row);
     }
-    const sitelinksRow = document.createElement('p');
-    sitelinksRow.classList.toggle('is-confirmed', state.sitelinks);
-    sitelinksRow.textContent = DELIVERY_SHARED_STEPS.sitelinks + ': ' + (state.sitelinks
-      ? 'confirmados pelo servidor em todas as campanhas' : 'pendentes da confirmação do servidor');
-    panel.append(sitelinksRow);
-    resultArea.append(panel);
+  }
+
+  function cpaExpansionTargets(batch) {
+    const jobs = JSON.parse(localStorage.getItem('hub:presell-deploy-jobs:v1') || '[]');
+    const local = resolveCpaExpansionTargets({ deliveryId: campaignDeliverySource?.deliveryId, product: campaignDeliverySource?.productName,
+      jobs, accounts: directory?.accounts || [], legacyJobIds: linkedLegacyPresellJobIds(batch) });
+    if (local.length) return local;
+    const handoff = effectivePresellCampaignHandoff();
+    if (!centralHandoffClient || !handoff || handoff.campaignDeliveryId !== campaignDeliverySource?.deliveryId || normalizeCampaignSequenceProduct(handoff.product) !== normalizeCampaignSequenceProduct(campaignDeliverySource?.productName)) return [];
+    return campaignTargetState().targets;
+  }
+
+  async function verifyCentralCpaHandoff() {
+    const handoff = effectivePresellCampaignHandoff();
+    if (!centralHandoffClient || !handoff) return;
+    await centralHandoffClient.readDeliveryForHandoff(handoff, campaignDeliverySource?.deliveryId);
   }
 
   async function resumeCpaExpansion() {
     const batchId = activeCampaignBatchId;
     if (!batchId || busy) return;
     busy = true;
+    cpaExpansionMessage = 'Retomando ampliação: preparando a validação e conferindo o lote…';
     renderCampaignResult();
     updateControlState();
     try {
       const registrationIssues = [];
       const journal = await runCpaExpansion({
         batchId,
+        representativeOnly: true,
         preparePreviewContexts: prepareGoogleAdsSearchCampaignPreviewContexts,
         preview: (payload, preparedContexts) => {
           const previewContext = preparedContexts?.getContext?.(payload) || '';
@@ -6517,10 +6865,9 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
         },
         create: createGoogleAdsSearchCampaign,
         beforeSend: async entry => {
-          const jobs = JSON.parse(localStorage.getItem('hub:presell-deploy-jobs:v1') || '[]');
           const currentBatch = loadGoogleAdsCampaignBatches().batches.find(batch => batch.id === batchId);
-          const targets = resolveCpaExpansionTargets({ deliveryId: campaignDeliverySource?.deliveryId,
-            product: campaignDeliverySource?.productName, jobs, accounts: directory?.accounts || [], legacyJobIds: linkedLegacyPresellJobIds(currentBatch) });
+          await verifyCentralCpaHandoff();
+          const targets = cpaExpansionTargets(currentBatch);
           const target = targets.find(item => item.accountId === entry.payload.customerId);
           if (!target || target.reason || target.finalUrl !== entry.payload.finalUrl
               || target.managerCustomerId !== entry.payload.managerCustomerId || target.currencyCode !== entry.payload.targetCpaCurrency) {
@@ -6552,21 +6899,32 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
           }
           return true;
         },
-        onProgress: ({ entry, phase }) => setStatus((phase === 'preview' ? 'Validando ' : 'Criando pausada ') + entry.payload.campaignName + '…', false, true),
+        onProgress: ({ entry, phase }) => {
+          const current = readCpaExpansion(batchId);
+          const done = current.entries.filter(item => item.state === 'confirmed' && item.integrated).length;
+          const remaining = current.entries.length - done;
+          cpaExpansionMessage = `${done} de ${current.entries.length} confirmadas · ${remaining} restantes (incluindo a atual). ${phase === 'preview' ? 'Validando representante' : 'Criando pausada'}: ${entry.payload.campaignName}…`;
+          setStatus(cpaExpansionMessage, false, true);
+          renderCampaignResult();
+        },
       });
       const pending = journal.entries.filter(entry => entry.state !== 'confirmed' || !entry.integrated);
       cpaExpansionMessage = pending.length
         ? pending.length + ' campanha(s) ainda pendente(s). Uma tentativa sem confirmação exige conferência antes de continuar.'
-        : 'Ampliação concluída: as campanhas confirmadas foram acrescentadas ao lote.';
+        : 'Ampliação concluída: ' + journal.entries.length + ' campanha(s) confirmada(s) e acrescentada(s) ao lote, pausadas.';
       if (registrationIssues.length) cpaExpansionMessage += ' ' + registrationIssues[0] + ' Use a recuperação de campanhas salvas para conferir o vínculo.';
-    } catch (error) { cpaExpansionMessage = error?.message || 'Não foi possível continuar a ampliação.'; }
+      setStatus(cpaExpansionMessage, false, false, pending.length > 0 || registrationIssues.length > 0);
+    } catch (error) {
+      cpaExpansionMessage = error?.message || 'Não foi possível continuar a ampliação.';
+      setStatus(cpaExpansionMessage, true);
+    }
     finally { busy = false; renderCampaignResult(); updateControlState(); }
   }
 
   async function recoverCpaExpansion(entryId) {
     if (busy || typeof navigator?.locks?.request !== 'function') return;
     const batchId = activeCampaignBatchId;
-    if (!globalThis.confirm('Conferir esta tentativa no Google Ads? A consulta usa cota e não cria nem altera campanhas.')) return;
+    if (!await globalThis.HubDialogs.confirm('Conferir esta tentativa no Google Ads? A consulta usa cota e não cria nem altera campanhas.')) return;
     busy = true; renderCampaignResult(); updateControlState();
     try {
       await navigator.locks.request('hub-google-ads-cpa-expansion:' + batchId, async () => {
@@ -6598,6 +6956,31 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     finally { busy = false; renderCampaignResult(); updateControlState(); }
   }
 
+  async function consultCampaignStatuses() {
+    if (campaignStatusReadBusy || busy || !activeCampaignBatchId || !createdCampaigns.length) return;
+    const batchId = activeCampaignBatchId;
+    const campaigns = createdCampaigns.map(c => ({managerCustomerId:String(c.managerCustomerId || ''),customerId:String(c.customerId || ''),campaignId:String(c.campaignId || ''),campaignName:String(c.campaignName || '')}));
+    const groups = new Map();
+    for (const c of campaigns) { const key = c.managerCustomerId + ':' + c.customerId; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(c); }
+    campaignStatusReadBusy = true; campaignStatusReadMessage = 'Consultando uma vez por conta…'; renderCpaExpansionPlanner();
+    const errors = [];
+    for (const group of groups.values()) {
+      try {
+        const list = await fetchGoogleAdsCampaignsForDuplication(group[0]);
+        const at = new Date().toISOString();
+        for (const campaign of group) {
+          const matches = list.filter(item => item.campaignId === campaign.campaignId && item.campaignName === campaign.campaignName);
+          const key = [batchId,campaign.managerCustomerId,campaign.customerId,campaign.campaignId].join(':');
+          if (matches.length === 1 && ['ENABLED','PAUSED'].includes(matches[0].status)) consultedCampaignStatuses.set(key,{status:matches[0].status,at});
+          else { consultedCampaignStatuses.delete(key); errors.push(campaign.campaignName + ': não encontrada com ID, nome e status esperados'); }
+        }
+      } catch (error) { errors.push('Conta ' + group[0].customerId + ': ' + (error?.message || 'consulta não concluída')); }
+    }
+    campaignStatusReadBusy = false;
+    campaignStatusReadMessage = errors.length ? 'Consulta parcial ou não concluída: ' + errors.join(' · ') + '. Os horários exibidos identificam consultas anteriores bem-sucedidas.' : 'Consulta concluída. Nenhuma campanha foi alterada e nenhum status foi salvo no lote.';
+    if (activeCampaignBatchId === batchId) renderCampaignResult();
+  }
+
   function renderCpaExpansionPlanner() {
     cpaExpansionPanel.replaceChildren();
     const restored = campaignBatchRestored && activeCampaignBatchId && createdCampaigns.length;
@@ -6608,27 +6991,50 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     const panel = document.createElement('section');
     panel.className = 'google-ads-campaign-result-account google-ads-cpa-expansion';
     const roster = document.createElement('section'); roster.className = 'google-ads-cpa-expansion-roster';
-    const rosterTitle = document.createElement('h4'); rosterTitle.textContent = 'Campanhas associadas a este lote (' + createdCampaigns.length + ')';
-    const rosterHelp = document.createElement('p'); rosterHelp.textContent = 'A lista acompanha as campanhas já salvas e as que forem integradas após cada ampliação.';
-    const rosterList = document.createElement('ul'); rosterList.className = 'google-ads-cpa-expansion-roster-list';
-    for (const campaign of createdCampaigns) {
-      const item = document.createElement('li');
-      const name = document.createElement('strong'); name.textContent = campaign.campaignName || 'Campanha sem nome';
-      const detail = document.createElement('span');
-      const status = String(campaign.status || 'não informado').toUpperCase();
-      const origin = campaign.source === 'existing' ? 'associada ao lote' : campaign.source === 'created' ? 'criada pelo Hub' : 'origem registrada no lote';
-      const pauseConfirmation = status === 'PAUSED' && (campaign.verified === true || campaign.source === 'created')
-        ? ' · criação pausada confirmada' : status === 'PAUSED' ? ' · status salvo como pausada' : '';
-      detail.textContent = 'Conta ' + (campaign.accountName || campaign.customerId) + ' · ID campanha ' + campaign.campaignId
-        + (campaign.adGroupId ? ' · ID grupo ' + campaign.adGroupId : '') + ' · status ' + status + pauseConfirmation + ' · ' + origin;
-      item.append(name, detail); rosterList.append(item);
-    }
-    roster.append(rosterTitle, rosterHelp, rosterList);
+    const rosterTitle = document.createElement('h4'); rosterTitle.textContent = 'Consulta de status das campanhas';
+    const rosterHelp = document.createElement('p'); rosterHelp.textContent = 'Os dados do lote são exibidos na listagem por conta. O status salvo pode estar desatualizado.';
+    const readStatus = document.createElement('button'); readStatus.type = 'button'; readStatus.className = 'btn';
+    readStatus.textContent = campaignStatusReadBusy ? 'Consultando status…' : 'Consultar status no Google Ads';
+    readStatus.disabled = busy || campaignStatusReadBusy;
+    readStatus.title = 'Consulta uma vez por conta e consome cota. Não altera campanhas nem grava status no lote.';
+    readStatus.addEventListener('click', () => { void consultCampaignStatuses(); });
+    const readStatusHelp = document.createElement('p'); readStatusHelp.textContent = campaignStatusReadMessage || 'Consulta sob demanda: uma leitura por conta. Os resultados ficam nesta tela até ela ser recarregada.';
+    roster.append(rosterTitle, rosterHelp, readStatus, readStatusHelp);
     const title = document.createElement('h4');
     title.textContent = 'Ampliar este lote';
     const description = document.createElement('p');
     description.textContent = 'Selecione contas com páginas publicadas vinculadas a esta entrega e faixas de CPA. A prévia e a criação usam cota; as novas campanhas nascem pausadas.';
-    panel.append(roster, title, description);
+    panel.append(roster);
+    try {
+      const plan = findHistoricalPendingPlan(listGoogleAdsCampaignPreviews(), createdCampaigns);
+      if (plan) {
+        const section = document.createElement('section');
+        const label = document.createElement('h4'); label.textContent = 'Campanhas pendentes na prévia histórica';
+        const note = document.createElement('p');
+        note.textContent = plan.conflict ? 'Há prévias históricas divergentes compatíveis com este lote. Confira o histórico antes de usar nomes ou criar campanhas.' : 'Referência histórica de ' + localDateLabel(plan.validatedAt) + (plan.invalidatedAt ? ' · prévia invalidada' : '') + '. Confira dados atuais e se cada campanha já existe no Google Ads; esta lista não valida nem cria campanhas.';
+        section.append(label, note);
+        if (!plan.conflict && plan.entries.length) {
+          const next = plan.entries[0];
+          const nextItem = document.createElement('p');
+          nextItem.className = 'is-warning';
+          nextItem.textContent = 'Primeiro item ainda não associado, conforme a ordem da prévia histórica: ' + (next.accountName || next.customerId) + ' · ' + next.percent + '% · ' + next.campaignName + '. Antes de criar, confirme no Google Ads se já existe e confira a preparação atual.';
+          section.append(nextItem);
+        }
+        if (!plan.conflict) {
+          const list = document.createElement('ul');
+          for (const entry of plan.entries) {
+            const item = document.createElement('li');
+            item.textContent = (entry.accountName || entry.customerId) + ' · ID ' + entry.customerId + ' · ' + entry.percent + '% · ' + entry.campaignName;
+            list.append(item);
+          }
+          section.append(list);
+        }
+        panel.append(section);
+      }
+    } catch (error) {
+      const note = document.createElement('p'); note.textContent = 'Não foi possível ler as prévias históricas: ' + (error?.message || 'erro de leitura'); panel.append(note);
+    }
+    panel.append(title, description);
     let journal;
     try { journal = readCpaExpansion(activeCampaignBatchId); }
     catch (error) { description.textContent = error.message; cpaExpansionPanel.append(panel); return; }
@@ -6651,9 +7057,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     }
     let targets;
     try {
-      const jobs = JSON.parse(localStorage.getItem('hub:presell-deploy-jobs:v1') || '[]');
-      targets = resolveCpaExpansionTargets({ deliveryId: campaignDeliverySource?.deliveryId, product: campaignDeliverySource?.productName,
-        jobs, accounts: directory?.accounts || [], legacyJobIds: linkedLegacyPresellJobIds(campaignBatchStore.batches.find(batch => batch.id === activeCampaignBatchId)) });
+      targets = cpaExpansionTargets(campaignBatchStore.batches.find(batch => batch.id === activeCampaignBatchId));
     } catch (error) { description.textContent = error.message; cpaExpansionPanel.append(panel); return; }
     const accounts = document.createElement('div');
     const percentages = document.createElement('div');
@@ -6701,7 +7105,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
         table.append(thead, tbody); matrix.replaceChildren(table);
         if (!chosenAccounts.length || !chosenPercents.length) output.textContent = 'Marque contas e faixas para ver o que já existe e o que será criado.';
         else output.textContent = plan.toCreate.length
-          ? plan.toCreate.length + ' combinação(ões) nova(s) serão validadas pela Google Ads API antes da criação. Esta matriz compara os registros locais do lote.'
+          ? plan.toCreate.length + ' combinação(ões) nova(s): uma representante será validada pela API; as demais serão conferidas localmente. A matriz compara os registros locais do lote.'
           : 'Todas as combinações selecionadas já existem no lote; nenhuma campanha será criada.';
         create.disabled = busy || sharedActionsBlocked() || !activeCampaignBatchFormRestored || !plan.toCreate.length || typeof navigator?.locks?.request !== 'function';
       } catch (error) { matrix.replaceChildren(); output.textContent = error.message; }
@@ -6727,7 +7131,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       if (busy || create.disabled) return;
       const chosenAccounts = targets.filter(target => cpaExpansionAccounts.has(target.accountId) && !target.reason);
       const chosenPercents = [...cpaExpansionPercents];
-      if (!globalThis.confirm(output.textContent + '\n\nO Hub consultará a Google Ads API para validar cada combinação nova antes do envio. Essa validação usa quota. Só serão criadas as combinações ainda ausentes, e as campanhas nascerão pausadas. Continuar?')) return;
+      if (!await globalThis.HubDialogs.confirm(output.textContent + '\n\nO Hub validará uma campanha representativa pela API e conferirá as demais localmente. O serviço verifica cada nome na conta antes de criar; as campanhas novas nascerão pausadas. Continuar?')) return;
       const batchId = activeCampaignBatchId;
       busy = true; renderCampaignResult(); updateControlState();
       try {
@@ -6735,9 +7139,8 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
           if (cpaExpansionBlocksSharedSteps(readCpaExpansion(batchId))) throw new Error('Existe uma ampliação pendente neste lote.');
           const latest = loadGoogleAdsCampaignBatches().batches.find(batch => batch.id === batchId);
           if (!latest) throw new Error('O lote não está disponível.');
-          const jobs = JSON.parse(localStorage.getItem('hub:presell-deploy-jobs:v1') || '[]');
-          const currentTargets = resolveCpaExpansionTargets({ deliveryId: campaignDeliverySource?.deliveryId,
-            product: campaignDeliverySource?.productName, jobs, accounts: directory?.accounts || [], legacyJobIds: linkedLegacyPresellJobIds(latest) });
+          await verifyCentralCpaHandoff();
+          const currentTargets = cpaExpansionTargets(latest);
           if (chosenAccounts.some(target => !currentTargets.some(current => current.accountId === target.accountId && !current.reason
               && current.finalUrl === target.finalUrl && current.managerCustomerId === target.managerCustomerId && current.currencyCode === target.currencyCode))) {
             throw new Error('As páginas ou contas mudaram. Confira novamente antes de criar.');
@@ -6749,9 +7152,23 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
           if (currencies.size !== 1 || !currencies.has(source.targetCurrency)) throw new Error('As contas precisam usar a moeda das configurações salvas do lote.');
           const names = [...syncKnownCampaignNames(), ...latest.campaigns.map(campaign => campaign.campaignName)];
           const firstIteration = latestGoogleAdsCampaignIteration({ product: source.product, campaignNames: names, reservations: readGoogleAdsCampaignSequenceReservations() }) + 1;
-          const entries = buildCpaExpansionEntries({ plan, basePayload: collectPayload(), source, firstIteration,
+          let entries = buildCpaExpansionEntries({ plan, basePayload: collectPayload(), source, firstIteration,
             makeName: makeSequencedGoogleAdsCampaignName, calculateCpa: commissionCpaForTargetCurrency });
-          await reserveGoogleAdsCampaignSequence(entries.map(entry => ({ product: entry.product, iteration: entry.iteration,
+          const historical = findHistoricalPendingPlan(listGoogleAdsCampaignPreviews(), latest.campaigns);
+          if (historical?.conflict) throw new Error('As prévias históricas divergem. Confira o planejamento antes de continuar.');
+          if (historical) {
+            entries = applyHistoricalPendingNames(entries, historical.entries, latest.campaigns, parseGoogleAdsCampaignName)
+              .map(entry => ({ ...entry, id: entry.payload.customerId + ':' + entry.percent + ':' + entry.iteration }));
+            if (entries.length !== plan.toCreate.length) throw new Error('A prévia histórica não cobre todas as combinações selecionadas.');
+          }
+          const existingReservations = readGoogleAdsCampaignSequenceReservations();
+          const toReserve = entries.filter(entry => {
+            const sameNumber = existingReservations.filter(item => normalizeCampaignSequenceProduct(item.product) === normalizeCampaignSequenceProduct(entry.product) && Number(item.iteration) === entry.iteration);
+            if (!sameNumber.length) return true;
+            if (!historical || sameNumber.length !== 1 || sameNumber[0].campaignName !== entry.payload.campaignName || String(sameNumber[0].customerId) !== entry.payload.customerId) throw new Error('A numeração reservada diverge da prévia histórica. Nenhuma campanha foi enviada.');
+            return false;
+          });
+          if (toReserve.length) await reserveGoogleAdsCampaignSequence(toReserve.map(entry => ({ product: entry.product, iteration: entry.iteration,
             campaignName: entry.payload.campaignName, customerId: entry.payload.customerId })));
           createCpaExpansion(batchId, entries);
         });
@@ -6782,19 +7199,83 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     catch (error) { return { error: error.message || 'Não foi possível ler o registro local de tentativas.' }; }
     if (!preview) return { error: 'A prévia vinculada ao lote não está disponível no armazenamento local.' };
     if (hasActiveBatch && preview.batchId !== activeCampaignBatchId) return { error: 'A prévia local não confirma vínculo com este lote.' };
-    if (!hasActiveBatch && preview.batchId) return { skip: true };
+    // Uma tentativa recuperada sem lote local também precisa exibir sua trilha de leitura.
     const hasAttempt = preview.entries.some(entry => entry.creationAttempts.length > 0);
     if (!hasActiveBatch && preview.creationAuditVersion !== 2 && !hasAttempt) return { skip: true };
     return { batch, preview };
   }
 
-  function renderCampaignCreationAttemptAudit() {
+  function campaignAuditKey(managerCustomerId, customerId, campaignName) {
+    return JSON.stringify([String(managerCustomerId || ''), String(customerId || ''), String(campaignName || '')]);
+  }
+
+  function campaignResultColumns(item) {
+    if (item._campaignResultColumns) return item._campaignResultColumns;
+    const identity = document.createElement('div'); identity.className = 'google-ads-campaign-unified-identity';
+    while (item.firstChild) identity.append(item.firstChild);
+    const association = document.createElement('div'); association.className = 'google-ads-campaign-unified-association';
+    const attempt = document.createElement('div'); attempt.className = 'google-ads-campaign-unified-attempt';
+    const associationLabel = document.createElement('strong'); associationLabel.textContent = 'Vínculo e status';
+    const attemptLabel = document.createElement('strong'); attemptLabel.textContent = 'Tentativas';
+    const associationText = document.createElement('span'); associationText.textContent = 'Ainda não consta no lote.';
+    const attemptText = document.createElement('span'); attemptText.textContent = 'Sem histórico disponível.';
+    association.append(associationLabel, associationText); attempt.append(attemptLabel, attemptText);
+    item.classList.add('google-ads-campaign-unified-row'); item.append(identity, association, attempt);
+    return item._campaignResultColumns = { identity, association, associationText, attempt, attemptText };
+  }
+
+  function renderSavedCampaignColumns(targets) {
+    const missing = new Map();
+    createdCampaigns.forEach((campaign, index) => {
+      const key = campaignAuditKey(campaign.managerCustomerId, campaign.customerId, campaign.campaignName);
+      const matches = targets.get(key) || [];
+      if (matches.length === 1) return;
+      if (matches.length > 1) return; // Identidade ambígua: não associar por aproximação.
+      const accountKey = JSON.stringify([campaign.managerCustomerId, campaign.customerId]);
+      if (!missing.has(accountKey)) missing.set(accountKey, []);
+      missing.get(accountKey).push({campaign, index});
+    });
+    if (missing.size) {
+      const root = document.createElement('div'); root.className = 'google-ads-campaign-result-groups';
+      missing.forEach(entries => {
+        const account = document.createElement('section'); account.className = 'google-ads-campaign-result-account';
+        const header = document.createElement('div'); header.className = 'google-ads-campaign-result-account-header';
+        const name = document.createElement('strong'); name.textContent = entries[0].campaign.accountName || 'Conta ' + entries[0].campaign.customerId;
+        const meta = document.createElement('small'); meta.textContent = 'ID ' + entries[0].campaign.customerId + ' · ' + entries.length + ' campanha(s)';
+        header.append(name, meta);
+        const list = document.createElement('ul'); list.className = 'google-ads-cpa-batch-results google-ads-campaign-result-campaigns';
+        entries.forEach(({campaign, index}) => {
+          const item = document.createElement('li'), name = document.createElement('strong');
+          name.textContent = 'Item ' + String(index + 1).padStart(2, '0') + ' · ' + (campaign.campaignName || 'Campanha sem nome');
+          item.append(name); campaignResultColumns(item); list.append(item);
+          const key = campaignAuditKey(campaign.managerCustomerId, campaign.customerId, campaign.campaignName);
+          if (!targets.has(key)) targets.set(key, []); targets.get(key).push(item);
+        });
+        account.append(header, list); root.append(account);
+      });
+      resultArea.append(root);
+    }
+    createdCampaigns.forEach(campaign => {
+      const key = campaignAuditKey(campaign.managerCustomerId, campaign.customerId, campaign.campaignName);
+      const matches = targets.get(key) || [];
+      if (matches.length !== 1 || createdCampaigns.filter(c => campaignAuditKey(c.managerCustomerId, c.customerId, c.campaignName) === key).length !== 1) return;
+      const columns = campaignResultColumns(matches[0]);
+      const operationKey = [activeCampaignBatchId, campaign.managerCustomerId, campaign.customerId, campaign.campaignId].join(':');
+      const queried = consultedCampaignStatuses.get(operationKey), cpa = consultedCampaignCpas.get(operationKey);
+      const statusLabel = value => ({ ENABLED: 'Ativa', PAUSED: 'Pausada', REMOVED: 'Removida' }[String(value || '').toUpperCase()] || 'Status não confirmado');
+      columns.associationText.textContent = 'Vinculada ao lote · ' + statusLabel(campaign.status) + ' no Hub'
+        + (queried ? ' · Google Ads: ' + statusLabel(queried.status) + ' em ' + localDateLabel(queried.at) : '')
+        + (cpa ? ' · CPA consultado: ' + cpa.amount + ' em ' + localDateLabel(cpa.at) : '');
+    });
+  }
+
+  function renderCampaignCreationAttemptAudit(targets = new Map()) {
     const source = campaignCreationAuditForActiveBatch();
     if (source.skip) return;
     const panel = document.createElement('section');
     panel.className = 'google-ads-campaign-creation-audit';
     const heading = document.createElement('h4');
-    heading.textContent = 'Rastro das tentativas de criação';
+    heading.textContent = 'Resumo das tentativas de criação';
     panel.append(heading);
     const note = text => {
       const paragraph = document.createElement('p');
@@ -6811,23 +7292,66 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       resultArea.append(panel);
       return;
     }
-    const { preview } = source;
+    const { preview, batch } = source;
     const audit = summarizeGoogleAdsCampaignCreationAudit({ preview, batchCampaigns: createdCampaigns });
+    if (preview.batchId && preview.creationAuditVersion === 2 && preview.creationAuditBaseline === true && !preview.creationAuditLegacyHistory) {
+      const notSent = preview.entries.filter(entry => Array.isArray(entry.creationAttempts) && entry.creationAttempts.length === 0 && entry.previewResult?.resultType !== 'existing');
+      if (notSent.length) note(notSent.length + ' campanha(s) sem tentativa registrada nesta trilha. A prévia original e os nomes foram preservados; a retomada ainda exige conferência e não será enviada automaticamente.');
+    }
     if (!audit.candidateCount) {
       note('A prévia vinculada não contém campanhas para acompanhar.');
       resultArea.append(panel);
       return;
     }
     const auditWindow = audit.startedAtUtc ? ' · trilha ativa desde ' + localDateLabel(audit.startedAtUtc) : '';
-    note(audit.candidateCount + ' campanha(s) na prévia: ' + audit.eligibleCount + ' apta(s) para criação, '
+    note(audit.candidateCount + ' campanha(s) na prévia: ' + audit.eligibleCount + ' validada(s) individualmente pela API, '
       + audit.existingCount + ' já existente(s). Lista local do lote: ' + audit.inBatchCount + ' consta(m), '
-      + audit.missingFromBatchCount + ' não consta(m). Abaixo está o estado por campanha; as tentativas são registradas localmente antes/depois das chamadas, sem consulta à API.' + auditWindow);
+      + audit.missingFromBatchCount + ' não consta(m). Os detalhes estão em cada campanha; os registros são locais e não consultam a API.' + auditWindow);
+    if (!targets.size) {
+      // Um lote reaberto pode não manter batchEntries; reconstrua a listagem a partir da prévia salva.
+      const groups = new Map();
+      audit.rows.forEach((row, index) => {
+        const accountKey = JSON.stringify([row.managerCustomerId, row.customerId]);
+        if (!groups.has(accountKey)) groups.set(accountKey, { row, entries: [] });
+        groups.get(accountKey).entries.push({ row, index });
+      });
+      const root = document.createElement('div');
+      root.className = 'google-ads-campaign-result-groups';
+      groups.forEach(group => {
+        const account = document.createElement('section'); account.className = 'google-ads-campaign-result-account';
+        const header = document.createElement('div'); header.className = 'google-ads-campaign-result-account-header';
+        const name = document.createElement('strong'); name.textContent = group.row.accountName || 'Conta ' + group.row.customerId;
+        const meta = document.createElement('small'); meta.textContent = 'ID ' + group.row.customerId + ' · ' + group.entries.length + ' campanha(s)';
+        header.append(name, meta);
+        const list = document.createElement('ul'); list.className = 'google-ads-cpa-batch-results google-ads-campaign-result-campaigns';
+        group.entries.forEach(({ row, index }) => {
+          const item = document.createElement('li');
+          const label = document.createElement('strong');
+          label.textContent = 'Item ' + String(index + 1).padStart(2, '0') + ' · ' + row.percent + '% · ' + row.campaignName;
+          const status = document.createElement('span');
+          const saved = row.batchCampaigns.length === 1 ? row.batchCampaigns[0] : null;
+          status.textContent = saved ? 'No lote · ID ' + (saved.campaignId || 'não salvo') + ' · status salvo ' + (saved.status || 'não salvo') : 'Confira o registro local da campanha.';
+          item.append(label, status); list.append(item);
+          const key = campaignAuditKey(row.managerCustomerId, row.customerId, row.campaignName);
+          if (!targets.has(key)) targets.set(key, []);
+          targets.get(key).push(item);
+        });
+        account.append(header, list); root.append(account);
+      });
+      resultArea.append(root);
+    }
     audit.rows.forEach(row => {
       const paragraph = document.createElement('article');
       paragraph.className = 'google-ads-campaign-creation-audit-item';
       const label = document.createElement('strong');
       label.textContent = (row.accountName || 'Conta ' + row.customerId) + ' · ' + row.percent + '% · ' + row.campaignName;
       paragraph.append(label);
+      if (batch && row.outcome === 'uncertain' && ['uncertain', 'in_flight'].includes(row.lastAttempt?.state)) {
+        const recover = document.createElement('button'); recover.type = 'button'; recover.className = 'btn'; recover.disabled = busy;
+        recover.textContent = 'Conferir e recuperar esta campanha';
+        recover.addEventListener('click', () => { void recoverUncertainBatchCampaign(row); });
+        paragraph.append(recover);
+      }
       const batchState = document.createElement('p');
       batchState.className = row.inBatch ? 'is-success' : 'is-warning';
       if (row.batchCampaigns.length === 1) {
@@ -6836,7 +7360,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       } else if (row.batchCampaigns.length > 1) {
         batchState.textContent = 'Lista local do lote: consta em ' + row.batchCampaigns.length + ' registros; confira possível duplicidade local.';
       } else batchState.textContent = 'Lista local do lote: não consta.';
-      paragraph.append(batchState);
+      if (row.outcome !== 'created' || row.batchCampaigns.length > 1) paragraph.append(batchState);
       const outcome = document.createElement('p');
       const latest = row.lastAttempt;
       const when = attempt => Number.isFinite(Date.parse(attempt.startedAtUtc)) ? ' · ' + localDateLabel(attempt.startedAtUtc) : '';
@@ -6845,6 +7369,10 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
         outcome.className = row.inBatch ? 'is-success' : 'is-warning';
         outcome.textContent = 'Servidor confirmou a criação · ID ' + createdAttempt.campaignId + ' · status ' + createdAttempt.campaignStatus
           + when(createdAttempt) + (row.inBatch ? '.' : ' · não consta no lote salvo; não repita antes de reconciliar o ID.');
+      } else if (row.outcome === 'recovered') {
+        outcome.className = row.recoveryInBatch ? 'is-success' : 'is-warning';
+        outcome.textContent = 'Campanha existente conferida · ID ' + row.recoveryResolution.campaignId + ' · ativa'
+          + (row.recoveryInBatch ? ' · vinculada ao lote.' : ' · vínculo com o lote não confirmado; não recrie.');
       } else if (row.outcome === 'failed') {
         outcome.className = 'is-error';
         outcome.textContent = 'Falha confirmada pelo Hub' + when(latest) + (latest?.errorMessage ? ' · ' + latest.errorMessage : '.');
@@ -6881,14 +7409,17 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
         outcome.className = 'is-success';
         outcome.textContent = 'Apta para criação, mas nenhuma tentativa foi iniciada nesta trilha.';
       }
-      paragraph.append(outcome);
+      if (row.outcome !== 'created') paragraph.append(outcome);
       const attemptsToShow = audit.auditable ? row.attempts : row.historicalAttempts;
       if (attemptsToShow.length) {
         const details = document.createElement('ul');
         attemptsToShow.forEach(attempt => {
           const item = document.createElement('li');
           const stamp = when(attempt);
-          if (attempt.state === 'created') item.textContent = 'Tentativa registrada: criação confirmada · ID ' + attempt.campaignId + ' · ' + attempt.campaignStatus + stamp;
+          if (attempt.state === 'created') {
+            item.className = 'is-success';
+            item.textContent = 'Tentativa registrada: criação confirmada · ID ' + attempt.campaignId + ' · ' + attempt.campaignStatus + stamp;
+          }
           else if (attempt.state === 'failed') item.textContent = 'Tentativa registrada: falha confirmada' + stamp + (attempt.errorMessage ? ' · ' + attempt.errorMessage : '.');
           else if (attempt.state === 'uncertain') item.textContent = 'Tentativa registrada: confirmação incerta' + stamp + (attempt.errorMessage ? ' · ' + attempt.errorMessage : '.');
           else item.textContent = 'Tentativa registrada: solicitação iniciada, desfecho ainda não salvo' + stamp + '.';
@@ -6902,13 +7433,39 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
         historical.textContent = row.historicalAttempts.length + ' tentativa(s) anterior(es) à trilha write-ahead atual; não usadas para inferir o resultado desta execução.';
         paragraph.append(historical);
       }
-      panel.append(paragraph);
+      const key = campaignAuditKey(row.managerCustomerId, row.customerId, row.campaignName);
+      const matches = targets.get(key) || [];
+      if (matches.length === 1) {
+        const columns = campaignResultColumns(matches[0]);
+        if (row.outcome === 'created' && !row.inBatch) columns.associationText.textContent = 'Criada, vínculo pendente. Não recrie antes de vincular.';
+        const details = document.createElement('details');
+        details.className = 'google-ads-campaign-result-attempts';
+        const summary = document.createElement('summary');
+        const outcomeLabel = {created:'Criação confirmada',recovered:'Campanha recuperada',failed:'Falha confirmada',uncertain:'Resultado incerto',in_batch_without_attempt:'Sem tentativa registrada',legacy_unknown:'Histórico inconclusivo',already_existed:'Já existia',validation_failed:'Falha na validação',stale:'Prévia desatualizada',not_validated:'Não validada',not_started:'Ainda não iniciada'}[row.outcome] || 'Confira o histórico';
+        summary.textContent = outcomeLabel + ' · ' + (row.attempts.length + row.historicalAttempts.length) + ' tentativa(s)';
+        // O nome e a conta já estão no cabeçalho da linha agrupada.
+        label.hidden = true;
+        details.append(summary, paragraph);
+        if (['failed', 'uncertain', 'legacy_unknown', 'in_batch_without_attempt'].includes(row.outcome) || (row.outcome === 'created' && !row.inBatch) || row.batchCampaigns.length > 1) details.open = true;
+        columns.attemptText.remove();
+        columns.attempt.append(details);
+      } else {
+        // Identidades ausentes ou ambíguas permanecem visíveis, sem adivinhar associação.
+        if (row.outcome === 'created' && !row.inBatch) paragraph.append(outcome);
+        panel.append(paragraph);
+      }
     });
+    if (batch && preview.entries.some(entry => !(entry.creationAttempts || []).length && entry.previewResult?.resultType !== 'existing')
+        && audit.rows.every(row => ['created','recovered','not_started','not_validated'].includes(row.outcome) && (row.outcome !== 'recovered' || row.recoveryInBatch))) {
+      const resume = document.createElement('button'); resume.type = 'button'; resume.className = 'btn primary'; resume.disabled = busy;
+      resume.textContent = 'Preparar retomada das campanhas pendentes';
+      resume.addEventListener('click', () => { void prepareOriginalBatchResume(); }); panel.append(resume);
+    }
     resultArea.append(panel);
   }
 
   function getUnvalidatedCampaignPlan() {
-    if (createdCampaigns.length || batchEntries.length || activeCampaignBatchId || campaignBatchRestored
+    if (!hasSelectedCampaignContext() || createdCampaigns.length || batchEntries.length || activeCampaignBatchId || campaignBatchRestored
         || completed || uncertain || !currentIds()) return null;
     try {
       return { entries: buildCampaignBatchEntries(), error: '' };
@@ -6923,7 +7480,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     heading.textContent = 'Verificação das campanhas';
     const intro = document.createElement('p');
     intro.className = 'google-ads-campaign-preview-quota-note';
-    intro.textContent = 'Lista preparada localmente. Nenhuma consulta à API foi feita.';
+    intro.textContent = 'Lista preparada localmente. Antes de validar, confira os campos e destinos. Nenhuma consulta à API foi feita.';
     resultArea.append(heading, intro);
     if (plan.error) {
       const message = document.createElement('p');
@@ -6937,11 +7494,35 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     const entries = plan.entries;
     const summary = document.createElement('p');
     summary.className = 'google-ads-campaign-preview-summary';
-    summary.textContent = '0/' + entries.length + ' verificadas · ' + entries.length + ' aguardando validação';
+    summary.textContent = '0 validadas pela API · ' + entries.length + ' preparadas localmente, sem validação individual pela API';
     const quotaNote = document.createElement('p');
     quotaNote.className = 'google-ads-campaign-preview-quota-note';
-    quotaNote.textContent = 'Use “Validar” em uma linha para consultar somente aquela campanha. A consulta consome cota e não cria campanhas. “Validar prévia” continua disponível para validar o lote.';
+    quotaNote.textContent = 'O botão de prévia consulta uma representante por conta e por configuração comum. As demais não são validadas pela API; você também pode validar uma linha individualmente. A criação será manual.';
     resultArea.append(summary, quotaNote);
+    // Compare apenas um lote inequívoco e uma prévia histórica identificada por todas as campanhas do lote.
+    try {
+      const firstName = entries[0]?.payload?.campaignName || '';
+      const signature = campaignBatchLaunchSignature(firstName);
+      const matches = signature ? campaignBatchStore.batches.filter(batch => batch.campaigns?.length && batch.campaigns.every(c => campaignBatchLaunchSignature(c.campaignName) === signature)) : [];
+      if (matches.length === 1) {
+        const history = findHistoricalPendingPlan(listGoogleAdsCampaignPreviews(), matches[0].campaigns);
+        if (history?.conflict) {
+          const warning = document.createElement('p'); warning.className = 'is-warning';
+          warning.textContent = 'Há prévias históricas divergentes para o lote associado. Confira o lote original antes de usar esta lista.'; resultArea.append(warning);
+        } else if (history) {
+          const differences = compareHistoricalPlanNames(entries, history.entries);
+          if (differences.length) {
+            const warning = document.createElement('p'); warning.className = 'is-warning';
+            warning.textContent = 'A numeração recalculada diverge da prévia histórica do lote original em ' + differences.length + ' campanha(s). Confira o lote original antes de validar ou criar; a prévia histórica não é validação atual.';
+            resultArea.append(warning);
+          }
+        }
+      } else if (matches.length > 1) {
+        const warning = document.createElement('p'); warning.className = 'is-warning'; warning.textContent = 'Há mais de um lote com esta identificação. Confira o lote original e sua numeração antes de usar a lista recalculada.'; resultArea.append(warning);
+      }
+    } catch (error) {
+      const warning = document.createElement('p'); warning.className = 'is-warning'; warning.textContent = 'Não foi possível comparar a numeração com o histórico. Confira o lote original antes de usar a lista recalculada.'; resultArea.append(warning);
+    }
 
     const groups = new Map();
     entries.forEach((entry, index) => {
@@ -6971,7 +7552,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
         rowHeader.className = 'google-ads-campaign-result-row-header';
         const label = document.createElement('strong');
         const percentLabel = Number.isFinite(Number(entry.percent)) ? entry.percent + '%' : entry.percent;
-        label.textContent = 'Campanha ' + String(index + 1).padStart(2, '0') + ' · ' + percentLabel + ' · ' + entry.payload.campaignName;
+        label.textContent = 'Item ' + String(index + 1).padStart(2, '0') + ' · ' + percentLabel + ' · ' + entry.payload.campaignName;
         const action = document.createElement('button');
         action.type = 'button';
         action.className = 'btn google-ads-preview-row-action google-ads-campaign-preview-action';
@@ -7001,11 +7582,21 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
   }
 
   function renderCampaignResult() {
+    audienceConfirmations.replaceChildren();
+    const auditTargets = new Map();
     campaignImageUploadPreviewUrls.forEach(url => URL.revokeObjectURL(url));
     campaignImageUploadPreviewUrls = [];
     renderConfiguredAudienceTargeting();
     renderAudienceExclusionUploadPanel();
     renderCpaExpansionPlanner();
+    if (!hasSelectedCampaignContext() && !activeCampaignBatchId && !createdCampaigns.length && !batchEntries.length) {
+      resultArea.replaceChildren();
+      const notice = document.createElement('p');
+      notice.textContent = 'Selecione uma preparação ou lote, ou inicie uma nova campanha, para visualizar e validar campanhas.';
+      resultArea.append(notice);
+      resultArea.hidden = false;
+      return;
+    }
     const unvalidatedPlan = !createdCampaigns.length && !batchEntries.length ? getUnvalidatedCampaignPlan() : null;
     if (unvalidatedPlan) {
       renderUnvalidatedCampaignPlan(unvalidatedPlan);
@@ -7024,6 +7615,67 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       : createdCampaigns.length > 1 ? 'Lote de campanhas salvo'
         : 'Resultado da criação';
     resultArea.append(heading);
+    if(activeCampaignBatchId && activeDraftId && snapshotClient && !centralBatch) {
+      const localBatch=campaignBatchStore.batches.find(b=>b.id===activeCampaignBatchId);
+      const copy=centralSnapshots.find(s=>s.batchId===activeDraftId);
+      const localKeys=new Set((localBatch?.campaigns||[]).map(c=>String(c.customerId)+':'+String(c.campaignId)));
+      const missing=(copy?.data?.createdCampaigns||[]).filter(c=>!localKeys.has(String(c.customerId)+':'+String(c.campaignId)));
+      if(missing.length===1){
+        const warning=document.createElement('p'); warning.textContent='Uma campanha confirmada está na cópia central e falta no lote. Confira e vincule antes de continuar.';
+        const button=document.createElement('button');button.type='button';button.className='btn';button.textContent='Vincular campanha confirmada';button.disabled=busy;
+        button.addEventListener('click',()=>{void reconciliarCampanhaCentral()});resultArea.append(warning,button);
+      }
+    }
+    const metasPendentes=createdCampaigns.filter(c=>c.goalVerification?.noStandardGoals===false);
+    if(metasPendentes.length){
+      const aviso=document.createElement('div'); aviso.setAttribute('role','alert'); aviso.className='google-ads-campaign-result-account';
+      aviso.style.cssText='background:#451a25;color:#ffb7bc;padding:12px;margin:10px 0';
+      const texto=document.createElement('p'); texto.textContent='Atenção: '+metasPendentes.length+' campanha(s) ativa(s) com meta padrão pendente. Ajuste a meta no Google Ads e valide antes de concluir a entrega.'; aviso.append(texto);
+      for(const campaign of metasPendentes){
+        const row=document.createElement('div'); const label=document.createElement('span'); label.textContent=campaign.campaignName+' · '; row.append(label);
+        const btn=document.createElement('button');btn.type='button';btn.className='btn';btn.textContent='Confirmar meta manualmente';btn.disabled=busy;btn.addEventListener('click',()=>{void validarMetaRecuperada(campaign)});row.append(btn);aviso.append(row);
+      }
+      resultArea.append(aviso);
+    }
+    if (createdCampaigns.length && activeCampaignBatchId) {
+      const panel = document.createElement('section');
+      const title = document.createElement('h4'); title.textContent = 'CPA confirmado no Google Ads'; panel.append(title);
+      const status = document.createElement('p'); status.textContent = 'Consulte os valores por campanha. O CPA da preparação não representa necessariamente o CPA atual.'; panel.append(status);
+      const button = document.createElement('button'); button.type = 'button'; button.className = 'btn'; button.textContent = 'Consultar CPA das campanhas'; panel.append(button);
+      button.addEventListener('click', async () => {
+        const batchId = activeCampaignBatchId;
+        const campaigns = createdCampaigns.map(item => ({...item}));
+        button.disabled = true; status.textContent = 'Consultando o Google Ads…';
+        try {
+          const groups = new Map();
+          for (const campaign of campaigns) {
+            const key = campaign.managerCustomerId + ':' + campaign.customerId;
+            if (!groups.has(key)) groups.set(key, {managerCustomerId: campaign.managerCustomerId, customerId: campaign.customerId});
+          }
+          const reports = new Map();
+          for (const [key, account] of groups) {
+            const report = normalizeGoogleAdsConfiguration(await fetchGoogleAdsConfiguration(account));
+            if (report.customerId !== account.customerId || report.managerCustomerId !== account.managerCustomerId) throw new Error('A resposta corresponde a outra conta.');
+            reports.set(key, report);
+          }
+          if (batchId !== activeCampaignBatchId || !panel.isConnected) return;
+          const list = document.createElement('ul');
+          for (const campaign of campaigns) {
+            const report = reports.get(campaign.managerCustomerId + ':' + campaign.customerId);
+            const item = report.campaigns.find(row => row.campaignId === campaign.campaignId && row.campaignName === campaign.campaignName);
+            const line = document.createElement('li');
+            const amount = item && item.targetCpaMicros != null && item.targetCpaResolution !== 'unresolved_portfolio' ? formatMoneyMicros(item.targetCpaMicros, report.currencyCode) : 'não disponível';
+            consultedCampaignCpas.set([batchId, campaign.managerCustomerId, campaign.customerId, campaign.campaignId].join(':'), {amount, at:report.generatedAtUtc});
+            line.textContent = campaign.campaignName + ' · CPA: ' + amount + ' · consulta em ' + localDateLabel(report.generatedAtUtc);
+            list.append(line);
+          }
+          status.replaceChildren(list);
+          renderCampaignResult();
+        } catch (error) { if (panel.isConnected && batchId === activeCampaignBatchId) status.textContent = 'Não foi possível confirmar o CPA: ' + (error.message || 'consulta indisponível'); }
+        finally { if (panel.isConnected) button.disabled = false; }
+      });
+      resultArea.append(panel);
+    }
     if (createdCampaigns.length && activeCampaignBatchFormRestored && activeCampaignBatchFormSnapshot) {
       renderGoogleAdsCampaignCopySummary({ document, container: resultArea, snapshot: activeCampaignBatchFormSnapshot });
     }
@@ -7049,7 +7701,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       const checkingCount = batchEntries.filter(entry => entry.state === 'previewing').length;
       const summary = document.createElement('p');
       summary.className = 'google-ads-campaign-preview-summary';
-      summary.textContent = resolvedCount + '/' + batchEntries.length + ' verificadas · ' + readyCount + ' aptas para criação · '
+      summary.textContent = readyCount + ' validadas individualmente pela API · ' + (batchEntries.length - resolvedCount) + ' não validadas individualmente · '
         + existingCount + ' já existentes'
         + (pendingCount ? ' · ' + pendingCount + ' aguardando' : '')
         + (checkingCount ? ' · ' + checkingCount + ' em andamento' : '')
@@ -7073,7 +7725,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       sharedSettings.append(sharedSummary, sharedDetail);
       resultArea.append(sharedSettings);
     }
-    if (!batchEntries.length && createdCampaigns.length && createdCampaigns.every(item => item.goalVerification?.noStandardGoals === true && Number.isFinite(Date.parse(item.goalVerification.checkedAt)))) {
+    if (!batchEntries.length && createdCampaigns.length && createdCampaigns.every(item => item.goalVerification?.noStandardGoals === true && item.goalVerification?.source !== 'user_manual' && Number.isFinite(Date.parse(item.goalVerification.checkedAt)))) {
       const note = document.createElement('p');
       const checked = createdCampaigns.map(item => item.goalVerification.checkedAt).sort()[0];
       note.textContent = 'Meta da MCC e ação de conversão conferidas nas campanhas deste lote em ' + localDateLabel(checked) + '; nenhuma meta padrão estava ativa para lances nessa conferência.';
@@ -7109,7 +7761,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
           const rowHeader = document.createElement('div');
           rowHeader.className = 'google-ads-campaign-result-row-header';
           const label = document.createElement('strong');
-          label.textContent = 'Campanha ' + String(index + 1).padStart(2, '0') + ' · ' + entry.percent + '% · ' + entry.payload.campaignName;
+          label.textContent = 'Item ' + String(index + 1).padStart(2, '0') + ' · ' + entry.percent + '% · ' + entry.payload.campaignName;
           rowHeader.append(label);
           if (['previewed', 'existing', 'preview_failed', 'preview_stale', 'previewing', 'pending'].includes(entry.state)) {
             const action = document.createElement('button');
@@ -7151,7 +7803,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
               : 'CPA não informado';
             const goal = validateHubCampaignConversionGoal(result, { input: entry.payload });
             const geoTarget = validateHubCampaignPositiveGeoTarget(result);
-            detail.textContent = 'Apta para criação · validateOnly aprovado · CPA ' + amount
+            detail.textContent = 'Validada individualmente pela API · validateOnly aprovado · CPA ' + amount
               + ' · orçamento ' + formatMoneyMicros(result.daily_budget_micros, result.account_currency)
               + ' · locais: ' + geoTarget.description + ' (' + geoTarget.positiveGeoTargetType + ')'
               + ' · meta personalizada: ' + goal.customConversionGoalName + ' · ação: ' + goal.conversionActionName
@@ -7177,7 +7829,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
               + (entry.diagnostic?.id ? ' · ' + describeRequestDiagnostic(entry.diagnostic, 'preview') : '');
             detail.classList.add('is-preview-error');
           } else if (entry.state === 'previewing') detail.textContent = 'Consulta em andamento. Se a página for atualizada, o último checkpoint será recuperado.';
-          else if (entry.state === 'pending') detail.textContent = 'Aguardando validação.';
+          else if (entry.state === 'pending') detail.textContent = 'Campos conferidos localmente; não validada individualmente pela API. Nome ainda não consultado no Google Ads. Confira URL e CPA na criação manual.';
           else detail.textContent = 'Aguardando tentativa de criação.';
           item.append(rowHeader, detail);
           const inspected = entry.goalInspectionResult;
@@ -7190,7 +7842,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
             apply.addEventListener('click', async () => {
               if (busy || entry.goalApplicationAttempted) return;
               const id = String(inspected.result.campaign.id || '');
-              if (!globalThis.confirm('Aplicar a meta personalizada da ação compra, com a ação Conversão compra off-line (upload), à campanha ' + entry.payload.campaignName + ' (ID ' + id + ')? As metas padrão de conversão desta campanha deixarão de ser usadas para lances. A campanha permanecerá pausada.')) return;
+              if (!await globalThis.HubDialogs.confirm('Aplicar a meta personalizada da ação compra, com a ação Conversão compra off-line (upload), à campanha ' + entry.payload.campaignName + ' (ID ' + id + ')? As metas padrão de conversão desta campanha deixarão de ser usadas para lances. A campanha permanecerá pausada.')) return;
               entry.goalApplicationAttempted = true; busy = true; renderCampaignResult(); updateControlState();
               try {
                 const verified = await applyExistingCampaignCustomGoal({...entry.payload, campaignId: id});
@@ -7207,6 +7859,10 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
             });
             item.append(apply);
           }
+          const auditKey = campaignAuditKey(entry.payload?.managerCustomerId, entry.payload?.customerId, entry.payload?.campaignName);
+          campaignResultColumns(item);
+          if (!auditTargets.has(auditKey)) auditTargets.set(auditKey, []);
+          auditTargets.get(auditKey).push(item);
           list.append(item);
         });
         accountCard.append(accountHeader, list);
@@ -7228,7 +7884,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
           const historyRow = document.createElement('div');
           historyRow.className = 'google-ads-campaign-result-row-header';
           const historyLabel = document.createElement('strong');
-          historyLabel.textContent = 'Campanha ' + String(historyIndex + 1).padStart(2, '0') + ' · '
+          historyLabel.textContent = 'Item ' + String(historyIndex + 1).padStart(2, '0') + ' · '
             + (saved.percent || '?') + '% · ' + (saved.accountName || saved.customerId);
           const historyAction = document.createElement('button');
           historyAction.type = 'button';
@@ -7265,14 +7921,15 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
         resultArea.append(history);
       }
     }
-    renderCampaignCreationAttemptAudit();
+    renderSavedCampaignColumns(auditTargets);
+    renderCampaignCreationAttemptAudit(auditTargets);
     const failedEntries = batchEntries.filter(entry => entry.state === 'failed');
     if (failedEntries.length) {
       const retry = document.createElement('button');
       retry.type = 'button';
       retry.className = 'btn primary';
       retry.textContent = 'Tentar novamente somente as ' + failedEntries.length + ' que falharam';
-      retry.disabled = busy;
+      retry.disabled = busy || batchEntries.some(entry => entry.state === 'uncertain');
       retry.addEventListener('click', () => { void retryFailedCampaigns(); });
       resultArea.append(retry);
     }
@@ -7316,6 +7973,12 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
         setStatus(unresolved.length ? 'Conferência concluída com ' + unresolved.length + ' campanha(s) ainda pendente(s). Consulte os detalhes antes de qualquer alteração.' : 'Metas e ações conferidas nas campanhas consultadas; as campanhas permanecem pausadas. A identificação do lote ainda precisa ser consolidada no navegador.', unresolved.length > 0);
       });
       resultArea.append(inspect);
+      if (previewId && activeDraftId && !activeCampaignBatchId && snapshotClient) {
+        const recover = document.createElement('button'); recover.type = 'button'; recover.className = 'btn';
+        recover.textContent = 'Recuperar campanhas confirmadas do lote'; recover.disabled = busy;
+        recover.addEventListener('click', () => { void recoverPartialCampaignBatch(); });
+        resultArea.append(recover);
+      }
       const diagnostic = document.createElement('button'); diagnostic.type = 'button'; diagnostic.className = 'btn';
       diagnostic.textContent = 'Teste temporário da meta · uma campanha'; diagnostic.disabled = busy;
       diagnostic.addEventListener('click', async () => {
@@ -7342,6 +8005,10 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     if (activeCampaignBatchUsesCsvWorkflow()) renderCampaignEuPoliticalDeclarationPanel();
     renderCampaignStatusBatch();
     renderDeliverySharedConfirmations();
+    try { renderPreviaReconciliacao({ document, container: resultArea, store: campaignBatchStore, destinationId: activeCampaignBatchId, readCurrent: () => loadGoogleAdsCampaignBatches(), storage: sessionStorage, locks: navigator.locks, confirmApply: () => confirmCopyReplacement('Associar o lote selecionado ao lote aberto e preservar o lote anterior nesta sessão? Esta ação não altera campanhas no Google Ads.', {title:'Associar lotes',confirmLabel:'Associar'}), onApplied: () => globalThis.location.reload() }); }
+    catch { const warning = document.createElement('p'); warning.textContent = 'Prévia de associação indisponível; os lotes foram preservados.'; resultArea.append(warning); }
+    try { renderHistoricoLotes({ document, container: resultArea, store: campaignBatchStore, destinationId: activeCampaignBatchId }); }
+    catch { const warning = document.createElement('p'); warning.textContent = 'Não foi possível ler o histórico de lotes; os registros foram preservados.'; resultArea.append(warning); }
     resultArea.hidden = false;
   }
 
@@ -7352,7 +8019,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     const pendingCampaigns = pendingAudienceExclusionCampaigns();
     if (!pendingCampaigns.length) return;
     const accountCount = new Set(pendingCampaigns.map(campaign => campaign.customerId)).size;
-    const confirmed = globalThis.confirm('Aplicar ' + audienceExclusionLabels.length + ' exclusões em ' + pendingCampaigns.length
+    const confirmed = await globalThis.HubDialogs.confirm('Aplicar ' + audienceExclusionLabels.length + ' exclusões em ' + pendingCampaigns.length
       + ' campanha(s), distribuídas em ' + accountCount + ' conta(s)? O Hub fará uma solicitação por campanha em sequência. Campanhas já confirmadas serão puladas; critérios já ativos serão reconhecidos pelo serviço. Todas continuarão pausadas.');
     if (!confirmed) return;
 
@@ -7439,12 +8106,13 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
         campaignName: String(entry.payload.campaignName || ''),
         accountName: String(entry.accountName || ''),
         percent: String(entry.percent ?? ''),
-        payloadFingerprint: String(entry.payloadFingerprint || ''),
+        payloadFingerprint: String(entry.payloadFingerprint || entry.currentPayloadFingerprint || ''),
         validatedAt: String(entry.resultValidatedAt || ''),
         state: ['pending', 'previewing', 'preview_failed', 'preview_stale'].includes(entry.state) ? entry.state : existing ? 'existing' : 'previewed',
         errorMessage: String(entry.errorMessage || ''),
         diagnostic: entry.diagnostic || null,
         creationAttempts: Array.isArray(entry.creationAttempts) ? entry.creationAttempts : [],
+        creationResolution: entry.creationResolution || null,
         previewResult: (entry.state === 'previewing' && !entry.previewPreviousState) || ['pending', 'preview_failed'].includes(entry.state) ? null : existing ? {
           resultType: 'existing',
           campaignName: String(result.campaign_name || ''),
@@ -7571,14 +8239,23 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       }
       const attempt = unresolvedAttempts[0];
       previewCreationAuditLegacyHistory = hasLegacyCampaignCreationHistory(attempt);
-      batchEntries = attempt.entries.map(saved => ({
-        payload: { managerCustomerId: saved.managerCustomerId, customerId: saved.customerId, campaignName: saved.campaignName },
-        accountName: saved.accountName, percent: saved.percent, state: 'uncertain', result: null,
-        errorMessage: 'A prévia estava vinculada a uma tentativa de criação; consulte o Google Ads para confirmar a situação.', diagnostic: null,
-        creationAttempts: saved.creationAttempts || [],
-      }));
+      const activeRecovery = attempt.entries.some(saved => saved.recoveryPayload?.initialStatus === 'ENABLED');
+      batchEntries = attempt.entries.map(saved => {
+        const attempts = saved.creationAttempts || [], last = attempts.at(-1);
+        const state = !activeRecovery ? 'uncertain' : last ? (last.state === 'failed' ? 'failed' : 'uncertain')
+          : saved.state === 'existing' ? 'existing' : saved.previewResult ? 'previewed' : 'pending';
+        return {
+          payload: saved.recoveryPayload || { managerCustomerId: saved.managerCustomerId, customerId: saved.customerId, campaignName: saved.campaignName },
+          accountName: saved.accountName, percent: saved.percent, state, result: null,
+          payloadFingerprint:saved.payloadFingerprint, currentPayloadFingerprint:saved.payloadFingerprint,
+          previewResult:storedPreviewResultToApi(saved.previewResult),
+          errorMessage: last?.errorMessage || (state === 'uncertain' ? 'A criação precisa ser conferida antes de qualquer repetição.' : ''), diagnostic: last?.diagnostic || null,
+          creationAttempts: attempts, creationResolution: saved.creationResolution || null,
+        };
+      });
       batchEntriesDraftId = draftId;
-      previewId = attempt.id; uncertain = true; completed = true; previewSnapshot = '';
+      previewId = attempt.id; previewFingerprint = attempt.payloadFingerprint;
+      uncertain = batchEntries.some(entry => entry.state === 'uncertain'); completed = true; previewSnapshot = '';
       renderCampaignResult(); updateControlState();
       setStatus('Tentativa recuperada do navegador. As campanhas precisam ser conferidas antes de qualquer nova criação.', true);
       return true;
@@ -7664,7 +8341,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
               ? 'Resultado salvo em ' + localDateLabel(saved.validatedAt || latest.validatedAt) + '. Os dados da campanha mudaram; este resultado é apenas histórico e não libera criação.'
               : saved?.errorMessage || '',
           diagnostic: saved?.diagnostic || null,
-          creationAttempts: saved?.creationAttempts || [],
+          creationAttempts: saved?.creationAttempts || [], creationResolution: saved?.creationResolution || null,
           resultValidatedAt: saved?.validatedAt || latest.validatedAt,
         };
       });
@@ -7731,7 +8408,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
             : 'A página foi atualizada durante esta consulta. Tente novamente apenas esta campanha.'
           : saved.errorMessage,
         diagnostic: saved.diagnostic || null,
-        creationAttempts: saved.creationAttempts || [],
+        creationAttempts: saved.creationAttempts || [], creationResolution: saved.creationResolution || null,
         resultValidatedAt: saved.validatedAt || reusable.validatedAt,
       };
     });
@@ -7745,7 +8422,10 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     const pendingCount = batchEntries.filter(entry => entry.state === 'pending').length;
     const failedCount = batchEntries.filter(entry => entry.state === 'preview_failed').length;
     const completedCount = batchEntries.length - pendingCount - failedCount;
-    setStatus('Progresso recuperado do navegador · ' + completedCount + ' de ' + batchEntries.length + ' resultados salvos · ' + pendingCount + ' aguardando · ' + failedCount + ' para tentar novamente. Nenhuma chamada nova foi feita. A recuperação exige estes mesmos campos, contas e sequência; o servidor revalida antes de criar ou alterar públicos.', false);
+    const representativeComplete = samplingPlan(batchEntries).complete;
+    setStatus(representativeComplete
+      ? 'Validação representativa recuperada: ' + completedCount + ' resultado(s) da API · ' + pendingCount + ' campanha(s) sem validação individual. Nenhuma nova consulta foi feita; a criação será manual.'
+      : 'Progresso recuperado do navegador · ' + completedCount + ' de ' + batchEntries.length + ' resultados salvos · ' + pendingCount + ' sem validação individual · ' + failedCount + ' para tentar novamente. Nenhuma nova consulta foi feita.', false);
     renderCampaignResult();
     return true;
   }
@@ -7879,6 +8559,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
 
   function refreshDraftPicker() {
     if (!draftPicker) return;
+    renderCopyFdpTimes();
     draftPicker.replaceChildren();
     const drafts = [...draftStore.drafts].sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
     const batches = [...campaignBatchStore.batches]
@@ -7981,11 +8662,14 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
   function savedHubCampaignsForRecovery() {
     const campaigns = new Map();
     for (const batch of campaignBatchStore.batches || []) {
+      if (activeCampaignBatchId && batch.id !== activeCampaignBatchId) continue;
       for (const campaign of batch.campaigns || []) {
         const manager = String(campaign.managerCustomerId || '').replace(/\D/g, '');
         const account = String(campaign.customerId || '').replace(/\D/g, '');
         const id = String(campaign.campaignId || '');
-        if (campaign.source !== 'created' || !['PAUSED', 'ENABLED'].includes(campaign.status)
+        if (!['created', 'existing'].includes(campaign.source)
+            || (campaign.source === 'existing' && batch.id !== activeCampaignBatchId)
+            || !['PAUSED', 'ENABLED'].includes(campaign.status)
             || !/^\d{10}$/.test(manager) || !/^\d{10}$/.test(account)
             || !/^[1-9]\d{0,19}$/.test(id) || !String(campaign.campaignName || '').trim()) continue;
         campaigns.set(manager + ':' + account + ':' + id, campaign);
@@ -8045,7 +8729,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       if (savedCampaigns.length) setCampaignBatchStatus('As campanhas salvas nos lotes já estão vinculadas à base local; não é necessário repetir a ação.', false);
       return;
     }
-    if (!globalThis.confirm('Vincular ' + campaigns.length + ' campanha(s) confirmada(s) dos lotes salvos à base local?\n\nA ação usa somente IDs, nomes, contas e capturas já guardados neste navegador. Não consulta nem consome cota da Google Ads API.')) return;
+    if (!await globalThis.HubDialogs.confirm('Vincular ' + campaigns.length + ' campanha(s) confirmada(s) dos lotes salvos à base local?\n\nA ação usa somente IDs, nomes, contas e capturas já guardados neste navegador. Não consulta nem consome cota da Google Ads API.')) return;
     hubCampaignRecoveryBusy = true;
     void refreshHubCampaignRecovery();
     setCampaignBatchStatus('Vinculando campanhas e capturas já salvas à base local…');
@@ -8070,14 +8754,14 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
   hubCampaignRecoveryButton.addEventListener('click', () => { void registerSavedHubCampaigns(); });
 
   function labelForCampaignBatch(batch) {
-    const firstName = batch.campaigns[0]?.campaignName || 'Campanhas';
-    const deliverySource = campaignDeliverySourceForBatch(batch);
-    const sourcePlatform = String(deliverySource?.platformCode || '').trim().toUpperCase();
-    const namedPlatform = parseGoogleAdsCampaignName(firstName).platformCode;
-    const platformMarker = ['CB', 'GM'].includes(sourcePlatform) && namedPlatform !== sourcePlatform
-      ? ' · ' + sourcePlatform : '';
+    const parsed = batch.campaigns.map(campaign => parseGoogleAdsCampaignName(campaign.campaignName));
+    const products = [...new Set(parsed.filter(item => item.ok).map(item => item.product))];
+    const allIdentified = parsed.length > 0 && parsed.every(item => item.ok);
+    const product = allIdentified && products.length === 1 ? products[0] : allIdentified && products.length > 1 ? 'Produtos diversos' : 'Campanhas';
+    const tags = [...new Set(parsed.filter(item => item.ok).map(item => [item.platformCode, item.biddingModelCode, item.geoTargetingMode === 'WORLD' ? 'WORLD' : item.countries.join('/')].filter(Boolean).join('-')))];
+    const context = allIdentified && tags.length === 1 ? ' · ' + tags[0] : '';
     return localDateLabel(batch.createdAt) + ' · ' + batch.campaigns.length + ' campanha(s)'
-      + (batch.source === 'associated' ? ' · associado' : '') + platformMarker + ' · ' + firstName.slice(0, 58);
+      + (batch.source === 'associated' ? ' · associado' : '') + ' · ' + product + context;
   }
 
   function campaignAssociationKey(campaign) {
@@ -8207,6 +8891,8 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
   function openCampaignAssociationDialog() {
     if (!campaignAssociationDialog || campaignAssociationBusy) return;
     clearCampaignAssociationResults();
+    campaignAssociationDestination.querySelector('option[value="open"]').disabled = !activeCampaignBatchId;
+    campaignAssociationDestination.value = activeCampaignBatchId ? 'open' : 'new';
     campaignAssociationProduct.value = campaignProductForFinalUrl();
     const accounts = campaignAssociationAccountChoices();
     renderCampaignAssociationAccounts(accounts);
@@ -8297,9 +8983,13 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
         return;
       }
     }
+    const directBatchId = campaignAssociationDestination.value === 'open' ? activeCampaignBatchId : '';
+    if (campaignAssociationDestination.value === 'open' && !directBatchId) { setCampaignAssociationStatus('Abra um lote antes de associar a campanha a ele.', true); return; }
+    if (directBatchId && selected.length !== 1) { setCampaignAssociationStatus('Associe uma campanha por vez ao lote aberto.', true); return; }
+    if (directBatchId && !campaignBatchFormSnapshotForCampaigns(selected, activeCampaignBatchFormSnapshot)) { setCampaignAssociationStatus('A campanha não corresponde à preparação do lote aberto.', true); return; }
     const accountLabels = [...new Set(selected.map(item => item.accountName || item.customerId))];
-    if (!globalThis.confirm('Associar ' + selected.length + ' campanha(s) existentes de “' + campaignAssociationProduct.value.trim()
-      + '” em ' + accountLabels.length + ' conta(s)? O Hub fará uma conferência de leitura por conta e salvará um novo lote neste navegador. Nenhuma campanha será criada ou alterada.')) return;
+    if (!await globalThis.HubDialogs.confirm('Associar ' + selected.length + ' campanha(s) existentes de “' + campaignAssociationProduct.value.trim()
+      + '” em ' + accountLabels.length + ' conta(s)? O Hub fará uma conferência de leitura por conta e ' + (directBatchId ? 'acrescentará a campanha ao lote aberto' : 'salvará um novo lote') + ' neste navegador. Nenhuma campanha será criada ou alterada.')) return;
     if (!saveDraftNow()) {
       setCampaignAssociationStatus('Não foi possível salvar a análise atual. O lote não foi associado.', true);
       return;
@@ -8318,6 +9008,8 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     const verifiedCampaigns = [];
     try {
       const latestStore = loadGoogleAdsCampaignBatches();
+      const directBaseline = directBatchId ? JSON.stringify(latestStore) : '';
+      if (directBatchId && !latestStore.batches.some(batch => batch.id === directBatchId)) throw new Error('O lote aberto não está mais disponível.');
       const savedKeys = savedCampaignAssociationKeys(latestStore);
       if (selected.some(candidate => savedKeys.has(campaignAssociationKey(candidate)))) {
         throw new Error('Uma ou mais campanhas já foram associadas a outro lote neste navegador. Busque novamente para atualizar a lista.');
@@ -8360,6 +9052,26 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
         });
       }
       if (verifiedCampaigns.length !== selected.length) throw new Error('A conferência não cobriu todas as campanhas selecionadas. Nenhum lote foi salvo.');
+      if (directBatchId) {
+        if (!navigator.locks?.request) throw new Error('O controle de gravação do lote não está disponível.');
+        await navigator.locks.request('hub-google-ads-cpa-expansion:' + directBatchId, async () => {
+          const current = loadGoogleAdsCampaignBatches();
+          if (activeCampaignBatchId !== directBatchId || JSON.stringify(current) !== directBaseline) throw new Error('Os lotes mudaram durante a conferência; atualize e tente novamente.');
+          if (savedCampaignAssociationKeys(current).has(campaignAssociationKey(verifiedCampaigns[0]))) throw new Error('A campanha já pertence a um lote.');
+          campaignBatchStore = appendGoogleAdsCampaignToBatch(directBatchId, verifiedCampaigns[0]);
+        });
+        if (typeof campaignAssociationDialog.close === 'function') campaignAssociationDialog.close();
+        else campaignAssociationDialog.removeAttribute('open');
+        openSavedCampaignBatch(directBatchId, { alreadySaved: true });
+        let notice = '';
+        if (onRegisterSavedHubCampaigns) {
+          try { const registered = await onRegisterSavedHubCampaigns(verifiedCampaigns); notice = registered?.conflicts?.length ? ' Vínculo na base de análises pendente: ' + registered.conflicts[0] : ' Vínculo na base de análises concluído.'; }
+          catch (error) { notice = ' Vínculo na base de análises pendente: ' + (error?.message || 'erro local') + '.'; }
+        } else notice = ' Vínculo na base de análises indisponível nesta tela.';
+        void refreshHubCampaignRecovery();
+        setCampaignBatchStatus('Campanha existente associada ao lote original.' + notice, notice.includes('pendente') || notice.includes('indisponível'));
+        return;
+      }
       const now = new Date().toISOString();
       const firstKey = verifiedCampaigns[0].customerId + ':' + verifiedCampaigns[0].campaignId;
       const batchId = createCampaignBatchId();
@@ -8389,7 +9101,19 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       if (typeof campaignAssociationDialog.close === 'function') campaignAssociationDialog.close();
       else campaignAssociationDialog.removeAttribute('open');
       openSavedCampaignBatch(batchId);
-      setCampaignBatchStatus(verifiedCampaigns.length + ' campanha(s) existente(s) associada(s) e salvas em um novo lote neste navegador.');
+      let registrationNotice = '';
+      if (onRegisterSavedHubCampaigns) {
+        try {
+          const registration = await onRegisterSavedHubCampaigns(verifiedCampaigns);
+          registrationNotice = registration?.conflicts?.length
+            ? ' Vínculo na base de análises pendente: ' + registration.conflicts[0]
+            : ' Vínculo na base de análises concluído.';
+        } catch (error) {
+          registrationNotice = ' Vínculo na base de análises pendente: ' + (error?.message || 'erro local') + '. Use a recuperação de vínculos.';
+        }
+      } else registrationNotice = ' Vínculo na base de análises indisponível nesta tela.';
+      void refreshHubCampaignRecovery();
+      setCampaignBatchStatus(verifiedCampaigns.length + ' campanha(s) existente(s) associada(s) e salvas em um novo lote neste navegador.' + registrationNotice, registrationNotice.includes('pendente') || registrationNotice.includes('indisponível'));
     } catch (error) {
       setCampaignAssociationStatus(error?.message || 'Não foi possível conferir e associar as campanhas. Nenhum lote novo foi salvo.', true);
     } finally {
@@ -8415,7 +9139,6 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
   function saveActiveCampaignBatch(campaigns = createdCampaigns, {buildOnly = false} = {}) {
     if (centralBatch && !buildOnly) { setCampaignBatchStatus('A gravação de lotes centrais ainda está em integração.', true); return false; }
     if (!activeCampaignBatchId || !Array.isArray(campaigns) || !campaigns.length) return true;
-    if (campaignBatchChangedInOtherTab) { setCampaignBatchStatus('O armazenamento de lotes mudou em outra aba. Recarregue esta tela antes de salvar.', true); return false; }
     if (cpaExpansionBlocked()) { setCampaignBatchStatus('Conclua a ampliação antes de alterar o lote.', true); return false; }
     const now = new Date().toISOString();
     let existing;
@@ -8531,12 +9254,11 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       };
       if (buildOnly) return nextBatch;
       campaignBatchStore = saveGoogleAdsCampaignBatch(nextBatch);
+      if (campaignDeliverySource?.deliveryId) enqueueCompactCampaignBatchSummary(nextBatch);
       campaignBatchStorageError = '';
       refreshCampaignBatchPicker();
       const contextSaved = rememberCampaignCreationContext('batch', activeCampaignBatchId);
-      setCampaignBatchStatus(contextSaved
-        ? 'Lote salvo neste navegador · atualizado em ' + localDateLabel(now) + '.'
-        : activeCampaignContextStorageError + ' O lote foi salvo, mas a tela pode não retomá-lo automaticamente após um refresh.', !contextSaved);
+      setCampaignBatchStatus('Detalhes do lote disponíveis somente nesta aba · atualizados em ' + localDateLabel(now) + '. Atualizar ou fechar a tela descarta esses detalhes.');
       return true;
     } catch (error) {
       campaignBatchStorageError = error.message || 'Não foi possível salvar este lote neste navegador.';
@@ -8545,21 +9267,89 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     }
   }
 
-  async function saveCentralCampaignBatch(campaigns = createdCampaigns) {
-    if (!centralBatch) return saveActiveCampaignBatch(campaigns);
-    if (!activeCampaignBatchId || !Array.isArray(campaigns) || !campaigns.length) return true;
+  async function saveCompactCampaignBatchSummary(batch = campaignBatchStore.batches.find(item=>item.id===activeCampaignBatchId)) {
+    const deliveryId = String(campaignDeliverySource?.deliveryId || '').trim();
+    if (!deliveryId || !batch?.id || !Array.isArray(batch.campaigns) || !batch.campaigns.length) return true;
+    if (!batchSummaryClient) {
+      setCampaignBatchStatus('Campanhas criadas, mas o resumo mínimo da entrega não foi salvo: a ponte de escrita SQLite não está habilitada.', true);
+      return false;
+    }
     try {
-      const previous = campaignBatchStore.batches.find(item => item.id === activeCampaignBatchId);
-      const fresh = await centralBatch.bridge.read();
-      const latest = fresh.batches.find(item => item.id === activeCampaignBatchId);
-      if (JSON.stringify(previous) !== JSON.stringify(latest)) throw new Error('O lote mudou; recarregue antes de salvar.');
-      campaignBatchStore = fresh;
-      const candidate = saveActiveCampaignBatch(campaigns, {buildOnly:true});
-      if (!candidate) return false;
-      const saved = await centralBatch.bridge.saveSnapshot(candidate);
-      campaignBatchStore = {...fresh, batches:[...fresh.batches.filter(item=>item.id!==saved.id),saved]};
-      refreshCampaignBatchPicker(); setCampaignBatchStatus('Lote salvo na base central.'); return true;
-    } catch(error) { setCampaignBatchStatus(error.message || 'Não foi possível salvar o lote central.', true); return false; }
+      const previous = await batchSummaryClient.read(deliveryId);
+      const shared = sharedStepStatus(batch);
+      const notApplicable = audienceStepsNotApplicable(batch);
+      const compactCampaigns = batch.campaigns
+        .filter(campaign => /^\d{10}$/.test(String(campaign?.customerId || '')) && /^[1-9]\d{0,19}$/.test(String(campaign?.campaignId || '')))
+        .map(campaign => ({
+          ...(campaign.managerCustomerId ? {managerCustomerId: String(campaign.managerCustomerId)} : {}),
+          customerId: String(campaign.customerId || ''),
+          campaignId: String(campaign.campaignId || ''),
+        }));
+      const campaignSetMatches = previous.summary?.batchId === batch.id
+        && JSON.stringify(previous.summary.campaigns.map(campaign=>campaign.customerId+':'+campaign.campaignId).sort())
+          === JSON.stringify(compactCampaigns.map(campaign=>campaign.customerId+':'+campaign.campaignId).sort());
+      const presenceDerived = batch.campaigns.every(campaignDeliverySettingsVerified);
+      const presencePreviouslyConfirmed = campaignSetMatches
+        && ['confirmed','complete'].includes(previous.summary?.steps?.presence);
+      const steps = {
+        presence: presenceDerived || presencePreviouslyConfirmed ? 'confirmed' : 'pending',
+        images: shared.images ? 'complete' : 'pending',
+        sitelinks: shared.sitelinks ? 'complete' : 'pending',
+        targeting: notApplicable ? 'not_applicable' : shared.targeting ? 'complete' : 'pending',
+        exclusions: notApplicable ? 'not_applicable' : shared.exclusions ? 'complete' : 'pending',
+      };
+      const summary = {
+        schemaVersion: 1,
+        deliveryId,
+        batchId: batch.id,
+        campaigns: compactCampaigns,
+        steps,
+        updatedAt: new Date().toISOString(),
+      };
+      if (!summary.campaigns.length) return true;
+      if (previous.summary && JSON.stringify({campaigns:previous.summary.campaigns,steps:previous.summary.steps})
+          === JSON.stringify({campaigns:summary.campaigns,steps:summary.steps})) return true;
+      await batchSummaryClient.save(summary, previous);
+      return true;
+    } catch (error) {
+      setCampaignBatchStatus('Campanhas criadas, mas o resumo mínimo da entrega não foi salvo: ' + (error?.message || 'falha na gravação SQLite') + '. Os dados legados foram preservados.', true);
+      return false;
+    }
+  }
+
+  function enqueueCompactCampaignBatchSummary(batch) {
+    if (!batchSummaryClient || !campaignDeliverySource?.deliveryId) return compactBatchSummaryWriteQueue;
+    compactBatchSummaryWriteQueue = compactBatchSummaryWriteQueue
+      .then(() => saveCompactCampaignBatchSummary(batch))
+      .catch(error => {
+        setCampaignBatchStatus('Não foi possível atualizar o resumo mínimo da entrega: ' + (error?.message || 'falha na gravação SQLite') + '.', true);
+        return false;
+      });
+    return compactBatchSummaryWriteQueue;
+  }
+
+  async function saveCentralCampaignBatch(campaigns = createdCampaigns) {
+    if (!activeCampaignBatchId || !Array.isArray(campaigns) || !campaigns.length) return true;
+    if (centralBatch) {
+      try {
+        const previous = campaignBatchStore.batches.find(item => item.id === activeCampaignBatchId);
+        const fresh = await centralBatch.bridge.read();
+        const latest = fresh.batches.find(item => item.id === activeCampaignBatchId);
+        if (JSON.stringify(previous) !== JSON.stringify(latest)) throw new Error('O lote mudou; recarregue antes de salvar.');
+        campaignBatchStore = fresh;
+        const candidate = saveActiveCampaignBatch(campaigns, {buildOnly:true});
+        if (!candidate) return false;
+        const saved = await centralBatch.bridge.saveSnapshot(candidate);
+        campaignBatchStore = {...fresh, batches:[...fresh.batches.filter(item=>item.id!==saved.id),saved]};
+        refreshCampaignBatchPicker();
+      } catch(error) { setCampaignBatchStatus(error.message || 'Não foi possível salvar o lote central.', true); return false; }
+    } else if (!saveActiveCampaignBatch(campaigns)) return false;
+    const summarySaved = batchSummaryClient
+      ? await enqueueCompactCampaignBatchSummary(campaignBatchStore.batches.find(item=>item.id===activeCampaignBatchId))
+      : await saveCompactCampaignBatchSummary(campaignBatchStore.batches.find(item=>item.id===activeCampaignBatchId));
+    if (!summarySaved) return true;
+    if (centralBatch) setCampaignBatchStatus('Lote e resumo mínimo salvos na base central.');
+    return true;
   }
 
   function clearActiveCampaignBatchView() {
@@ -8575,6 +9365,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     activeCampaignBatchCreatedAt = '';
     campaignStatusLog = null;
     activeCampaignBatchSitelinks = [];
+    renderDraftSitelinks();
     activeCampaignBatchNegativeKeywords = { inputText: '', preview: null, result: null, updatedAt: '' };
     activeCampaignBatchPositiveKeywords = { inputText: '', preview: null, result: null, updatedAt: '' };
     campaignBatchNegativeKeywordsMessage = '';
@@ -8618,15 +9409,13 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     refreshCampaignBatchPicker();
     renderCampaignResult();
     updateControlState();
-    setStatus('Lote fechado. O histórico continua salvo neste navegador e a análise atual pode ser editada.');
+    setStatus('Lote fechado nesta sessão. O resumo essencial da Entrega permanece no SQLite; os detalhes deste lote não serão recuperados após atualizar ou fechar a tela.');
     const contextSaved = rememberCampaignCreationContext('new');
-    setCampaignBatchStatus(contextSaved
-      ? 'Lote fechado · continua salvo neste navegador e pode ser reaberto pelo seletor.'
-      : activeCampaignContextStorageError + ' O lote continua salvo, mas a tela pode não retomar esta escolha após um refresh.', !contextSaved);
+    setCampaignBatchStatus('Lote fechado nesta sessão · os detalhes podem ser reabertos somente enquanto esta aba permanecer aberta.');
     void restoreSavedPreview(activeDraftId);
   }
 
-  function openSavedCampaignBatch(batchId) {
+  function openSavedCampaignBatch(batchId, { alreadySaved = false } = {}) {
     if (centralDraft) { setCampaignBatchStatus('A abertura de lotes centrais ainda não está disponível.', true); return; }
     if (busy) return;
     if (batchId === '__none__') {
@@ -8638,7 +9427,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       return;
     }
     saveAudienceStateForCurrentCampaign();
-    if (!saveActiveCampaignBatch()) {
+    if (!alreadySaved && !saveActiveCampaignBatch()) {
       refreshCampaignBatchPicker();
       return;
     }
@@ -8650,6 +9439,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       return;
     }
     clearCampaignImageBatchPreviews();
+    resumeOriginalBatch = false;
     activeCampaignBatchId = batch.id;
     activeCampaignBatchCreatedAt = batch.createdAt;
     const latestLegacyActivationAt = batch.campaigns
@@ -8713,6 +9503,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     }
     activeCampaignBatchFormSnapshot = formSnapshot;
     activeCampaignBatchSitelinks = Array.isArray(batch.sitelinks) ? batch.sitelinks.map(link => ({ ...link })) : [];
+    renderDraftSitelinks();
     imageUploadConfirmed = batch.imageUploadConfirmed === true;
     imageUploadConfirmedAccountIds = Array.isArray(batch.imageUploadConfirmedAccountIds)
       ? batch.imageUploadConfirmedAccountIds.filter(accountId => /^\d{10}$/.test(String(accountId)))
@@ -8783,10 +9574,8 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     renderCampaignResult();
     updateControlState();
     const accountCount = new Set(batch.campaigns.map(campaign => String(campaign.customerId || '').replace(/\D/g, '')).filter(Boolean)).size;
-    const referenceName = createdCampaign?.campaignName || createdCampaigns[0]?.campaignName || '';
     setCampaignBatchStatus((batch.source === 'associated' ? 'Campanhas existentes selecionadas' : 'Lote selecionado do armazenamento local') + ' · '
       + batch.campaigns.length + ' campanha(s) em ' + accountCount + ' conta(s)'
-      + (referenceName ? ' · campanha de referência: ' + referenceName : '')
       + (activeCampaignBatchFormRestored ? ' · configurações do lote recuperadas' : ' · campos de criação não recuperados')
       + '. Campanhas não serão recriadas; as ações disponíveis podem ser retomadas neste lote.', false);
     if (!rememberCampaignCreationContext('batch', batch.id)) {
@@ -8814,6 +9603,8 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
         values[name].push(control.value);
       } else values[name] = control.value;
     }
+    values.__hub_copy_headline_active = copySelection('headline');
+    values.__hub_copy_description_active = copySelection('description');
     values.__hub_keyword_per_line = true;
     values.__hub_discount_value_source = discountValueField.dataset.discountValueSource || '';
     values.__hub_daily_budget_source = form.elements.namedItem('daily_budget').dataset.budgetSource || '';
@@ -8825,6 +9616,8 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     values.__hub_promotion_target_source = promotionTargetSource;
     values.__hub_promotion_target_auto_value = promotionTargetAutoValue;
     values.__hub_sitelinks = pendingDraftSitelinks.map(link => ({ ...link }));
+    values.__hub_copy_translations = {...copyTranslations};
+    values.__hub_copy_fdp_promotion_missing = copyFdpPromotionMissing;
     values.__hub_campaign_delivery_source = campaignDeliverySource
       ? JSON.parse(JSON.stringify(campaignDeliverySource))
       : null;
@@ -8904,9 +9697,9 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       draftForce = false;
       refreshDraftPicker();
       const contextSaved = rememberCampaignCreationContext('draft', id);
-      setDraftStatus(contextSaved
-        ? (isPresellPreparationDraft({ values }) ? 'Dados da Pre-Sell salvos neste navegador · ' + localDateLabel(now) : 'Salvo neste navegador · ' + localDateLabel(now))
-        : activeCampaignContextStorageError + ' O rascunho foi salvo, mas a tela pode não retomá-lo automaticamente após um refresh.', !contextSaved);
+      setDraftStatus(isPresellPreparationDraft({ values })
+        ? 'Dados da preparação disponíveis somente nesta aba · ' + localDateLabel(now) + '.'
+        : 'Formulário mantido somente nesta aba · ' + localDateLabel(now) + '. Atualizar ou fechar a tela descarta os dados.');
       return true;
     } catch (error) {
       setDraftStatus(error.message || 'Não foi possível salvar a análise neste navegador.', true);
@@ -8924,6 +9717,8 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
   }
 
   function applyDraftValues(values = {}) {
+    copyFdpPromotionMissing = values.__hub_copy_fdp_promotion_missing === true;
+    copyTranslations=values.__hub_copy_translations && typeof values.__hub_copy_translations==='object' && !Array.isArray(values.__hub_copy_translations) ? Object.fromEntries(Object.entries(values.__hub_copy_translations).filter(([key,value])=>typeof value==='string' && key && value.trim())) : {};
     const savedCpaVariants = Array.isArray(values.__hub_cpa_variants)
       ? values.__hub_cpa_variants.map(Number).filter(Number.isFinite)
       : Array.isArray(values.cpa_variant)
@@ -8934,13 +9729,14 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     deliveryBrandBiddingOverride = values.__hub_delivery_brand_bidding_override === true;
     const savedDeliveryCpa=values.__hub_delivery_cpa;
     const legacyBase=Number(values.source_target_cpa_percent);
-    deliveryCpaStart=deliveryCpaLevels(savedDeliveryCpa?.start).length?Number(savedDeliveryCpa.start):deliveryCpaLevels(legacyBase).length?legacyBase:40;
+    deliveryCpaStart=deliveryCpaLevels(savedDeliveryCpa?.start).length?Number(savedDeliveryCpa.start):deliveryCpaLevels(legacyBase).length?legacyBase:30;
     const savedDeliveryLevels=Array.isArray(savedDeliveryCpa?.selected)?savedDeliveryCpa.selected:[deliveryCpaStart,...savedCpaVariants];
     deliveryCpaSelections=new Set(savedDeliveryLevels.map(Number).filter(value=>deliveryCpaLevels(deliveryCpaStart).includes(value)));
     if(!deliveryCpaSelections.size)deliveryCpaSelections.add(deliveryCpaStart);
     deliveryAutoName=String(savedDeliveryCpa?.autoName||'');deliveryAutoCpa=String(savedDeliveryCpa?.autoCpa||'');
     activePresellCampaignHandoff = validateGoogleAdsPresellCampaignHandoff(values.__hub_presell_campaign_handoff);
     pendingDraftSitelinks = normalizeDraftSitelinks(values.__hub_sitelinks);
+    renderDraftSitelinks();
     form.reset();
     clickBankKeywordSources = mergeCampaignDeliveryKeywordSource(clickBankKeywordSources);
     renderClickBankKeywordSources('');
@@ -8971,6 +9767,8 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
         else if (typeof value === 'string') control.value = value;
       });
     }
+    setCopySelection('headline', values.__hub_copy_headline_active);
+    setCopySelection('description', values.__hub_copy_description_active);
     const suffixField = form.elements.namedItem('final_url_suffix');
     try { suffixField.value = ensureGoogleAdsCampaignIdUrlParameter(suffixField.value); }
     catch { /* Preserve a saved conflicting value; validation explains how to fix it before preview. */ }
@@ -8986,6 +9784,8 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       : dailyBudgetField.value.trim() && dailyBudgetField.value.trim() !== '100' ? 'manual' : '';
     const euPoliticalAdvertisingField = form.elements.namedItem('contains_eu_political_advertising');
     if (!euPoliticalAdvertisingField.value) euPoliticalAdvertisingField.value = 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING';
+    form.elements.namedItem('promotion_enabled').checked = typeof values.promotion_enabled === 'boolean' ? values.promotion_enabled : Boolean(String(values.discount_value || '').trim());
+    syncPromotionRequiredFields();
     const savedDiscountSource = values.__hub_discount_value_source;
     discountValueField.dataset.discountValueSource = ['copy', 'copy-metadata'].includes(savedDiscountSource)
       ? savedDiscountSource
@@ -9013,6 +9813,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     renderCpaVariantOptions({ selectedPercents: savedCpaVariants });
     clearPreview({ preserveStoredPreview: true });
     restoringDraft = false;
+    renderCopyTranslations();
     draftDirty = false;
     draftForce = false;
     if(campaignDeliverySource)renderCpaVariantOptions();
@@ -9052,15 +9853,17 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
   function resetForNewDraft() {
     restoringDraft = true;
     pendingDraftSitelinks = [];
+    renderDraftSitelinks();
     pendingClickBankOfferKeyRestore = '';
     campaignDeliverySource = null;
-    deliveryCpaStart=40;deliveryCpaSelections=new Set([40]);deliveryAutoName='';deliveryAutoCpa='';deliveryQuoteRequested=false;
+    deliveryCpaStart=30;deliveryCpaSelections=new Set([30]);deliveryAutoName='';deliveryAutoCpa='';deliveryQuoteRequested=false;
     activePresellCampaignHandoff = null;
     finalUrlSource = '';
     finalUrlAutoValue = '';
     promotionTargetSource = '';
     promotionTargetAutoValue = '';
     form.reset();
+    setCopySelection('headline'); setCopySelection('description');
     updateCampaignDeliveryGeoField();
     clickBankKeywordSources = mergeCampaignDeliveryKeywordSource(clickBankKeywordSources);
     renderClickBankKeywordSources('');
@@ -9195,6 +9998,13 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       setStatus('A transferência da Pre-Sell não está disponível neste navegador. Volte à Ficha e Presell e envie os dados novamente.', true);
       return false;
     }
+    if (!deferAcknowledgement && payload.sourceJobId) {
+      const current = readSelectedGoogleAdsPresellCampaignHandoff({ jobId: payload.sourceJobId });
+      if (!current.ok || current.fingerprint !== googleAdsPresellCampaignHandoffFingerprint(payload)) {
+        setStatus('A hospedagem ou as URLs mudaram após o envio. Volte à Pré-sell, confira os destinos e envie novamente.', true);
+        return false;
+      }
+    }
     if (!directory?.accounts?.length) {
       setStatus('A transferência está aguardando a lista local de MCCs e contas. Atualize ou carregue essa lista; abrir a transferência não consulta a Google Ads API.', false, false, true);
       return false;
@@ -9263,7 +10073,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     try {
       const {payload} = await centralHandoffClient.read(id);
       const deliveryId = new URLSearchParams(window.location.search).get('campaign_delivery_id') || '';
-      const delivery = deliveryId ? await centralHandoffClient.readDeliveryForHandoff(payload, deliveryId) : null;
+      const delivery = await centralHandoffClient.readDeliveryForHandoff(payload, deliveryId);
       if (!receivePresellHandoff(id, payload, true)) return false;
       if (delivery && !receiveCampaignDeliveryContext(deliveryId, delivery, {preserveFields:true})) return false;
       await centralHandoffClient.acknowledge(payload);
@@ -9295,8 +10105,18 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
 
   let centralDeliveryPending = false;
   async function restoreCentralHandoffForDelivery(id) {
-    if (!centralHandoffClient || !id || activePresellCampaignHandoff || activeCampaignBatchId) return;
+    if (!centralHandoffClient || !id || activeCampaignBatchId) return;
     try {
+      if (activePresellCampaignHandoff) {
+        const current = activePresellCampaignHandoff;
+        if (current.campaignDeliveryId === id) return;
+        await centralHandoffClient.readDeliveryForHandoff(current, id);
+        if (activePresellCampaignHandoff !== current || campaignDeliverySource?.deliveryId !== id || activeCampaignBatchId) return;
+        activePresellCampaignHandoff = { ...current, campaignDeliveryId: id };
+        updateFinalUrlFromPreSell(); renderCampaignTargetSummary(); renderCpaVariantOptions();
+        scheduleDraftSave({force:true});
+        return;
+      }
       const handoff = await centralHandoffClient.readSelectedHandoffForDelivery(id);
       if (!handoff || activePresellCampaignHandoff || campaignDeliverySource?.deliveryId !== id || activeCampaignBatchId) return;
       if (!matchesGoogleAdsProductPhrase(handoff.product, campaignDeliverySource.productName)) return;
@@ -9346,8 +10166,8 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     }
     if (activeDraftId && campaignDeliverySource?.deliveryId === queryId) {
       const refreshedSource = campaignDeliveryKeywordSource(delivery);
-      if (refreshedSource && campaignDeliverySource.geoTargetingMode !== refreshedSource.geoTargetingMode) {
-        campaignDeliverySource = { ...campaignDeliverySource, geoTargetingMode: refreshedSource.geoTargetingMode, countries: refreshedSource.countries };
+      if (refreshedSource && (campaignDeliverySource.geoTargetingMode !== refreshedSource.geoTargetingMode || campaignDeliverySource.geographyPlan !== refreshedSource.geographyPlan)) {
+        campaignDeliverySource = { ...campaignDeliverySource, geoTargetingMode: refreshedSource.geoTargetingMode, geographyPlan: refreshedSource.geographyPlan, countries: refreshedSource.countries };
         const refreshedCountryField = form.elements.namedItem('geo_target_country_codes');
         refreshedCountryField.value = refreshedSource.geoTargetingMode === 'WORLD' ? '' : refreshedSource.countries.join(', ');
         updateCampaignDeliveryGeoField();
@@ -9375,7 +10195,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       return false;
     }
 
-    if(campaignDeliverySource?.deliveryId!==delivery.id){deliveryCpaStart=40;deliveryCpaSelections=new Set([40]);deliveryAutoName='';deliveryAutoCpa='';deliveryQuoteRequested=false;deliveryBrandBiddingOverride=false;}
+    if(campaignDeliverySource?.deliveryId!==delivery.id){deliveryCpaStart=30;deliveryCpaSelections=new Set([30]);deliveryAutoName='';deliveryAutoCpa='';deliveryQuoteRequested=false;deliveryBrandBiddingOverride=false;}
     campaignDeliverySource = campaignDeliveryKeywordSource(delivery);
     updateCampaignDeliveryGeoField();
     const selectedOfferKey = campaignDeliverySource ? keywordSourceKey(campaignDeliverySource) : clickBankOfferSelect.value || pendingClickBankOfferKeyRestore || '';
@@ -9430,7 +10250,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     return true;
   }
 
-  function deleteSelectedDraft(draftId = '') {
+  async function deleteSelectedDraft(draftId = '') {
     if (centralDraft) { setDraftStatus('A exclusão de rascunhos centrais ainda não está disponível.', true); return; }
     if (busy || creating) return;
     const selectedValue = draftId ? 'draft:' + draftId : draftPicker.value;
@@ -9442,7 +10262,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       setDraftStatus('Esse rascunho não está mais disponível neste navegador.', true);
       return;
     }
-    if (!window.confirm('Excluir o rascunho “' + labelForDraft(selectedDraft) + '”? Essa ação não pode ser desfeita.')) return;
+    if (!await globalThis.HubDialogs.confirm('Excluir o rascunho “' + labelForDraft(selectedDraft) + '”? Essa ação não pode ser desfeita.')) return;
     const activeDraftWillBeDeleted = activeDraftId === draftId;
     if (activeDraftWillBeDeleted && !saveDraftNow()) return;
 
@@ -9677,7 +10497,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     const needsMaxCpc = ['MANUAL_CPC', 'TARGET_IMPRESSION_SHARE'].includes(strategy);
     const usesImpressionShare = strategy === 'TARGET_IMPRESSION_SHARE';
     page.querySelector('.google-ads-creation-budget-grid').classList.toggle('has-no-max-cpc', !usesMaxCpc);
-    cpaLabel.hidden = !usesCpa;
+    cpaLabel.hidden = !usesCpa || (campaignBatchRestored && Boolean(activeCampaignBatchId));
     targetCpaField.disabled = !usesCpa;
     targetCpaField.required = needsCpa;
     roasLabel.hidden = !usesRoas;
@@ -9713,7 +10533,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     };
     help.textContent = (helpByStrategy[strategy] || helpByStrategy.TARGET_CPA)
       + (mixedCurrencies ? ' Os valores monetários informados na conta modelo serão convertidos para cada conta destino usando a cotação PTAX USD/BRL; moedas diferentes de USD/BRL exigem que a conta modelo e o destino tenham a mesma moeda.' : '')
-      + ' Novas campanhas usam a meta "meta personalizada da ação compra" com "Conversão compra off-line (upload)"; o Hub confirma essa configuração na prévia e depois da criação pausada.'
+      + ' Novas campanhas usam a meta "meta personalizada da ação compra" com "Conversão compra off-line (upload)"; o Hub confirma essa configuração na prévia e depois da criação.'
       + ' O MVP segmenta países inteiros. Pesquisa Google é sempre incluída; parceiros e Display são opcionais.';
   }
 
@@ -9881,6 +10701,10 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     if (typeof nameParseDialog.close === 'function') nameParseDialog.close(); else nameParseDialog.removeAttribute('open');
   }
 
+  function hasSelectedCampaignContext() {
+    return Boolean(draftPicker && draftPicker.selectedIndex >= 0 && draftPicker.value);
+  }
+
   function updateControlState() {
     const hasManager = managerSelect.options.length > 1;
     const hasAccount = accountSelect.options.length > 1;
@@ -9892,35 +10716,33 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     if (busy) closeDraftPickerMenu();
     newDraftButton.disabled = busy || creating;
     campaignAssociationOpenButton.disabled = busy || campaignAssociationBusy;
-    const fieldsDisabled = busy || !currentIds() || completed || uncertain || Boolean(selectedCentralExportSnapshot);
+    const fieldsDisabled = busy || !hasSelectedCampaignContext() || !currentIds() || completed || uncertain || Boolean(selectedCentralExportSnapshot);
     fields.forEach(fieldset => { fieldset.disabled = fieldsDisabled; });
     const existingBatchMode = campaignBatchRestored && Boolean(activeCampaignBatchId);
-    cpaVariantsOptions.inert = fieldsDisabled;
-    previewButton.hidden = completed || uncertain || existingBatchMode;
-    previewNextButton.hidden = completed || uncertain || existingBatchMode;
-    previewButton.disabled = busy || !currentIds() || completed || uncertain || existingBatchMode || Boolean(selectedCentralExportSnapshot);
+    cpaVariantsOptions.inert = busy || completed || uncertain || Boolean(selectedCentralExportSnapshot) || existingBatchMode || !hasSelectedCampaignContext();
+    previewButton.hidden = completed || uncertain || existingBatchMode || !hasSelectedCampaignContext();
+    previewNextButton.hidden = completed || uncertain || existingBatchMode || !hasSelectedCampaignContext();
+    previewButton.disabled = busy || !hasSelectedCampaignContext() || !currentIds() || completed || uncertain || existingBatchMode || Boolean(selectedCentralExportSnapshot);
     const pendingCount = batchEntries.filter(entry => ['pending', 'preview_stale'].includes(entry.state)).length;
     const failedCount = batchEntries.filter(entry => entry.state === 'preview_failed').length;
     if (batchEntries.length) {
-      setPreviewButtonLabel(pendingCount
-        ? 'Validar pendentes/desatualizadas (' + pendingCount + ')'
-        : failedCount
-          ? 'Tentar validações com falha (' + failedCount + ')'
-          : 'Revalidar todas (' + batchEntries.length + ')');
-    }
+      const count = samplingPlan(batchEntries).representatives.length;
+      setPreviewButtonLabel(count ? 'Validar representantes (' + count + ')' : 'Representantes validadas');
+    } else updateCpaVariantSelectionCount();
     previewNextButton.textContent = batchEntries.length
       ? pendingCount + failedCount > 0 ? 'Validar próxima campanha (' + (pendingCount + failedCount) + ' pendente(s)/falha(s))' : 'Sem campanhas pendentes'
       : 'Validar próxima campanha';
-    previewNextButton.disabled = busy || !currentIds() || completed || uncertain || existingBatchMode || Boolean(selectedCentralExportSnapshot)
+    previewNextButton.disabled = busy || !hasSelectedCampaignContext() || !currentIds() || completed || uncertain || existingBatchMode || Boolean(selectedCentralExportSnapshot)
       || (batchEntries.length > 0 && pendingCount === 0 && failedCount === 0);
     if (existingBatchMode) {
       previewArea.hidden = true;
-      createButton.hidden = true;
+      createButton.hidden = false;
       if (/prévia/i.test(status.textContent + ' ' + bottomStatusText.textContent)) setStatus('');
     }
-    const newCampaignCount = batchEntries.filter(entry => entry.state === 'previewed').length;
-    createButton.disabled = busy || !previewSnapshot || newCampaignCount === 0 || completed || uncertain;
-    createButton.textContent = 'Criar ' + newCampaignCount + ' campanha' + (newCampaignCount === 1 ? '' : 's') + ' nova' + (newCampaignCount === 1 ? '' : 's') + ' pausada' + (newCampaignCount === 1 ? '' : 's');
+    const newCampaignCount = batchEntries.filter(entry => ['previewed', 'pending'].includes(entry.state)).length;
+    createButton.disabled = busy || !previewSnapshot || completed || uncertain || existingBatchMode || Boolean(selectedCentralExportSnapshot) || newCampaignCount === 0;
+    createButton.hidden = false;
+    createButton.textContent = 'Criar ' + newCampaignCount + ' campanha(s) ' + (campaignCreationMode() === 'api' ? 'ativa(s)' : 'pausada(s)');
     renderCampaignCsvControls();
   }
 
@@ -9960,7 +10782,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     previewArea.hidden = true;
     previewTitle.textContent = 'Verificação da prévia';
     previewDescription.textContent = 'A API procura primeiro o nome exato em cada conta. Se já existir, mostra ID, status e grupos; se estiver livre, valida com validateOnly. As consultas usam cota de leitura; esta etapa não cria campanhas.';
-    createButton.hidden = true;
+    createButton.hidden = false;
     previewDetails.replaceChildren();
     renderCampaignResult();
     if (previewHistory?.entries?.length) renderBatchPreview();
@@ -10070,13 +10892,28 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     return true;
   }
 
+  function syncPromotionRequiredFields() {
+    const enabled = form.elements.namedItem('promotion_enabled').checked;
+    page.querySelector('[data-promotion-fdp-missing]').hidden = enabled || !copyFdpPromotionMissing;
+    for (const name of ['discount_value', 'promotion_target', 'language_code']) {
+      const field = form.elements.namedItem(name);
+      field.required = enabled;
+      if (!enabled) field.setCustomValidity('');
+    }
+    const trigger = form.elements.namedItem('trigger_value');
+    trigger.required = enabled && form.elements.namedItem('trigger_type').value !== 'none';
+    if (!enabled) for (const name of ['trigger_value', 'start_date', 'end_date']) {
+      const field = form.elements.namedItem(name); field.required = false; field.setCustomValidity('');
+    }
+  }
+
   function updatePromotionTriggerFields() {
     const type = form.elements.namedItem('trigger_type').value;
     const enabled = type !== 'none';
     const isCode = type === 'promotion_code';
     triggerField.hidden = !enabled;
     triggerValueField.disabled = !enabled;
-    triggerValueField.required = enabled;
+    triggerValueField.required = enabled && form.elements.namedItem('promotion_enabled').checked;
     triggerValueField.maxLength = isCode ? 20 : 32;
     triggerValueField.inputMode = isCode ? 'text' : 'decimal';
     page.querySelector('[data-trigger-value-label]').textContent = isCode ? 'Código promocional' : 'Pedido mínimo na moeda da conta';
@@ -10143,13 +10980,19 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     copyImportStatus.classList.toggle('is-success', !isError && !copyImportStorageError && Boolean(message));
   }
 
+  function copyImportSourceKey() {
+    const scope = activeCampaignBatchId || activeDraftId || campaignDeliveryQueryId;
+    return scope ? GOOGLE_ADS_COPY_IMPORT_SOURCE_KEY + ':context:' + encodeURIComponent(scope) : '';
+  }
+
   function loadCopyImportSource() {
     try {
       copyImportStorageError = '';
-      const source = window.localStorage.getItem(GOOGLE_ADS_COPY_IMPORT_SOURCE_KEY);
+      const key = copyImportSourceKey();
+      const source = key ? sessionStorage.getItem(key) : null;
       return { exists: source !== null, source: source || '' };
     } catch {
-      copyImportStorageError = 'O navegador não permitiu acessar o cache local desta resposta.';
+      copyImportStorageError = 'Não foi possível ler esta resposta na sessão da aba.';
       return { exists: false, source: '' };
     }
   }
@@ -10157,11 +11000,12 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
   function persistCopyImportSource(value) {
     try {
       const source = String(value ?? '');
-      window.localStorage.setItem(GOOGLE_ADS_COPY_IMPORT_SOURCE_KEY, source);
+      const key = copyImportSourceKey();
+      if (key) sessionStorage.setItem(key, source);
       copyImportStorageError = '';
       return true;
     } catch {
-      copyImportStorageError = 'Não foi possível salvar esta resposta no cache do navegador.';
+      copyImportStorageError = 'Não foi possível manter esta resposta na sessão da aba.';
       return false;
     }
   }
@@ -10171,10 +11015,11 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     copyImportInputTimer = null;
     copyImportInput.value = '';
     try {
-      window.localStorage.removeItem(GOOGLE_ADS_COPY_IMPORT_SOURCE_KEY);
+      const key = copyImportSourceKey();
+      if (key) sessionStorage.removeItem(key);
       copyImportStorageError = '';
     } catch {
-      copyImportStorageError = 'Não foi possível limpar a resposta salva no cache do navegador.';
+      copyImportStorageError = 'Não foi possível limpar a resposta desta sessão.';
     }
     parsedCopy = null;
     selectedCopyAssets = new Set();
@@ -10199,13 +11044,13 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     try {
       const edits = Object.fromEntries([...parsedCopy.headlines, ...parsedCopy.descriptions].map(asset => [asset.id, asset.text]));
       const sitelinkEdits = Object.fromEntries(parsedCopy.sitelinks.map(link => [link.id, [link.title.text, ...link.descriptions.map(item => item.text)]]));
-      saveCopySelection(window.localStorage, copyImportInput.value, copySelectionScope(), copyImportMode, {assets:[...selectedCopyAssets], sitelinks:[...selectedCopySitelinks], sitelinksSelectionTouched, promotion:selectedPromotion, edits, sitelinkEdits});
+      saveCopySelection(sessionStorage, copyImportInput.value, copySelectionScope(), copyImportMode, {assets:[...selectedCopyAssets], sitelinks:[...selectedCopySitelinks], sitelinksSelectionTouched, promotion:selectedPromotion, edits, sitelinkEdits});
     } catch { copyImportStorageError = 'Não foi possível salvar as seleções no navegador.'; }
   }
 
   function restoreCopySelection() {
     try {
-      const saved = loadCopySelection(window.localStorage, copyImportInput.value, copySelectionScope(), copyImportMode);
+      const saved = loadCopySelection(sessionStorage, copyImportInput.value, copySelectionScope(), copyImportMode);
       if (!saved) return false;
       const assets = [...parsedCopy.headlines, ...parsedCopy.descriptions];
       for (const asset of assets) if (typeof saved.edits?.[asset.id] === 'string') asset.text = saved.edits[asset.id];
@@ -10490,8 +11335,8 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     const batchSitelinksMode = copyImportMode === 'batch-sitelinks';
     copyImportResults.classList.toggle('is-sitelinks-only', batchSitelinksMode);
     if (!batchSitelinksMode) {
-      renderTextAssetGroup('Títulos', parsedCopy.headlines, 'headline', 10);
-      renderTextAssetGroup('Descrições', parsedCopy.descriptions, 'description', 3);
+      renderTextAssetGroup('Títulos', parsedCopy.headlines, 'headline', 15);
+      renderTextAssetGroup('Descrições', parsedCopy.descriptions, 'description', 4);
       renderTextAssetGroup('Frases de destaque', parsedCopy.callouts);
 
       const snippetsGrid = addCopyImportGroup('Snippets estruturados');
@@ -10524,7 +11369,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     }
 
     const sitelinksGrid = addCopyImportGroup('Sitelinks', batchSitelinksMode
-      ? 'Selecione até 6. Cada link usa a URL final da campanha e uma seção (#1 a #6) da Pre-Sell.'
+      ? 'Selecione até 6. Cada link usa a URL final da campanha e um fragmento (#1 a #6).'
       : 'Selecione até 6 sitelinks. Eles ficam salvos no Hub; após criar a campanha, use “Sitelinks deste lote” para enviá-los ao Google Ads.');
     if (!parsedCopy.sitelinks.length) {
       const empty = document.createElement('p'); empty.className = 'google-ads-copy-import-empty'; empty.textContent = 'Nenhum sitelink informado.'; sitelinksGrid.append(empty);
@@ -10563,7 +11408,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
           const used = new Set([...selectedCopySitelinks.entries()].filter(([id]) => id !== link.id).map(([, anchor]) => anchor));
           [1, 2, 3, 4, 5, 6].forEach(anchor => {
             if (used.has(anchor) && anchor !== selectedAnchor) return;
-            const option = document.createElement('option'); option.value = String(anchor); option.textContent = 'Seção #' + anchor; option.selected = anchor === selectedAnchor; select.append(option);
+            const option = document.createElement('option'); option.value = String(anchor); option.textContent = 'Fragmento #' + anchor; option.selected = anchor === selectedAnchor; select.append(option);
           });
           select.addEventListener('change', () => { selectedCopySitelinks.set(link.id, Number(select.value)); persistCopySelection(); renderCopyImportResults(); });
           anchorLabel.append(label, select);
@@ -10628,15 +11473,15 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     const sitelinksCountIndicator = page.querySelector('[data-copy-import-sitelinks-count]');
     const sitelinksCount = selectedCopySitelinkCount();
     headlineCountIndicator.textContent = batchSitelinksMode
-      ? selectedCopySitelinks.size + '/6 sitelinks' : headlineCount + '/10 títulos';
+      ? selectedCopySitelinks.size + '/6 sitelinks' : headlineCount + '/15 títulos';
     descriptionCountIndicator.textContent = batchSitelinksMode
-      ? 'seções #1–#6' : descriptionCount + '/3 descrições';
+      ? 'fragmentos #1–#6' : descriptionCount + '/4 descrições';
     promotionCountIndicator.textContent = batchSitelinksMode
       ? 'URL por campanha' : (selectedPromotion ? '1' : '0') + '/1 promoção';
     sitelinksCountIndicator.textContent = sitelinksCount + '/6 sitelinks';
     sitelinksCountIndicator.hidden = batchSitelinksMode;
-    headlineCountIndicator.classList.toggle('is-complete', batchSitelinksMode ? selectedCopySitelinks.size === 6 : headlineCount === 10);
-    descriptionCountIndicator.classList.toggle('is-complete', !batchSitelinksMode && descriptionCount === 3);
+    headlineCountIndicator.classList.toggle('is-complete', batchSitelinksMode ? selectedCopySitelinks.size === 6 : headlineCount >= 3 && headlineCount <= 15);
+    descriptionCountIndicator.classList.toggle('is-complete', !batchSitelinksMode && descriptionCount >= 2 && descriptionCount <= 4);
     promotionCountIndicator.classList.toggle('is-complete', !batchSitelinksMode && selectedPromotion);
     sitelinksCountIndicator.classList.toggle('is-complete', !batchSitelinksMode && sitelinksCount === 6);
     const selected = [...selectedAssets('headline'), ...selectedAssets('description')];
@@ -10652,10 +11497,10 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
         && Array.from(description1).length <= (link.descriptions[0]?.limit || 35)
         && Array.from(description2).length <= (link.descriptions[1]?.limit || 35);
     });
-    copyImportApplyButton.textContent = batchSitelinksMode ? 'Salvar sitelinks no lote' : 'Aplicar selecionados (10 títulos e 3 descrições)';
+    copyImportApplyButton.textContent = batchSitelinksMode ? 'Salvar sitelinks no lote' : 'Aplicar selecionados';
     copyImportApplyButton.disabled = batchSitelinksMode
       ? selectedCopySitelinks.size < 1 || !sitelinksWithinLimits
-      : headlineCount !== 10 || descriptionCount !== 3 || !withinLimits;
+      : headlineCount < 3 || headlineCount > 15 || descriptionCount < 2 || descriptionCount > 4 || !withinLimits;
   }
 
   function organizeCopyImportInput() {
@@ -10712,7 +11557,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       copyImportGroups.replaceChildren();
       copyImportApplyButton.disabled = true;
       page.querySelector('[data-copy-import-headline-count]').textContent = copyImportMode === 'batch-sitelinks' ? '0/6 sitelinks' : '0/10 títulos';
-      page.querySelector('[data-copy-import-description-count]').textContent = copyImportMode === 'batch-sitelinks' ? 'seções #1–#6' : '0/3 descrições';
+      page.querySelector('[data-copy-import-description-count]').textContent = copyImportMode === 'batch-sitelinks' ? 'fragmentos #1–#6' : '0/3 descrições';
       page.querySelector('[data-copy-import-promotion-count]').textContent = copyImportMode === 'batch-sitelinks' ? 'URL por campanha' : '0/1 promoção';
       setCopyImportStatus('');
       return;
@@ -10734,11 +11579,11 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     copyImportInputTimer = window.setTimeout(organizeCopyImportInput, 250);
   }
 
-  function confirmCopyReplacement(message, {title:dialogTitle='Confirmar aplicação da copy',confirmLabel='Aplicar copy'} = {}) {
+  function confirmCopyReplacement(message, {title:dialogTitle='Confirmar aplicação da copy',confirmLabel='Aplicar copy',wide=false} = {}) {
     return new Promise(resolve => {
       const previousFocus = document.activeElement;
       const dialog = document.createElement('dialog');
-      dialog.className = 'google-ads-campaign-name-dialog';
+      dialog.className = 'google-ads-campaign-name-dialog' + (wide ? ' google-ads-campaign-name-dialog--wide' : '');
       dialog.setAttribute('aria-labelledby', 'googleAdsCopyReplacementTitle');
       const panel = document.createElement('section'); panel.className = 'google-ads-campaign-name-panel';
       const header = document.createElement('header'), title = document.createElement('h2');
@@ -10782,6 +11627,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
         sitelinksError: campaign.sitelinksError || '',
       }));
       activeCampaignBatchSitelinks = selectedLinks.sort((left, right) => left.anchor - right.anchor);
+    renderDraftSitelinks();
       createdCampaigns.forEach(campaign => { campaign.sitelinksResult = null; campaign.sitelinksError = ''; });
       if (!saveActiveCampaignBatch()) {
         activeCampaignBatchSitelinks = previous;
@@ -10802,8 +11648,8 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     }
     const headlines = selectedAssets('headline');
     const descriptions = selectedAssets('description');
-    if (headlines.length !== 10 || descriptions.length !== 3) {
-      setCopyImportStatus('Selecione exatamente 10 títulos e 3 descrições para preencher todos os campos obrigatórios.', true);
+    if (headlines.length < 3 || headlines.length > 15 || descriptions.length < 2 || descriptions.length > 4) {
+      setCopyImportStatus('Selecione de 3 a 15 títulos e de 2 a 4 descrições.', true);
       return;
     }
     if (!headlines.concat(descriptions).every(asset => Array.from(asset.text).length <= asset.limit)) {
@@ -10825,9 +11671,11 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     if (replacements.length && !await confirmCopyReplacement('Aplicar a copy selecionada substituirá ' + replacements.join(' e ')
         + '. Os demais campos da campanha, incluindo URL final, orçamento e palavras-chave, serão mantidos. Continuar?')) return;
 
-    [...form.querySelectorAll('[name="headline"]')].forEach((field, index) => { field.value = headlines[index].text; });
-    [...form.querySelectorAll('[name="description"]')].forEach((field, index) => { field.value = descriptions[index].text; });
+    [...form.querySelectorAll('[name="headline"]')].forEach((field, index) => { field.value = headlines[index]?.text || ''; }); setCopySelection('headline', Array.from({length:15}, (_, index) => index < headlines.length));
+    [...form.querySelectorAll('[name="description"]')].forEach((field, index) => { field.value = descriptions[index]?.text || ''; }); setCopySelection('description', Array.from({length:5}, (_, index) => index < descriptions.length));
     if (promotion) {
+      form.elements.namedItem('promotion_enabled').checked = true;
+      syncPromotionRequiredFields();
       if (promotion.target) {
         promotionTargetField.value = promotion.target;
         promotionTargetSource = 'copy';
@@ -10886,13 +11734,13 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
             pendingDraftSitelinks = importedSitelinks.sitelinks.map(link => ({ ...link }));
           }
           sitelinksImportNotice = ' ' + importedSitelinks.sitelinks.length
-            + ' sitelink(s) detectado(s) e salvo(s) neste lote, com seções numeradas na ordem (#1–#'
+            + ' sitelink(s) detectado(s) e salvo(s) neste lote, com fragmentos numerados na ordem (#1–#'
             + importedSitelinks.sitelinks.length + '). Use “Sitelinks deste lote” para aplicá-los às campanhas.';
         }
       } else {
         pendingDraftSitelinks = importedSitelinks.sitelinks.map(link => ({ ...link }));
         sitelinksImportNotice = ' ' + importedSitelinks.sitelinks.length
-          + ' sitelink(s) detectado(s) e salvo(s) neste rascunho; serão vinculados ao lote quando as campanhas forem criadas, nas seções #1–#'
+          + ' sitelink(s) detectado(s) e salvo(s) neste rascunho; serão vinculados ao lote quando as campanhas forem criadas, nos fragmentos #1–#'
           + importedSitelinks.sitelinks.length + '.';
       }
       if (importedSitelinks.detectedCount > importedSitelinks.sitelinks.length) {
@@ -10900,6 +11748,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
           + ' item(ns) não entrou(aram) no lote por exceder o limite de 6 ou os limites de caracteres.';
       }
     }
+    renderDraftSitelinks();
     clearPreview();
     scheduleDraftSave();
     const draftSaved = saveDraftNow();
@@ -10915,6 +11764,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
   }
 
   function validateCampaignFields() {
+    if (activeCopy('headline').length < 3 || activeCopy('headline').length > 15 || activeCopy('description').length < 2 || activeCopy('description').length > 4) { setStatus('Selecione de 3 a 15 títulos e de 2 a 4 descrições ativas antes de validar.', true); return false; }
     const dailyBudget = form.elements.namedItem('daily_budget');
     const maxCpcBid = maxCpcBidField;
     const targetCpa = targetCpaField;
@@ -10994,6 +11844,20 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
   }
 
   function validatePromotionFields() {
+    const enabled = form.elements.namedItem('promotion_enabled').checked;
+    for (const name of ['discount_value', 'promotion_target', 'language_code']) {
+      const field = form.elements.namedItem(name);
+      field.required = enabled;
+      field.setCustomValidity('');
+    }
+    const startField = form.elements.namedItem('start_date');
+    const endField = form.elements.namedItem('end_date');
+    const triggerField = form.elements.namedItem('trigger_value');
+    for (const field of [startField, endField, triggerField]) field.setCustomValidity('');
+    if (!enabled) {
+      startField.required = false; endField.required = false; triggerField.required = false;
+      return validateCampaignFields();
+    }
     const discountType = form.elements.namedItem('discount_type').value;
     const discountValue = form.elements.namedItem('discount_value');
     const promotionTarget = form.elements.namedItem('promotion_target');
@@ -11089,19 +11953,20 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       containsEuPoliticalAdvertising: form.elements.namedItem('contains_eu_political_advertising').value,
       trackingUrlTemplate: form.elements.namedItem('tracking_url_template').value.trim(),
       finalUrlSuffix,
-      headlines: [...form.querySelectorAll('[name="headline"]')].map(input => input.value.trim()),
-      descriptions: [...form.querySelectorAll('[name="description"]')].map(input => input.value.trim()),
-      promotion: {
+      headlines: activeCopy('headline'),
+      descriptions: activeCopy('description'),
+      promotion: form.elements.namedItem('promotion_enabled').checked ? {
         target: form.elements.namedItem('promotion_target').value.trim(),
         occasion: form.elements.namedItem('promotion_occasion').value || null,
         discount_type: discountType,
+        ...(form.elements.namedItem('discount_modifier').value === 'up_to' ? { discount_modifier: 'UP_TO' } : {}),
         discount_value: discountType === 'percent_off' ? form.elements.namedItem('discount_value').value.trim() : normalizeDecimal(form.elements.namedItem('discount_value').value),
         trigger_type: triggerType,
         trigger_value: triggerType === 'none' ? '' : triggerType === 'promotion_code' ? form.elements.namedItem('trigger_value').value.trim() : normalizeDecimal(form.elements.namedItem('trigger_value').value),
         language_code: form.elements.namedItem('language_code').value.trim(),
         start_date: form.elements.namedItem('start_date').value || null,
         end_date: form.elements.namedItem('end_date').value || null,
-      },
+      } : null,
     };
   }
 
@@ -11179,7 +12044,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     previewDescription.textContent = 'Histórico local da última execução. Estes dados permanecem visíveis após atualizar a página; quando os parâmetros mudarem, o histórico não libera a criação. Use a ação de uma linha para validar somente aquela campanha.';
     addPreviewRow('Execução', localDateLabel(previewHistory.validatedAt) + ' · ' + previewHistory.entries.length + ' campanha(s) · nenhum resultado abaixo dispara nova consulta');
     previewHistory.entries.forEach((entry, index) => {
-      const label = 'Campanha ' + String(index + 1).padStart(2, '0') + ' · ' + (entry.percent || '?') + '% · ' + (entry.accountName || entry.customerId);
+      const label = 'Item ' + String(index + 1).padStart(2, '0') + ' · ' + (entry.percent || '?') + '% · ' + (entry.accountName || entry.customerId);
       let detail = '';
       let isError = false;
       if (entry.previewResult?.resultType === 'validated_new') {
@@ -11205,7 +12070,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
         && entry.previewResult?.resultType === 'validated_new');
     });
     previewArea.hidden = true;
-    createButton.hidden = true;
+    createButton.hidden = false;
     previewSnapshot = '';
     return true;
   }
@@ -11216,7 +12081,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       if (renderSavedPreviewHistory()) updateControlState();
       else {
         previewArea.hidden = true;
-        createButton.hidden = true;
+        createButton.hidden = false;
       }
       return;
     }
@@ -11233,12 +12098,12 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
         }
       }
     });
-    const allResolved = batchEntries.length > 0 && batchEntries.every(entry => ['previewed', 'existing'].includes(entry.state));
+    const allResolved = representativeCreationReady(batchEntries);
     const newCount = batchEntries.filter(entry => entry.state === 'previewed').length;
     const existingCount = batchEntries.filter(entry => entry.state === 'existing').length;
     const staleCount = batchEntries.filter(entry => entry.state === 'preview_stale').length;
     previewArea.hidden = true;
-    createButton.hidden = !allResolved || newCount === 0;
+    createButton.hidden = false;
     previewSnapshot = allResolved ? JSON.stringify(batchEntries.map(entry => entry.payload)) : '';
     const failedEntries = batchEntries.filter(entry => entry.state === 'preview_failed');
     const allHaveDiagnostics = failedEntries.length > 0 && failedEntries.every(entry => entry.diagnostic?.id);
@@ -11252,12 +12117,13 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       ? 'A consulta encontrou ' + existingCount + ' campanha(s) já existente(s) e validou ' + newCount + ' nova(s) com validateOnly. Só as novas serão criadas; as existentes elegíveis ficam disponíveis para ações de público.'
       : existingCount
         ? 'A consulta encontrou ' + existingCount + ' campanha(s) já existente(s) pelo nome exato. Nenhuma criação foi validada nem enviada; exclusões e segmentação aparecem somente para Search pausada, e a segmentação exige grupo único.'
-        : 'A API validou ' + newCount + ' campanha(s) nova(s) com validateOnly. Nenhum recurso foi criado; confirme para criá-las pausadas.';
+        : 'A API validou ' + newCount + ' representante(s) com validateOnly. As demais foram conferidas localmente e não validadas individualmente. Nenhum recurso foi criado.';
     const pendingCount = batchEntries.filter(entry => entry.state === 'pending').length;
     const failedCount = batchEntries.filter(entry => entry.state === 'preview_failed').length;
     const unresolvedCount = pendingCount + failedCount + staleCount;
-    const partialStatus = 'Progresso da validação: ' + (batchEntries.length - unresolvedCount) + ' de ' + batchEntries.length
-      + ' resultados atuais · ' + pendingCount + ' pendentes · ' + staleCount + ' desatualizados · ' + failedCount + ' falharam. Revalide somente as linhas pendentes, desatualizadas ou com falha.';
+    const partialStatus = samplingPlan(batchEntries).complete && !failedCount && !staleCount
+      ? 'Validação representativa concluída. As demais campanhas não foram validadas individualmente pela API; confira-as na criação manual.'
+      : 'Progresso: ' + newCount + ' validadas pela API · ' + pendingCount + ' sem validação individual · ' + staleCount + ' desatualizadas · ' + failedCount + ' com falha.';
     setStatus(allResolved ? successStatus : partialStatus + ((failedCount || staleCount) ? ' Nenhuma criação é liberada até todas as linhas atuais passarem.' : ''), !allResolved && (failedCount > 0 || staleCount > 0));
     renderCampaignResult();
     updateControlState();
@@ -11265,7 +12131,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
 
   async function runBatchCreation(entriesToCreate) {
     if (!entriesToCreate.length || busy) return;
-    for (const entry of entriesToCreate) {
+    for (const entry of entriesToCreate.filter(item => item.previewResult)) {
       try { validateHubCampaignPositiveGeoTarget(entry.previewResult); }
       catch (error) {
         entry.state = 'preview_failed';
@@ -11284,6 +12150,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       resetCampaignDestinationUrlBatchState();
       campaignStatusLog = null;
       activeCampaignBatchSitelinks = pendingDraftSitelinks.map(link => ({ ...link }));
+    renderDraftSitelinks();
       activeCampaignBatchFormSnapshot = campaignBatchFormSnapshotForCampaigns(
         entriesToCreate.map(entry => ({ campaignName: entry.payload.campaignName })),
         collectDraftValues(),
@@ -11314,14 +12181,22 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     try {
       linkGoogleAdsCampaignPreviewToBatch(previewId, activeCampaignBatchId);
       const linkedPreview = loadGoogleAdsCampaignPreview(previewId);
-      if (!linkedPreview || linkedPreview.batchId !== activeCampaignBatchId || linkedPreview.creationAuditVersion !== 2) {
+      if (!linkedPreview || linkedPreview.batchId !== activeCampaignBatchId || linkedPreview.creationAuditVersion !== 2 || linkedPreview.payloadFingerprint !== previewFingerprint) {
         throw new Error('Não foi possível confirmar a trilha local write-ahead deste lote.');
       }
+      const savedEntries = batchEntries.map(entry => {
+        const matches = linkedPreview.entries.filter(saved => saved.managerCustomerId === String(entry.payload.managerCustomerId || '') && saved.customerId === String(entry.payload.customerId || '') && saved.campaignName === String(entry.payload.campaignName || ''));
+        if (matches.length !== 1) throw new Error('Identidade divergente na prévia salva.');
+        const saved = matches[0];
+        return {payload:entry.payload,state:saved.state,previewResult:storedPreviewResultToApi(saved.previewResult)};
+      });
+      if (!representativeCreationReady(savedEntries)) throw new Error('A prévia representativa salva está incompleta.');
       for (const entry of entriesToCreate) {
         const matches = linkedPreview.entries.filter(saved => saved.managerCustomerId === String(entry.payload.managerCustomerId || '')
           && saved.customerId === String(entry.payload.customerId || '')
           && saved.campaignName === String(entry.payload.campaignName || '')
-          && saved.previewResult?.resultType === 'validated_new');
+          && (saved.previewResult?.resultType === 'validated_new' || (saved.state === 'pending' && saved.previewResult === null
+            && (!(saved.creationAttempts || []).length || (entry.state === 'failed' && saved.creationAttempts.every(attempt => attempt.state === 'failed'))))));
         if (matches.length !== 1) throw new Error('A campanha ' + entry.payload.campaignName + ' não corresponde a uma única linha nova da prévia salva.');
       }
     } catch (error) {
@@ -11339,8 +12214,19 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     creating = true;
     updateControlState();
     const existingTargets = createdCampaigns.filter(campaign => campaign.source === 'existing');
+    if (snapshotClient && existingTargets.length && entriesToCreate.some(entry => entry.payload.initialStatus === 'ENABLED')) {
+      try {
+        const {recordConfirmedCampaign} = await import('./campanha-copia-central.mjs');
+        for (const campaign of existingTargets) await recordConfirmedCampaign(snapshotClient, activeDraftId, campaign);
+      } catch (error) {
+        busy = false; creating = false;
+        setStatus('Não foi possível preservar as campanhas existentes na cópia da entrega. Nenhuma campanha nova foi enviada: ' + (error.message || 'erro de armazenamento'), true);
+        renderCampaignResult(); updateControlState(); return;
+      }
+    }
     const createdDuringRun = [];
     let stoppedBeforeRequest = false;
+    let stoppedUncertain = false;
     for (let index = 0; index < entriesToCreate.length; index++) {
       const entry = entriesToCreate[index];
       const startedAtUtc = new Date().toISOString();
@@ -11429,7 +12315,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
         entry.result.adGroupStatus = 'ENABLED';
         if (!audienceStateByCampaign.has(campaignOperationKey(entry.result))) audienceStateByCampaign.set(campaignOperationKey(entry.result), {});
         createdDuringRun.push(entry.result);
-        const confirmedCampaigns = [...existingTargets, ...batchEntries.filter(item => item.state === 'created').map(item => item.result)];
+        const confirmedCampaigns = mesclarCampanhasConfirmadas(createdCampaigns, batchEntries.filter(item => item.state === 'created').map(item => item.result));
         if (snapshotClient) {
           try {
             const {recordConfirmedCampaign} = await import('./campanha-copia-central.mjs');
@@ -11452,16 +12338,17 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
             refreshHubCampaignRecovery();
           }
         }
-        if (localRegistrationError) setCampaignBatchStatus(localRegistrationError + ' O lote salvo poderá ser usado para recuperar o vínculo sem consultar a API.', true);
+        if (localRegistrationError) setCampaignBatchStatus(localRegistrationError + ' O detalhamento do lote só existe nesta aba; confira o vínculo na base operacional.', true);
         else if (!batchSaved) setCampaignBatchStatus('A criação foi confirmada, mas o lote não foi salvo. A campanha permanece criada no Google Ads.', true);
         if (!batchSaved) break;
       }
       renderCampaignResult();
+      if (entry.state === 'uncertain') { stoppedUncertain = true; break; }
     }
     completed = true;
     uncertain = batchEntries.some(entry => entry.state === 'uncertain');
-    createdCampaigns = [...existingTargets, ...batchEntries.filter(entry => entry.state === 'created').map(entry => entry.result)];
-    createButton.hidden = true;
+    createdCampaigns = mesclarCampanhasConfirmadas(createdCampaigns, batchEntries.filter(entry => entry.state === 'created').map(entry => entry.result));
+    createButton.hidden = false;
     previewSnapshot = '';
     if (!createdCampaigns.some(item => campaignOperationKey(item) === campaignOperationKey(createdCampaign))) {
       const nextCampaign = createdCampaigns[0] || null;
@@ -11511,7 +12398,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       } finally {
         refreshHubCampaignRecovery();
       }
-      if (localRegistrationError) setCampaignBatchStatus(localRegistrationError + ' O lote salvo poderá ser usado para recuperar o vínculo sem consultar a API.', true);
+      if (localRegistrationError) setCampaignBatchStatus(localRegistrationError + ' O detalhamento do lote só existe nesta aba; confira o vínculo na base operacional.', true);
     }
     busy = false;
     creating = false;
@@ -11519,14 +12406,182 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     const failures = batchEntries.filter(entry => entry.state === 'failed').length;
     const uncertainCount = batchEntries.filter(entry => entry.state === 'uncertain').length;
     const existingCount = batchEntries.filter(entry => entry.state === 'existing').length;
-    const statusMessage = successes + ' campanha(s) nova(s) confirmada(s) pausada(s); ' + existingCount
+    const initialStatusLabel = entriesToCreate.every(entry => entry.payload.initialStatus === 'ENABLED') ? 'ativa(s)' : 'pausada(s)';
+    const statusMessage = successes + ' campanha(s) nova(s) confirmada(s) ' + initialStatusLabel + '; ' + existingCount
       + ' campanha(s) já encontrada(s) e preservada(s), sem recriação; ' + failures + ' falha(s) confirmada(s), ' + uncertainCount + ' sem confirmação conclusiva.';
     renderCampaignResult();
     updateControlState();
     setStatus(stoppedBeforeRequest
       ? statusMessage + ' A execução foi interrompida antes de uma campanha; ela e as seguintes não tiveram solicitação enviada.'
-      : statusMessage + (entriesToCreate.some(entry => entry.creationAttemptSaveError) ? ' O registro final de uma ou mais tentativas falhou; use o ID confirmado e confira no Google Ads antes de repetir.' : ''),
+      : statusMessage + (stoppedUncertain ? ' A criação foi interrompida. Confira a campanha e o grupo no Google Ads antes de qualquer repetição; as campanhas seguintes não foram enviadas.' : '') + (entriesToCreate.some(entry => entry.creationAttemptSaveError) ? ' O registro final de uma ou mais tentativas falhou; use o ID confirmado e confira no Google Ads antes de repetir.' : ''),
     failures > 0 || uncertainCount > 0 || stoppedBeforeRequest || entriesToCreate.some(entry => entry.creationAttemptSaveError));
+  }
+
+  // Reconstitui a prévia original a partir do formulário, sem consultar ou criar campanhas.
+  async function reconstructOriginalBatch() {
+    const batchId=activeCampaignBatchId;
+    if (!batchId || centralBatch) throw new Error('Abra o lote original salvo neste navegador.');
+    const store=loadGoogleAdsCampaignBatches();
+    const batch=store.batches.find(item=>item.id===batchId);
+    if (!batch?.previewId || !batch.draftId || batch.draftId!==activeDraftId) throw new Error('Lote ou preparação original não está disponível.');
+    const preview=loadGoogleAdsCampaignPreview(batch.previewId);
+    if (!preview || preview.batchId!==batchId || preview.draftId!==batch.draftId || preview.invalidatedAt || preview.creationAuditVersion!==2 || preview.creationAuditBaseline!==true || preview.creationAuditLegacyHistory===true) throw new Error('A trilha original de criação não está disponível.');
+    const entries=buildCampaignBatchEntries({includeAlreadyLinked:true});
+    const fingerprint=await fingerprintCampaignPayloads(entries.map(item=>item.payload));
+    if (!fingerprint || fingerprint!==preview.payloadFingerprint || entries.length!==preview.entries.length) throw new Error('A preparação atual diverge da prévia original. Confira os dados antes de continuar.');
+    const hashes=await Promise.all(entries.map(item=>fingerprintCampaignPayloads([item.payload])));
+    const keys=new Set();
+    const reconstructed=entries.map((entry,index)=>{
+      const saved=preview.entries[index], payload=entry.payload;
+      if (!saved || saved.managerCustomerId!==payload.managerCustomerId || saved.customerId!==payload.customerId || saved.campaignName!==payload.campaignName || String(saved.percent)!==String(entry.percent) || !hashes[index] || saved.payloadFingerprint!==hashes[index]) throw new Error('Uma campanha não corresponde à configuração original.');
+      const key=campaignAuditKey(payload.managerCustomerId,payload.customerId,payload.campaignName);if(keys.has(key))throw new Error('A prévia contém identidade duplicada.');keys.add(key);
+      const matches=batch.campaigns.filter(c=>campaignAuditKey(c.managerCustomerId,c.customerId,c.campaignName)===key);
+      if(matches.length>1)throw new Error('O lote contém identidade duplicada.');
+      const attempts=saved.creationAttempts||[],last=attempts.at(-1),linked=matches[0],resolution=saved.creationResolution;
+      let state;
+      if(last?.state==='created' && linked && String(last.campaignId)===String(linked.campaignId) && last.campaignStatus===linked.status)state='created';
+      else if(resolution && last && resolution.attemptId===last.attemptId && linked && String(resolution.campaignId)===String(linked.campaignId) && resolution.campaignStatus===linked.status)state='created';
+      else if(last)state=last.state==='failed'&&!linked?'failed':'uncertain';
+      else if(linked)throw new Error('Campanha no lote sem tentativa correspondente.');
+      else state=saved.state==='existing'?'existing':saved.previewResult?'previewed':'pending';
+      return {...entry,payloadFingerprint:hashes[index],currentPayloadFingerprint:hashes[index],state,result:state==='created'?linked:null,
+        previewResult:storedPreviewResultToApi(saved.previewResult),creationAttempts:attempts,creationResolution:resolution||null,
+        errorMessage:last?.errorMessage||'',diagnostic:last?.diagnostic||null,resultValidatedAt:saved.validatedAt||preview.validatedAt};
+    });
+    if(batch.campaigns.some(c=>!keys.has(campaignAuditKey(c.managerCustomerId,c.customerId,c.campaignName))))throw new Error('O lote contém campanha que não consta na prévia original.');
+    if(activeCampaignBatchId!==batchId || activeDraftId!==batch.draftId)throw new Error('O lote mudou durante a conferência.');
+    return {batch,preview,entries:reconstructed,hashes};
+  }
+
+  async function recoverUncertainBatchCampaign(savedIdentity) {
+    if(busy)return;
+    if(!navigator.locks?.request || !snapshotClient) {setStatus('A recuperação exige o armazenamento central e o controle de concorrência do Hub.',true);return;}
+    busy=true;renderCampaignResult();updateControlState();
+    try {
+      setStatus('Conferindo a campanha e sua meta no Google Ads; nenhuma campanha será criada.',false,true);
+      const current=await reconstructOriginalBatch();
+      const matches=current.entries.filter(e=>campaignAuditKey(e.payload.managerCustomerId,e.payload.customerId,e.payload.campaignName)===campaignAuditKey(savedIdentity.managerCustomerId,savedIdentity.customerId,savedIdentity.campaignName));
+      if(matches.length!==1 || matches[0].state!=='uncertain')throw new Error('A tentativa selecionada não está mais incerta ou não é única.');
+      const entry=matches[0];
+      const {recuperarCampanhaExistente}=await import('./google-ads-recuperar-campanha.mjs?v=5');
+      const result=await recuperarCampanhaExistente({payload:entry.payload,previewId:current.preview.id,batchId:current.batch.id,draftId:current.batch.draftId,payloadFingerprint:entry.payloadFingerprint,accountName:entry.accountName,
+        lock:(name,fn)=>navigator.locks.request(name,fn),readPreview:id=>loadGoogleAdsCampaignPreview(id),readBatch:id=>loadGoogleAdsCampaignBatches().batches.find(b=>b.id===id),readCentral:id=>snapshotClient.read(id),
+        recordCentral:async(id,c,expected)=>{const previous=await snapshotClient.read(id);if(previous.raw!==expected.raw)throw new Error('A cópia central mudou; confira novamente.');const data=previous.snapshot.data;return snapshotClient.save(id,{...data,createdCampaigns:[...data.createdCampaigns,c]},previous);},
+        appendBatch:(id,c)=>{const latest=loadGoogleAdsCampaignBatches().batches.find(b=>b.id===id);if(JSON.stringify(latest)!==JSON.stringify(current.batch))throw new Error('O lote mudou; confira novamente.');return appendGoogleAdsCampaignToBatch(id,c,{allowRecoveredCreated:true});},
+        saveResolution:(id,args)=>{if(JSON.stringify(loadGoogleAdsCampaignPreview(id))!==JSON.stringify(current.preview))throw new Error('A prévia mudou; confira novamente.');return saveGoogleAdsCampaignCreationResolution(id,args);},
+        inspectGoal:inspectGoogleAdsCampaignGoal,verifyCampaign:verifyGoogleAdsCampaignsForAssociation,permitirMetaPendente:true});
+      if(activeCampaignBatchId!==current.batch.id)throw new Error('O lote mudou após a gravação; reabra o lote original.');
+      campaignBatchStore=loadGoogleAdsCampaignBatches();
+      busy=false;openSavedCampaignBatch(current.batch.id,{alreadySaved:true});
+      setStatus(result.campaign.goalVerification?.noStandardGoals===false ? 'Campanha vinculada ao lote. Atenção: a meta padrão está pendente; ajuste no Google Ads e valide a meta antes de concluir a entrega.' : 'Campanha ' + result.campaign.campaignId + ' conferida e vinculada ao lote original. Nenhuma campanha foi criada; prepare a retomada das que ainda não foram enviadas.',result.campaign.goalVerification?.noStandardGoals===false);
+    } catch(error) {setStatus((error?.message||'A recuperação não foi concluída.') + ' Nenhuma nova campanha foi criada; confira antes de tentar novamente.',true);}
+    finally {busy=false;renderCampaignResult();updateControlState();}
+  }
+
+  async function reconciliarCampanhaCentral() {
+    if(busy||!activeCampaignBatchId||!activeDraftId||!snapshotClient||!navigator.locks?.request)return;
+    const batchId=activeCampaignBatchId,draftId=activeDraftId;
+    busy=true;renderCampaignResult();updateControlState();
+    try {
+      await navigator.locks.request('hub-google-ads-cpa-expansion:'+batchId,async()=>{
+        const batch=loadGoogleAdsCampaignBatches().batches.find(b=>b.id===batchId);
+        const central=await snapshotClient.read(draftId);
+        const previews=listGoogleAdsCampaignPreviews({draftId});
+        const {planejarReconciliacaoConfirmada}=await import('./reconciliar-campanha-confirmada.mjs');
+        const plan=planejarReconciliacaoConfirmada({batch,central:central.snapshot,previews});
+        const original=loadGoogleAdsCampaignPreview(plan.originalPreviewId);
+        const row=original.entries.find(e=>e.managerCustomerId===plan.campaign.managerCustomerId&&e.customerId===plan.campaign.customerId&&e.campaignName===plan.campaign.campaignName);
+        if(!row||row.creationAttempts.length>=20&&!row.creationAttempts.some(a=>a.attemptId===plan.attempt.attemptId))throw Error('O histórico está cheio; nenhuma alteração foi feita.');
+        if(JSON.stringify(loadGoogleAdsCampaignBatches().batches.find(b=>b.id===batchId))!==JSON.stringify(batch)||(await snapshotClient.read(draftId)).raw!==central.raw)throw Error('O lote mudou; atualize e confira novamente.');
+        saveGoogleAdsCampaignCreationAttempt(plan.originalPreviewId,{managerCustomerId:plan.campaign.managerCustomerId,customerId:plan.campaign.customerId,campaignName:plan.campaign.campaignName,attempt:plan.attempt});
+        appendGoogleAdsCampaignToBatch(batchId,plan.campaign,{allowConfirmedCentral:true});
+        const saved=loadGoogleAdsCampaignBatches().batches.find(b=>b.id===batchId),savedPreview=loadGoogleAdsCampaignPreview(plan.originalPreviewId);
+        if(saved?.campaigns.filter(c=>c.customerId===plan.campaign.customerId&&c.campaignId===plan.campaign.campaignId).length!==1||!savedPreview?.entries.some(e=>e.campaignName===plan.campaign.campaignName&&e.creationAttempts.some(a=>a.attemptId===plan.attempt.attemptId&&a.campaignId===plan.campaign.campaignId)))throw Error('O vínculo não foi confirmado; confira os registros antes de repetir.');
+      });
+      campaignBatchStore=loadGoogleAdsCampaignBatches();busy=false;openSavedCampaignBatch(batchId,{alreadySaved:true});setStatus('Campanha confirmada vinculada ao lote. Nenhuma campanha foi criada.',false);
+    } catch(error){setStatus('Não foi possível vincular com segurança: '+(error?.message||'verifique os registros')+'. Nenhuma campanha foi criada.',true)}
+    finally{busy=false;renderCampaignResult();updateControlState()}
+  }
+
+  async function validarMetaRecuperada(campaign) {
+    if(busy||!activeCampaignBatchId||!activeDraftId||!snapshotClient||!navigator.locks?.request)return;
+    const batchId=activeCampaignBatchId,draftId=activeDraftId;
+    busy=true;renderCampaignResult();updateControlState();
+    try {
+      const {confirmarMetaManual}=await import('./confirmacao-manual-meta.mjs');
+      await confirmarMetaManual({campaign,lock:fn=>navigator.locks.request('hub-google-ads-cpa-expansion:'+batchId,fn),
+        readLocal:async()=>loadGoogleAdsCampaignBatches().batches.find(b=>b.id===batchId),
+        readCentral:async()=>{const previous=await snapshotClient.read(draftId);return {...previous,campaigns:previous.snapshot?.data?.createdCampaigns}},
+        writeCentral:async(previous,key,evidence)=>{const data=previous.snapshot.data;const campaigns=data.createdCampaigns.map(c=>JSON.stringify([c.managerCustomerId,c.customerId,c.campaignId,c.campaignName])===key?{...c,goalVerification:evidence}:c);await snapshotClient.save(draftId,{...data,createdCampaigns:campaigns},previous)},
+        writeLocal:async(previous,key,evidence)=>{const current=loadGoogleAdsCampaignBatches().batches.find(b=>b.id===batchId);if(!current||JSON.stringify(current)!==JSON.stringify(previous))throw Error('O lote mudou; atualize a tela.');saveGoogleAdsCampaignBatch({...current,updatedAt:new Date().toISOString(),campaigns:current.campaigns.map(c=>JSON.stringify([c.managerCustomerId,c.customerId,c.campaignId,c.campaignName])===key?{...c,goalVerification:evidence}:c)})}});
+      busy=false;campaignBatchStore=loadGoogleAdsCampaignBatches();openSavedCampaignBatch(batchId,{alreadySaved:true});if(snapshotClient)await syncLocalConfirmations();setStatus('Meta confirmada manualmente no Hub; nenhuma consulta ao Google Ads foi feita.',false);
+    } catch(error){setStatus('Meta ainda pendente: '+(error?.message||'não foi possível confirmar.')+' A entrega permanece pendente.',true)}
+    finally{busy=false;renderCampaignResult();updateControlState();}
+  }
+
+  async function prepareOriginalBatchResume() {
+    if(busy)return;
+    busy=true;renderCampaignResult();updateControlState();
+    try {
+      const current=await reconstructOriginalBatch();
+      const {planejarRetomada}=await import('./google-ads-resume-preserve.mjs?v=2');
+      const planned=planejarRetomada({preview:current.preview,batch:current.batch,currentEntries:current.entries.map(entry=>({...entry.payload,payloadFingerprint:entry.payloadFingerprint}))});
+      if(!planned.ready.length)throw new Error('Não há campanhas sem tentativa para retomar.');
+      const savedEntries=current.entries.map((entry,index)=>({payload:entry.payload,state:current.preview.entries[index].state,previewResult:storedPreviewResultToApi(current.preview.entries[index].previewResult)}));
+      if(!representativeCreationReady(savedEntries))throw new Error('A validação representativa original está incompleta.');
+      if(current.entries.some(entry=>!['created','previewed','pending'].includes(entry.state)))throw new Error('Há tentativa ou validação pendente que exige conferência.');
+      batchEntries=current.entries;batchEntriesDraftId=current.batch.draftId;previewId=current.preview.id;previewFingerprint=current.preview.payloadFingerprint;
+      previewSnapshot=JSON.stringify(batchEntries.map(entry=>entry.payload));createdCampaigns=current.batch.campaigns.map(c=>({...c}));
+      completed=false;uncertain=false;campaignBatchRestored=false;resumeOriginalBatch=true;
+      setStatus(planned.ready.length + ' campanha(s) sem tentativa prontas para confirmação. As demais permanecem no lote e não serão recriadas.',false);
+    } catch(error){setStatus(error?.message||'Não foi possível preparar a retomada.',true);}
+    finally{busy=false;renderCampaignResult();updateControlState();}
+  }
+
+  async function recoverPartialCampaignBatch() {
+    if (busy || !previewId || !activeDraftId || activeCampaignBatchId || !snapshotClient || !navigator.locks?.request) return;
+    busy = true; renderCampaignResult(); updateControlState();
+    try {
+      const draftId = activeDraftId, id = previewId;
+      const preview = loadGoogleAdsCampaignPreview(id);
+      if (!preview?.batchId || preview.draftId !== draftId || preview.invalidatedAt || preview.creationAuditVersion !== 2 || !preview.creationAuditBaseline || preview.creationAuditLegacyHistory || !preview.creationAuditStartedAtUtc) throw Error('A trilha da tentativa não é suficiente para recuperação automática.');
+      const keys = new Set(); const confirmed = [];
+      for (const entry of preview.entries) {
+        const key = entry.managerCustomerId + ':' + entry.customerId + ':' + entry.campaignName;
+        if (keys.has(key)) throw Error('Identidade repetida na prévia.'); keys.add(key);
+        const attempts = entry.creationAttempts || [];
+        if (attempts.some(attempt => Date.parse(attempt.startedAtUtc) < Date.parse(preview.creationAuditStartedAtUtc))) throw Error('Histórico anterior à trilha; confira antes de recuperar.');
+        if (!attempts.length) continue;
+        if (attempts.length !== 1 || attempts[0].state !== 'created' || attempts[0].campaignStatus !== 'PAUSED') throw Error('Existe tentativa sem confirmação única e pausada; confira antes de recuperar.');
+        confirmed.push({entry, attempt:attempts[0]});
+      }
+      if (!confirmed.length) throw Error('Nenhuma campanha confirmada foi encontrada na trilha.');
+      const central = await snapshotClient.read(draftId);
+      const data = central.snapshot?.data;
+      if (data?.preview?.id !== id || data.preview.payloadFingerprint !== preview.payloadFingerprint || data.draft?.id !== draftId || !data.draft.values || !Array.isArray(data.createdCampaigns) || data.createdCampaigns.length !== confirmed.length) throw Error('A cópia central não corresponde à tentativa original.');
+      const campaigns = [];
+      for (const item of confirmed) {
+        const {entry, attempt} = item;
+        const candidates = data.createdCampaigns.filter(c => String(c.managerCustomerId) === entry.managerCustomerId && String(c.customerId) === entry.customerId && c.campaignName === entry.campaignName && String(c.campaignId) === attempt.campaignId);
+        if (candidates.length !== 1 || candidates[0].status !== 'PAUSED') throw Error('A campanha confirmada diverge da cópia central.');
+        const check = await inspectGoogleAdsCampaignGoal(entry);
+        if (!check.found || String(check.result.campaign.id) !== attempt.campaignId || check.result.campaign.status !== 'PAUSED') throw Error('O Google Ads não confirmou a campanha pausada pelo mesmo ID.');
+        campaigns.push(structuredClone(candidates[0]));
+      }
+      if (activeDraftId !== draftId || previewId !== id) throw Error('A preparação mudou durante a consulta.');
+      await navigator.locks.request('hub-google-ads-cpa-expansion:' + preview.batchId, async () => {
+        const fresh = loadGoogleAdsCampaignPreview(id);
+        if (JSON.stringify(fresh) !== JSON.stringify(preview)) throw Error('A trilha mudou durante a consulta.');
+        const centralAgain = await snapshotClient.read(draftId);
+        if (centralAgain.raw !== central.raw) throw Error('A cópia central mudou durante a consulta.');
+        const store = loadGoogleAdsCampaignBatches();
+        if (store.batches.some(b => b.id === preview.batchId || b.campaigns.some(c => campaigns.some(p => c.customerId === p.customerId && c.campaignId === p.campaignId)))) throw Error('O lote ou uma campanha já está salvo. Reabra e confira.');
+        const now = new Date().toISOString();
+        campaignBatchStore = saveGoogleAdsCampaignBatch({id:preview.batchId,draftId,previewId:id,label:'Campanhas recuperadas · ' + campaigns[0].campaignName,createdAt:now,updatedAt:now,formSnapshot:data.draft.values,sitelinks:Array.isArray(data.draft.values.__hub_sitelinks)?data.draft.values.__hub_sitelinks:[],campaigns});
+      });
+      busy = false; openSavedCampaignBatch(preview.batchId, {alreadySaved:true});
+      setStatus(campaigns.length + ' campanha(s) confirmada(s) recuperada(s) no lote original. As demais permanecem pendentes; nenhuma campanha foi enviada.', false);
+    } catch (error) { busy = false; setStatus(error.message || 'Não foi possível recuperar o lote.', true); renderCampaignResult(); updateControlState(); }
   }
 
   async function consolidateVerifiedCampaignBatch() {
@@ -11535,7 +12590,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     if (pending.some(item => !/^[1-9]\d{0,19}$/.test(item.campaignId))) { setStatus('Não foi possível confirmar todos os IDs. Nenhum lote foi salvo.', true); return; }
     const groups = new Map();
     for (const item of pending) { const key = item.entry.payload.managerCustomerId + ':' + item.entry.payload.customerId; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(item); }
-    if (!globalThis.confirm('Salvar estas ' + pending.length + ' campanhas como lote neste navegador? O Hub fará uma conferência de leitura por conta (' + groups.size + ' conta(s)), que usa cota da API. Nenhuma campanha será criada ou alterada.')) return;
+    if (!await globalThis.HubDialogs.confirm('Salvar estas ' + pending.length + ' campanhas como lote neste navegador? O Hub fará uma conferência de leitura por conta (' + groups.size + ' conta(s)), que usa cota da API. Nenhuma campanha será criada ou alterada.')) return;
     busy = true; renderCampaignResult(); updateControlState();
     try {
       const preview = loadGoogleAdsCampaignPreview(previewId);
@@ -11569,9 +12624,9 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
 
   async function retryFailedCampaigns() {
     const failedEntries = batchEntries.filter(entry => entry.state === 'failed');
-    if (!failedEntries.length || busy) return;
+    if (!failedEntries.length || busy || batchEntries.some(entry => entry.state === 'uncertain')) return;
     const names = failedEntries.map(entry => '• ' + entry.accountName + ' · ' + entry.payload.campaignName).join('\n');
-    if (!globalThis.confirm('Tentar novamente somente ' + failedEntries.length + ' campanha(s) com falha confirmada? As criações já confirmadas serão mantidas e não serão repetidas.\n\n' + names)) return;
+    if (!await globalThis.HubDialogs.confirm('Tentar novamente somente ' + failedEntries.length + ' campanha(s) com falha confirmada? As criações já confirmadas serão mantidas e não serão repetidas.\n\n' + names)) return;
     await runBatchCreation(failedEntries);
   }
 
@@ -11581,7 +12636,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
   }
 
   async function runCampaignPreview({ mode = 'bulk', entryIndex = null, entryIdentity = null, triggerButton = null } = {}) {
-    if (busy || completed || uncertain || !currentIds()) return;
+    if (busy || !hasSelectedCampaignContext() || completed || uncertain || !currentIds()) return;
     const draftSaved = await saveDraftNow();
     const quotaUsage = emptyPreviewQuotaUsage();
     lastPreviewQuotaUsage = quotaUsage;
@@ -11605,6 +12660,11 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       if (quotaUsage.requestsObserved > 0 && previewFingerprint) savePreviewCheckpoint({ draftSaved });
     }
     if (!validatePromotionFields()) {
+      if (activeCopy('headline').length < 3 || activeCopy('headline').length > 15 || activeCopy('description').length < 2 || activeCopy('description').length > 4) {
+        copyAssetsDetails.open = true;
+        setStatus('Selecione de 3 a 15 títulos e de 2 a 4 descrições ativas antes de validar.', true);
+        return;
+      }
       const invalidControl = [...form.querySelectorAll(':invalid')]
         .find(control => !control.disabled && control.type !== 'hidden');
       const fieldLabel = invalidControl?.closest('label')?.querySelector('span')?.textContent?.trim()
@@ -11692,15 +12752,13 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       const nextIndex = batchEntries.findIndex(entry => ['pending', 'preview_stale', 'preview_failed'].includes(entry.state));
       if (nextIndex >= 0) indices = [nextIndex];
     } else {
-      const pending = batchEntries.map((entry, index) => ['pending', 'preview_stale'].includes(entry.state) ? index : -1).filter(index => index >= 0);
-      const failed = batchEntries.map((entry, index) => entry.state === 'preview_failed' ? index : -1).filter(index => index >= 0);
-      indices = pending.length ? pending : failed.length ? failed : batchEntries.map((_, index) => index);
+      indices = samplingPlan(batchEntries).representatives;
     }
     if (!indices.length) {
       busy = false;
       renderBatchPreview();
       updateControlState();
-      setStatus('Não há validações pendentes. Use a ação individual de uma campanha se quiser revalidar um resultado salvo.', false);
+      setStatus('Já existe uma validação representativa para cada grupo de configurações. As demais campanhas não foram validadas individualmente pela API.', false);
       return;
     }
 
@@ -11788,11 +12846,12 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
         setCampaignBatchStatus('A campanha foi consultada, mas o checkpoint local falhou: ' + campaignPreviewStorageError, true);
       }
       renderBatchPreview();
+      if (entry.state === 'preview_failed') break;
     }
     busy = false;
     finishPreviewQuotaMeasurement();
     syncPreviewExistingCampaignTargets();
-    const allResolved = batchEntries.length > 0 && batchEntries.every(entry => ['previewed', 'existing'].includes(entry.state));
+    const allResolved = representativeCreationReady(batchEntries);
     if (allResolved) {
       previewSnapshot = JSON.stringify(batchEntries.map(entry => entry.payload));
       previewValidatedAt = new Date().toISOString();
@@ -11828,8 +12887,10 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       } else if (!previewFingerprint) {
         setStatus('A verificação terminou, mas o navegador não ofereceu uma assinatura verificável; ela não poderá ser recuperada com segurança após recarregar.', false, false, true);
       } else {
-        setStatus('Verificações salvas campanha por campanha e recuperáveis sem prazo enquanto campos, destinos e sequência permanecerem iguais. Use “Revalidar” em uma linha para atualizar somente aquela campanha.', false);
+        setStatus('Validação representativa salva. As demais campanhas foram conferidas localmente e não foram validadas individualmente pela API.', false);
       }
+    } else if (samplingPlan(batchEntries).complete && !batchEntries.some(entry => entry.state === 'preview_failed')) {
+      setStatus('Validação representativa concluída. As demais campanhas foram conferidas localmente e não passaram individualmente pela API; a criação será manual.', false);
     } else {
       const pendingCount = batchEntries.filter(entry => entry.state === 'pending').length;
       const staleCount = batchEntries.filter(entry => entry.state === 'preview_stale').length;
@@ -11884,20 +12945,36 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     if (!previewSnapshot || uncertain || completed) return;
     saveDraftNow();
     let entries;
-    try { entries = buildCampaignBatchEntries(); }
+    try { entries = buildCampaignBatchEntries({includeAlreadyLinked: resumeOriginalBatch}); }
     catch (error) { setStatus(error.message, true); clearPreview(); return; }
-    if (JSON.stringify(entries.map(entry => entry.payload)) !== previewSnapshot) { clearPreview(); setStatus('Os destinos ou a sequência do produto mudaram. Valide novamente todas as campanhas antes de criar.', true); return; }
-    const entriesToCreate = batchEntries.filter(entry => entry.state === 'previewed');
+    let matchesPreview=JSON.stringify(entries.map(entry => entry.payload)) === previewSnapshot;
+    if (!matchesPreview && resumeOriginalBatch) {
+      const {compararPreviaParcialRetomada}=await import('./google-ads-resume-preserve.mjs?v=3');
+      const expected=JSON.parse(previewSnapshot);
+      matchesPreview=JSON.stringify(batchEntries.map(entry=>entry.payload))===previewSnapshot
+        && compararPreviaParcialRetomada(expected,entries);
+    }
+    if (!matchesPreview) {
+      const expected = JSON.parse(previewSnapshot);
+      const actual = entries.map(entry => entry.payload);
+      const first = actual.findIndex((row, index) => JSON.stringify(row) !== JSON.stringify(expected[index]));
+      const fields = first < 0 ? [] : [...new Set([...Object.keys(expected[first] || {}), ...Object.keys(actual[first] || {})])].filter(key => JSON.stringify(expected[first]?.[key]) !== JSON.stringify(actual[first]?.[key]));
+      clearPreview({preserveStoredPreview: true});
+      setStatus('A preparação mudou desde a conferência (itens: ' + expected.length + '/' + actual.length + '; primeira diferença: ' + (first + 1 || 'quantidade') + '; campos: ' + (fields.join(', ') || 'ordem') + '). Reabra o lote original e prepare a retomada.', true); return;
+    }
+    const entriesToCreate = batchEntries.filter(entry => ['previewed', 'pending'].includes(entry.state));
     if (!entriesToCreate.length) return;
     const names = entriesToCreate.map((entry, index) => '• ' + String(index + 1).padStart(2, '0') + ' · ' + entry.percent + '% · ' + entry.accountName + ' · ' + entry.payload.campaignName).join('\n');
-    const existingCount = batchEntries.filter(entry => entry.state === 'existing').length;
+    const existingCount = batchEntries.filter(entry => ['existing','created'].includes(entry.state)).length;
     const urlSummary = batchEntries.every(entry => entry.targetSource === 'ficha')
       ? 'Cada campanha usará a URL correspondente da Ficha.'
       : 'A campanha usará a URL manual do formulário.';
-    const message = 'Criar ' + entriesToCreate.length + ' campanha(s) nova(s) pausada(s) em ' + [...new Set(entriesToCreate.map(entry => entry.accountName))].length
-      + ' conta(s)? Estas passaram por validateOnly. ' + existingCount + ' campanha(s) já existente(s) não serão recriadas; as elegíveis ficam disponíveis para ações de público. Cada nova campanha será criada separadamente; o número é único para o produto. ' + urlSummary + '\n\n' + names
+    const startsActive = entriesToCreate.every(entry => entry.payload.initialStatus === 'ENABLED');
+    const message = 'Criar ' + entriesToCreate.length + ' campanha(s) nova(s) ' + (startsActive ? 'ativa(s)' : 'pausada(s)') + ' em ' + [...new Set(entriesToCreate.map(entry => entry.accountName))].length
+      + ' conta(s)? Apenas as representantes passaram por validateOnly; as demais foram conferidas localmente. ' + existingCount + ' campanha(s) já existente(s) não serão recriadas; as elegíveis ficam disponíveis para ações de público. Cada nova campanha será criada separadamente; o número é único para o produto. ' + urlSummary + '\n\n' + names
+      + (startsActive ? '\n\nCampanhas ativas podem começar a veicular e gerar custos antes de o Hub terminar de conferir a meta.' : '')
       + '\n\nSe alguma falhar com confirmação definitiva, o Hub permitirá repetir somente essa campanha. Resultados incertos não serão repetidos automaticamente.';
-    if (!globalThis.confirm(message)) return;
+    if (!await globalThis.HubDialogs.confirm(message, {wide:true})) return;
     const reservations = entriesToCreate.filter(entry => Number.isInteger(entry.iteration) && entry.product).map(entry => ({
       product: entry.product,
       iteration: entry.iteration,
@@ -11905,10 +12982,31 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       customerId: entry.payload.customerId,
     }));
     if (reservations.length) {
-      try { await reserveGoogleAdsCampaignSequence(reservations); }
+      try {
+        const reserved=readGoogleAdsCampaignSequenceReservations();
+        const missing=reservations.filter(entry=>{
+          const same=reserved.filter(item=>normalizeCampaignSequenceProduct(item.product)===normalizeCampaignSequenceProduct(entry.product) && Number(item.iteration)===entry.iteration);
+          if(!same.length)return true;
+          if(!resumeOriginalBatch || same.length!==1 || same[0].campaignName!==entry.campaignName || String(same[0].customerId)!==String(entry.customerId)) throw new Error('Numeração já reservada para outra campanha.');
+          return false;
+        });
+        if(missing.length)await reserveGoogleAdsCampaignSequence(missing);
+      }
       catch (error) { clearPreview(); setStatus(error.message || 'Não foi possível reservar a numeração. Nenhuma campanha foi enviada.', true); return; }
     }
-    await runBatchCreation(entriesToCreate);
+    if (resumeOriginalBatch) {
+      try {
+        await navigator.locks.request('hub-google-ads-cpa-expansion:' + activeCampaignBatchId, async () => {
+          const current=await reconstructOriginalBatch();
+          const {planejarRetomada}=await import('./google-ads-resume-preserve.mjs?v=2');
+          const plan=planejarRetomada({preview:current.preview,batch:current.batch,currentEntries:current.entries.map(entry=>({...entry.payload,payloadFingerprint:entry.payloadFingerprint}))});
+          const planned=plan.ready.map(entry=>campaignAuditKey(entry.managerCustomerId,entry.customerId,entry.campaignName)).sort();
+          const selected=entriesToCreate.map(entry=>campaignAuditKey(entry.payload.managerCustomerId,entry.payload.customerId,entry.payload.campaignName)).sort();
+          if(JSON.stringify(planned)!==JSON.stringify(selected))throw new Error('As campanhas pendentes mudaram; prepare a retomada novamente.');
+          await runBatchCreation(entriesToCreate);
+        });
+      } catch(error) {setStatus(error?.message || 'Não foi possível conferir a retomada; nenhuma campanha foi enviada.',true);}
+    } else await runBatchCreation(entriesToCreate);
   });
 
   campaignTargetsList.addEventListener('click', event => {
@@ -11922,7 +13020,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
   });
   imageEligibilityDialog.addEventListener('close', () => { pendingImageEligibilityAccountId = ''; });
 
-  function openCopyImportDialog(mode = 'campaign', { restoreCache = true, allowClipboardRead = true } = {}) {
+  function openCopyImportDialog(mode = 'campaign', { restoreCache = true, allowClipboardRead = false } = {}) {
     if (mode === 'batch-sitelinks' && (!activeCampaignBatchId || !createdCampaigns.length)) {
       setCampaignBatchStatus(campaignBatchUnavailableMessage('selecionar sitelinks para aplicação nas campanhas'), true);
       return;
@@ -11947,7 +13045,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       copyImportGroups.replaceChildren();
       copyImportApplyButton.disabled = true;
       page.querySelector('[data-copy-import-headline-count]').textContent = copyImportMode === 'batch-sitelinks' ? '0/6 sitelinks' : '0/10 títulos';
-      page.querySelector('[data-copy-import-description-count]').textContent = copyImportMode === 'batch-sitelinks' ? 'seções #1–#6' : '0/3 descrições';
+      page.querySelector('[data-copy-import-description-count]').textContent = copyImportMode === 'batch-sitelinks' ? 'fragmentos #1–#6' : '0/3 descrições';
       page.querySelector('[data-copy-import-promotion-count]').textContent = copyImportMode === 'batch-sitelinks' ? 'URL por campanha' : '0/1 promoção';
       if (typeof copyImportDialog.showModal === 'function') copyImportDialog.showModal();
       else copyImportDialog.setAttribute('open', '');
@@ -11967,8 +13065,8 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       selectedCopyAssets = new Set();
       selectedCopySitelinks = new Map();
       selectedPromotion = false;
-      page.querySelector('#googleAdsCopyImportTitle').textContent = 'Selecionar copy para a campanha';
-      copyImportApplyButton.textContent = 'Aplicar selecionados (10 títulos e 3 descrições)';
+      page.querySelector('#googleAdsCopyImportTitle').textContent = copyImportMode === 'batch-sitelinks' ? 'Selecionar sitelinks para o lote' : 'Selecionar copy para a campanha';
+      copyImportApplyButton.textContent = copyImportMode === 'batch-sitelinks' ? 'Salvar sitelinks no lote' : 'Aplicar selecionados (10 títulos e 3 descrições)';
       copyImportResults.hidden = true;
       copyImportResults.classList.remove('is-sitelinks-only');
       copyImportGroups.replaceChildren();
@@ -11978,7 +13076,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       page.querySelector('[data-copy-import-promotion-count]').textContent = '0/1 promoção';
       if (typeof copyImportDialog.showModal === 'function') copyImportDialog.showModal();
       else copyImportDialog.setAttribute('open', '');
-      setCopyImportStatus('Nova campanha iniciada. Cole aqui a nova resposta completa do Gemini.');
+      setCopyImportStatus('Oferta: ' + (campaignProductForFinalUrl() || 'não identificada') + '. Cole a copy desta oferta e confira os textos antes de aplicar.');
       copyImportInput.focus();
       return;
     }
@@ -12004,7 +13102,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     copyImportGroups.replaceChildren();
     copyImportApplyButton.disabled = true;
     page.querySelector('[data-copy-import-headline-count]').textContent = copyImportMode === 'batch-sitelinks' ? '0/6 sitelinks' : '0/10 títulos';
-    page.querySelector('[data-copy-import-description-count]').textContent = copyImportMode === 'batch-sitelinks' ? 'seções #1–#6' : '0/3 descrições';
+    page.querySelector('[data-copy-import-description-count]').textContent = copyImportMode === 'batch-sitelinks' ? 'fragmentos #1–#6' : '0/3 descrições';
     page.querySelector('[data-copy-import-promotion-count]').textContent = copyImportMode === 'batch-sitelinks' ? 'URL por campanha' : '0/1 promoção';
     const showCopyImportDialog = () => {
       if (copyImportDialog.open) return;
@@ -12147,6 +13245,97 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     persistCopyImportSource(copyImportInput.value);
     scheduleCopyImportParse();
   }, 0));
+  async function copyFdpPost(path, data) {
+    const reply = await fetch(path, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+    const json = await reply.json();
+    if (!reply.ok) throw new Error(json.error || 'Falha na troca FDP.');
+    return json;
+  }
+  function copyFdpContext() {
+    if (!campaignDeliverySource?.deliveryId || !activeDraftId || activeCampaignBatchId || selectedCentralExportSnapshot) throw new Error('Selecione uma preparação editável vinculada à entrega; lotes criados não são alterados por esta ação.');
+    const targets = campaignTargetState().targets.map(t => ({conta_id:t.accountId,url_presell:t.finalUrl}));
+    if (!targets.length || targets.some(t => !t.conta_id || !t.url_presell)) throw new Error('Confira as contas e URLs da entrega.');
+    return {id_entrega:campaignDeliverySource.deliveryId,id_rascunho:activeDraftId,oferta:campaignDeliverySource, destinos:targets, paises:form.elements.namedItem('geo_target_country_codes').value, palavras_chave:keywordField.value, palavras_negativas:negativeKeywordField.value};
+  }
+  function copyFdpKey(c) { return 'hub:fdp:copy:v1:' + encodeURIComponent(c.id_entrega) + ':' + encodeURIComponent(c.id_rascunho); }
+  function renderCopyFdpTimes() {
+    let saved=null;
+    try { if(campaignDeliverySource?.deliveryId && activeDraftId) saved=JSON.parse(window.localStorage.getItem(copyFdpKey({id_entrega:campaignDeliverySource.deliveryId,id_rascunho:activeDraftId})) || 'null'); } catch {}
+    for(const [button,label,when] of [[copyFdpRequestButton,'Request FDP copy',saved?.request_at],[copyFdpResponseButton,'Response FDP copy',saved?.response_at]]) {
+      button.replaceChildren(document.createTextNode(label));
+      if(typeof when==='string' && Number.isFinite(Date.parse(when))) {
+        const small=document.createElement('small');
+        small.style.cssText='display:block;font-size:10px;font-weight:400;opacity:.7;margin-top:2px';
+        small.textContent=new Intl.DateTimeFormat('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(when));
+        button.append(small);
+      }
+    }
+  }
+  copyFdpRequestButton.addEventListener('click', async () => {
+    copyFdpRequestButton.disabled=true; copyFdpResponseButton.disabled=true;
+    try {
+      const context=copyFdpContext();
+      const selectedBrand = curationBrandBiddingInputs.find(input => input.checked)?.value;
+      if (!['brand_bidding', 'no_brand_bidding'].includes(selectedBrand)) throw new Error('Selecione BB ou NBB antes de gerar o Request.');
+      const feedbackResult=await loadCopyFeedback({central:Boolean(centralDraft),currentDraftId:context.id_rascunho});
+      if (JSON.stringify(context)!==JSON.stringify(copyFdpContext()) || selectedBrand !== curationBrandBiddingInputs.find(input => input.checked)?.value) throw new Error('O contexto mudou durante a preparação; gere outro Request.');
+      const requestContext = {...context, oferta:{...context.oferta, brandBiddingCuradoria:context.oferta.brandBidding || null, brandBidding:selectedBrand}, ...(feedbackResult.feedback ? {feedback_copy:feedbackResult.feedback} : {})};
+      const shippingConfirmation = String(context.oferta.offerKey || '') === '34866' && String(context.oferta.platformCode || '').toUpperCase() === 'GM' ? ' Para a oferta Guru Media 34866 (HomePro), o usuário confirmou envio rápido com o produtor.' : '';
+      const result=await copyFdpPost('/api/campaign-copy-fdp/request',{id_entrega:context.id_entrega,instrucoes:'Prepare 12 títulos, 5 descrições e 6 sitelinks em idioma adequado, marcando selecionado true nos 12 títulos e 5 descrições para revisão manual, seguindo a skill de copy e seus limites. Para cada título e descrição inclua traducao_pt; para cada sitelink inclua traducao_pt, descricao_1_pt e descricao_2_pt, com traduções fiéis em português. Inclua pelo menos 2 sitelinks sobre envio rápido quando confirmado para a oferta; caso não esteja comprovado, sinalize a pendência e não afirme envio rápido. Avalie se existe promoção atual comprovada para os países e destinos deste lote, inclusive condições por pacote. Na Response, informe em resultado.promocao o recurso estruturado com tipo_desconto, valor_desconto, idioma, item, tipo_condicao, valor_condicao e fonte somente se a oferta e as condições sustentarem sua exibição; caso contrário, use promocao null e explique em pendencias, sem impedir a entrega da copy. Use somente fatos comprovados. Não publique nem altere campanhas.' + shippingConfirmation,dados:requestContext});
+      if (JSON.stringify(context)!==JSON.stringify(copyFdpContext()) || selectedBrand !== curationBrandBiddingInputs.find(input => input.checked)?.value) throw new Error('O contexto mudou durante o Request; gere outro Request.');
+      const previous=JSON.parse(window.localStorage.getItem(copyFdpKey(context)) || 'null');
+      window.localStorage.setItem(copyFdpKey(context),JSON.stringify({id_request:result.id_request,contexto:context,brand_bidding:selectedBrand,request_at:new Date().toISOString(),response_at:previous?.response_at || null}));
+      renderCopyFdpTimes();
+      const instruction=buildCopyFdpInstruction({requestPath:result.caminho,product:context.oferta?.productName,deliveryId:context.id_entrega});
+      const copied=await copyCopyFdpInstruction(instruction,globalThis.navigator?.clipboard?.writeText?.bind(globalThis.navigator.clipboard));
+      copyFdpStatus.textContent='Request FDP criado: '+result.caminho+(copied ? ' · Instrução copiada. Cole no chat com Ctrl+V.' : ' · Não foi possível copiar automaticamente. Copie a instrução abaixo e cole no chat:')+(feedbackResult.warning ? ' · Histórico de escolhas indisponível; Request criado sem ele.' : '');
+      if (!copied) {
+        const fallback=document.createElement('textarea');
+        fallback.readOnly=true; fallback.value=instruction; fallback.setAttribute('aria-label','Instrução para gerar copy de campanha');
+        fallback.style.cssText='display:block;width:100%;min-height:120px;margin-top:8px';
+        copyFdpStatus.append(fallback);
+      }
+    } catch(error) { copyFdpStatus.textContent=error.message || 'Não foi possível criar o Request.'; }
+    finally { copyFdpRequestButton.disabled=false; copyFdpResponseButton.disabled=false; }
+  });
+  copyFdpResponseButton.addEventListener('click', async () => {
+    copyFdpRequestButton.disabled=true; copyFdpResponseButton.disabled=true;
+    try {
+      const context=copyFdpContext();
+      const saved=JSON.parse(window.localStorage.getItem(copyFdpKey(context)) || 'null');
+      if (!saved || JSON.stringify(saved.contexto)!==JSON.stringify(context)) throw new Error('Request ausente ou dados alterados; gere um novo Request.');
+      if (saved.brand_bidding && saved.brand_bidding !== curationBrandBiddingInputs.find(input => input.checked)?.value) throw new Error('A seleção BB/NBB mudou; gere um novo Request.');
+      const received=await copyFdpPost('/api/campaign-copy-fdp/response',{id_entrega:context.id_entrega,id_request:saved.id_request});
+      if (JSON.stringify(context)!==JSON.stringify(copyFdpContext()) || (saved.brand_bidding && saved.brand_bidding !== curationBrandBiddingInputs.find(input => input.checked)?.value)) throw new Error('O contexto mudou durante a leitura.');
+      const result=validarRespostaCopy(received.response,received.request);
+      if(result.situacao!=='concluida') {saved.response_at=new Date().toISOString();window.localStorage.setItem(copyFdpKey(context),JSON.stringify(saved));renderCopyFdpTimes();copyFdpStatus.textContent=result.situacao+': '+result.resumo+' '+result.pendencias.join('; ');return;}
+      copyTranslations=result.traducoes;
+      [...form.querySelectorAll('[name="headline"]')].forEach((field,i)=>{field.value=result.titulos[i] || ''}); setCopySelection('headline', result.titulos.map(() => true));
+      [...form.querySelectorAll('[name="description"]')].forEach((field,i)=>{field.value=result.descricoes[i] || ''}); setCopySelection('description', result.descricoes.map(() => true));
+      pendingDraftSitelinks=result.sitelinks;
+      const promotion=result.promocao;
+      copyFdpPromotionMissing = !promotion;
+      form.elements.namedItem('promotion_enabled').checked=Boolean(promotion);
+      syncPromotionRequiredFields();
+      if (promotion) {
+        form.elements.namedItem('discount_type').value=promotion.tipo_desconto;
+        form.elements.namedItem('discount_modifier').value=promotion.modificador_desconto || 'none';
+        discountValueField.value=promotion.valor_desconto;
+        promotionTargetField.value=promotion.item;
+        languageField.value=promotion.idioma;
+        form.elements.namedItem('trigger_type').value=promotion.tipo_condicao;
+        triggerValueField.value=promotion.valor_condicao;
+        form.elements.namedItem('promotion_occasion').value='';
+        form.elements.namedItem('start_date').value=''; form.elements.namedItem('end_date').value='';
+        promotionTargetSource='copy'; promotionTargetAutoValue=promotion.item; discountValueField.dataset.discountValueSource='copy-metadata';
+      }
+      updatePromotionDiscountFields(); updatePromotionTriggerFields(); renderCopyTranslations(); renderDraftSitelinks(); clearPreview(); scheduleDraftSave({force:true});
+      if (!await saveDraftNow()) throw new Error('Os campos foram preenchidos, mas o salvamento do rascunho falhou.');
+      saved.response_at=new Date().toISOString();window.localStorage.setItem(copyFdpKey(context),JSON.stringify(saved));renderCopyFdpTimes();
+      copyFdpStatus.textContent='Response '+received.response.numero+' aplicada aos campos para revisão. '+result.resumo+' '+result.pendencias.join('; ');
+    } catch(error) { copyFdpStatus.textContent=error.message || 'Não foi possível receber a Response.'; }
+    finally { copyFdpRequestButton.disabled=false; copyFdpResponseButton.disabled=false; }
+  });
   copyImportApplyButton.addEventListener('click', applySelectedCopy);
   clickBankOfferSelect.addEventListener('change',()=>{
     pendingClickBankOfferKeyRestore='';
@@ -12157,8 +13346,11 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
   form.addEventListener('submit', event => event.preventDefault());
   renderKeywordMatchLabels();
   updatePromotionTriggerFields();
+  syncPromotionRequiredFields();
   form.addEventListener('input', event => {
     if (cpaExpansionPanel.contains(event.target)) return;
+    if (event.target.matches('[name="headline"], [name="description"]')) renderCopyTranslations();
+    if (event.target.matches('[data-delivery-cpa-start]')) return;
     if (event.target.matches('[name="daily_budget"]')) event.target.dataset.budgetSource = 'manual';
     if (event.target === geoCountryField) setGeoCountryNormalizationStatus([]);
     if (event.target === keywordField || event.target === negativeKeywordField) renderKeywordMatchLabels();
@@ -12261,6 +13453,7 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       updatePromotionDiscountDetection();
     }
     if (event.target.matches('[name="trigger_type"]')) updatePromotionTriggerFields();
+    if (event.target.matches('[name="promotion_enabled"]')) syncPromotionRequiredFields();
     clearPreview();
     scheduleDraftSave();
   });
@@ -12385,14 +13578,6 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
       if (activeCampaignBatchId && createdCampaigns.length) renderCampaignResult();
     }
     else if (event?.key === ACCOUNT_MAP_DUPLICATION_TARGET_KEY) refreshAccountTargetHighlight();
-    else if (event?.key === 'hub.google-ads.campaign-creation.batches:v1' && activeCampaignBatchId) {
-      campaignBatchChangedInOtherTab = true;
-      if (!busy) {
-        setCampaignBatchStatus('Os lotes mudaram em outra aba. Recarregue esta tela para preservar os resultados.', true);
-        renderCampaignResult();
-        updateControlState();
-      }
-    }
     else if (event?.key === 'hub:google-ads:cpa-expansion:v1:' + activeCampaignBatchId && activeCampaignBatchId && !busy) {
       renderCampaignResult();
       updateControlState();
@@ -12490,13 +13675,13 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
     setCampaignBatchStatus(initialSavedBatchId || initialDeliveryBatchId
       ? 'O último lote foi retomado do armazenamento local; abrir não consulta a API.'
       : campaignBatchStore.batches.length + ' lote(s) disponível(is) neste navegador. Selecione um para reabrir; abrir não consulta a API.');
-  } else setCampaignBatchStatus('Os lotes serão salvos neste navegador após a criação ou pela associação de campanhas existentes.');
+  } else setCampaignBatchStatus('Os detalhes da criação ficam somente nesta aba; após F5 ou ao fechar, o formulário e os lotes não são restaurados.');
   if (draftStorageError) setDraftStatus(draftStorageError + ' O formulário continuará disponível nesta sessão.', true);
   else if (activeDraftId) {
     const savedDraft = draftStore.drafts.find(draft => draft.id === activeDraftId);
     if (savedDraft) restoreDraft(savedDraft);
     else setDraftStatus('Nenhuma análise ativa foi encontrada. O formulário está pronto para uma nova análise.');
-  } else setDraftStatus('As alterações do formulário são salvas automaticamente neste navegador.');
+  } else setDraftStatus('O formulário fica somente nesta aba. Atualizar ou fechar a tela descarta os dados; a Entrega mantém apenas o resumo essencial no SQLite.');
   if ((initialDeliveryBatchId || initialSavedBatchId) && !campaignBatchStorageError && !draftStorageError) {
     openSavedCampaignBatch(initialDeliveryBatchId || initialSavedBatchId);
   } else if (!hasExternalCampaignContext && initialContext?.source === 'legacy' && initialContext.type !== 'batch') {
@@ -12550,12 +13735,12 @@ export function mountGoogleAdsCampaignCreation({ root, campaignNames = [], getCa
   mountedRoots.set(root, controller);
   async function syncLocalConfirmations() {
     try {
-      const {syncCampaignConfirmations} = await import('./campanha-confirmacoes-central.mjs');
+      const {syncCampaignConfirmations} = await import('./campanha-confirmacoes-central.mjs?v=3');
       const batches = loadGoogleAdsCampaignBatches().batches;
       const copies = (await snapshotClient.list()).snapshots;
       for (const copy of copies) await syncCampaignConfirmations(snapshotClient, copy, batches, {isExpansionBlocked: id => {
         try { return cpaExpansionBlocksSharedSteps(readCpaExpansion(id)); } catch { return true; }
-      }});
+      }, isSquareImageReady: batch => { try { const eligibility=accountImageEligibilityStorage.read(); const uploads=batch.imageAssetUploads || []; const known=batch.campaigns.every(c => ['allowed','not_allowed'].includes(eligibility[c.customerId]) || uploads.some(u => u.customerId===c.customerId && u.status==='uploaded')); return known && squareImageActivationReady(batch, eligibility); } catch { return false; } }});
     } catch (error) {
       setDraftStatus('Não foi possível sincronizar as confirmações com a base central: ' + error.message, true);
     }

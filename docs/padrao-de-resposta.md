@@ -11,6 +11,12 @@ Este é o formato padrão para respostas dos chats que trabalham neste Hub. Ele 
 
 Para uma pergunta simples ou uma resposta sem alterações, mantenha o texto curto; não crie seções vazias. Use links clicáveis para arquivos locais quando fizer referência a código ou documentos.
 
+## Atualizar a página ou reiniciar o servidor
+
+- Quando bastar recarregar a página do Hub, diga explicitamente **“pressione F5 na página do Hub”**. Não descreva essa ação como reiniciar o Hub ou o servidor.
+- Quando for necessário reiniciar o processo local, diga explicitamente **“reinicie o servidor do Hub”** e identifique o controle ou procedimento aplicável. Não apresente F5 como equivalente a reiniciar o servidor.
+- Se os dois passos forem necessários, informe a ordem e nomeie cada um; não use apenas “atualize” ou “reinicie o Hub”, que são ambíguos. Confirme primeiro qual ação a mudança realmente exige.
+
 ## Diagnóstico e falhas
 
 - Separe evidência observada, interpretação provável e informação ainda necessária.

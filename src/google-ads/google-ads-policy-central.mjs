@@ -1,6 +1,6 @@
 import {planPolicyChecks,policyTopicsForCampaign} from './google-ads-policy-planner.mjs';
 import {fetchGoogleAdsCampaignPolicyFindings} from './google-ads-service.mjs?v=18';
-import {policyReviewRows} from './google-ads-policy-review-domain.mjs';
+import {policyReviewRows,policyFirstObservations} from './google-ads-policy-review-domain.mjs?v=2';
 
 const accountPrefix='hub:google-ads-policy-account:v1:',snapshotPrefix='hub:google-ads-policy-snapshot:v1:',reviewKey='hub:google-ads-policy-review:v1';
 const accountKey=report=>{const manager=String(report.managerCustomerId||'direct'),customer=String(report.customerId||'');if(!/^(direct|\d{10})$/.test(manager)||!/^\d{10}$/.test(customer))throw Error('Conta inválida.');return accountPrefix+manager+':'+customer};
@@ -21,7 +21,20 @@ export function createPolicyCentral({fetchImpl=globalThis.fetch,query=fetchGoogl
   return results;
  }
  async function getSnapshot(id){const row=await read(snapshotKey(id));if(!row.value)return [];if(row.value.schemaVersion!==1||row.value.snapshotId!==id||!Array.isArray(row.value.accounts))throw Error('Snapshot de políticas inválido.');return row.value.accounts.flatMap(a=>a.results||[])}
+ async function getFirstObservations(){
+  let offset=0,revision;const snapshots=[];
+  do{
+   const response=await request('/transaction/read',{...(revision===undefined?{}:{expectedRevision:revision}),operations:[{type:'local_list',input:{prefix:snapshotPrefix,offset,limit:100}}]});
+   const row=response?.results?.[0];
+   if(!Number.isSafeInteger(response?.revision)||row?.revision!==response.revision||!Array.isArray(row.records)||(revision!==undefined&&revision!==response.revision)||(row.nextOffset!==null&&(!Number.isInteger(row.nextOffset)||row.nextOffset<=offset)))throw Error('Histórico de políticas incompleto.');
+   revision=response.revision;
+   for(const record of row.records){const value=JSON.parse(record.value);if(value?.schemaVersion!==1||!Array.isArray(value.accounts))throw Error('Snapshot de políticas inválido.');snapshots.push(value.accounts.flatMap(account=>account.results||[]))}
+   offset=row.nextOffset;
+  }while(offset!==null);
+  return policyFirstObservations(snapshots);
+ }
  async function getReviews(){const row=await read(reviewKey);if(row.value===null)return {};if(row.value.schemaVersion!==1||!row.value.reviews||typeof row.value.reviews!=='object'||Array.isArray(row.value.reviews))throw Error('Análises de políticas inválidas.');return row.value.reviews}
  async function markReviewed(id,identity){const results=await getSnapshot(id);if(!policyReviewRows(results).some(row=>row.key===identity))throw Error('Motivo não encontrado no snapshot.');const timestamp=clock().toISOString();await update(reviewKey,old=>{if(old!==null&&(old.schemaVersion!==1||!old.reviews||typeof old.reviews!=='object'||Array.isArray(old.reviews)))throw Error('Análises de políticas inválidas.');const reviews={...(old?.reviews||{})};if(!reviews[identity])reviews[identity]={reviewedAtUtc:timestamp,snapshotId:id};return {schemaVersion:1,reviews}});return getReviews()}
- return {collect,getSnapshot,getReviews,markReviewed};
+ async function markAdReviewed(id,{managerCustomerId,customerId,campaignId,adGroupId,adId}){const results=await getSnapshot(id),rows=policyReviewRows(results).filter(({item,ad})=>String(item.managerCustomerId||'')===String(managerCustomerId)&&String(item.customerId)===String(customerId)&&String(item.campaignId)===String(campaignId)&&String(ad.adGroupId)===String(adGroupId)&&String(ad.adId)===String(adId));if(!rows.length)throw Error('Anúncio não encontrado no snapshot.');const timestamp=clock().toISOString();await update(reviewKey,old=>{if(old!==null&&(old.schemaVersion!==1||!old.reviews||typeof old.reviews!=='object'||Array.isArray(old.reviews)))throw Error('Análises de políticas inválidas.');const reviews={...(old?.reviews||{})};for(const row of rows)if(!reviews[row.key])reviews[row.key]={reviewedAtUtc:timestamp,snapshotId:id};return {schemaVersion:1,reviews}});return getReviews()}
+ return {collect,getSnapshot,getFirstObservations,getReviews,markReviewed,markAdReviewed};
 }

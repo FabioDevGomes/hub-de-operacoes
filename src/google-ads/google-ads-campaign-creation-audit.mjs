@@ -31,14 +31,19 @@ export function summarizeGoogleAdsCampaignCreationAudit({ preview, batchCampaign
     const previewResultType = entry.previewResult?.resultType || '';
     const eligibleForCreation = previewResultType === 'validated_new' && entry.state === 'previewed';
     let outcome;
-    if (previewResultType === 'existing') outcome = 'already_existed';
+    const resolution = entry.creationResolution;
+    const recoveryValid = auditable && resolution && lastAttempt && resolution.attemptId === lastAttempt.attemptId
+      && ['uncertain', 'in_flight'].includes(lastAttempt.state) && /^[1-9]\d{0,19}$/.test(String(resolution.campaignId || ''))
+      && resolution.campaignStatus === 'ENABLED' && Number.isFinite(Date.parse(resolution.checkedAtUtc));
+    if (recoveryValid) outcome = 'recovered';
+    else if (auditable && attempts.some(attempt => attempt.state === 'created')) outcome = 'created';
+    else if (auditable && attempts.some(attempt => ['in_flight', 'uncertain'].includes(attempt.state))) outcome = 'uncertain';
+    else if (auditable && attempts.length) outcome = 'failed';
+    else if (previewResultType === 'existing') outcome = 'already_existed';
     else if (!eligibleForCreation && entry.state === 'preview_failed') outcome = 'validation_failed';
     else if (!eligibleForCreation && entry.state === 'preview_stale') outcome = 'stale';
     else if (!eligibleForCreation) outcome = 'not_validated';
     else if (!auditable) outcome = 'legacy_unknown';
-    else if (attempts.some(attempt => attempt.state === 'created')) outcome = 'created';
-    else if (attempts.some(attempt => ['in_flight', 'uncertain'].includes(attempt.state))) outcome = 'uncertain';
-    else if (attempts.length) outcome = 'failed';
     else if (campaignMatches.length) outcome = 'in_batch_without_attempt';
     else if (preview.creationAuditLegacyHistory === true || historicalAttempts.length) outcome = 'legacy_unknown';
     else outcome = 'not_started';
@@ -59,6 +64,8 @@ export function summarizeGoogleAdsCampaignCreationAudit({ preview, batchCampaign
       attempts,
       historicalAttempts,
       lastAttempt,
+      recoveryResolution: recoveryValid ? resolution : null,
+      recoveryInBatch: recoveryValid && campaignMatches.length === 1 && String(campaignMatches[0].campaignId) === String(resolution.campaignId),
     };
   });
   return {

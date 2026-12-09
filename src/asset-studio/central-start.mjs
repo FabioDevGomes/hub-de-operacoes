@@ -10,4 +10,4 @@ if (health.centralWriteProxy === true) {
   globalThis.__HUB_CENTRAL_LAB_ASSET_BRIDGE__ = clients.capture;
   globalThis.__HUB_CENTRAL_LAB_ASSET_HANDOFF__ = clients.handoff;
 }
-await import('./app.js?v=18');
+await import('./app.js?v=20');

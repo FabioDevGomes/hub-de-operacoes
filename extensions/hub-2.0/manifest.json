@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Hub 2.0",
-  "version": "2.7.7",
+  "version": "2.7.8",
   "description": "Ferramentas locais para ClickBank, velocidade de VSL, captura de assets e atalhos do Hub e do Google Ads.",
   "icons": {
     "64": "icon.png"

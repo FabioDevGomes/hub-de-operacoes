@@ -21,6 +21,7 @@ const campaigns = [
   { id: 'legacy-no-end-date', nome_mcc: 'Legacy No End Date', nome_exibicao: 'Legacy No End Date', legacy_totais: { metrics: { commission_brl: { value: 50, state: 'observed' }, investment_brl: { value: 50, state: 'observed' }, conversions: { value: 6, state: 'observed' } } } },
 ];
 const context = {
+  database: { campanhas: campaigns },
   latestSnapshots:{rows:[],dates:[]},
   dailyByCampaign: new Map([
     ['alpha-1', [{ data: '2026-09-20', celulas: { F: { value: 3 }, O: { value: 40 }, P: { value: 100 } } }, { data: '2026-09-21', celulas: { F: { value: 0 }, O: { value: 10 }, P: { value: 0 } } }]],
@@ -43,6 +44,7 @@ const sandbox = {
   derivedContext: () => context,
   state: { database: { campanhas: campaigns }, productCatalog: {} },
   overviewFirstSaleClicksByCampaign: new Map(),
+  overviewSecondSaleClicksByCampaign: new Map(),
   overviewSnapshot: () => ({ rows: [] }),
   operationalDatabase: () => sandbox.state.database,
   currentCampaignRows: () => [],

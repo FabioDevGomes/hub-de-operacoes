@@ -101,3 +101,14 @@
 .copy-ficha-existing-affiliate-link{flex:none;color:#70bdff;font-size:.78rem;font-weight:750;text-align:right}.copy-ficha-existing-affiliate-link[hidden]{display:none!important}
 .copy-ficha-existing-notice{margin-top:10px;padding:9px 11px;border:1px solid rgba(132,153,177,.2);border-radius:9px;background:rgba(20,33,50,.55);color:#b9c7d8;font-size:.76rem;line-height:1.45}.copy-ficha-existing-notice>strong{display:block;color:#d7e1ed;font-weight:700}.copy-ficha-existing-notice p{margin:4px 0 0}.copy-ficha-existing-notice ul{margin:6px 0 0;padding-left:20px;color:#9dafc3}.copy-ficha-existing-notice li{overflow-wrap:anywhere}
 @media(max-width:620px){.copy-ficha-structured-toolbar{grid-template-columns:1fr}.copy-ficha-structured-toolbar .copy-ficha-clipboard-status{grid-column:1}}
+
+.presell-resource-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px;align-items:start}
+.presell-resource-card{min-width:0;padding:12px;border-radius:10px;background:#11263c}
+.presell-resource-card h3{margin:0 0 8px;font-size:.9rem}
+.presell-resource-card [data-clarity-status],.presell-resource-card [data-status]{margin:0 0 8px}
+.presell-resource-card [data-state=ok]{color:#65dfb3}.presell-resource-card [data-state=pending]{color:#f4c36e}
+.presell-resource-config summary{cursor:pointer;color:#b7d6f3;font-size:.8rem}
+.presell-resource-config[open] summary{margin-bottom:8px}
+.presell-resource-card .copy-ficha-actions{gap:6px;flex-wrap:wrap}
+@media(max-width:800px){.presell-resource-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.presell-resource-grid{grid-template-columns:1fr}}

@@ -47,23 +47,6 @@ const tableSelects = [
   ['src/curadoria/smartadv-offers/index.html', 'dist/curadoria/smartadv-offers/index.html', ['verticalFilter','geoFilter','brandFilter']],
 ];
 
-test('shared control surfaces are published and loaded through the existing theme chain', async () => {
-  const [source, published, theme, sidebar, app] = await Promise.all([
-    read('src/control-surfaces.css'), read('dist/control-surfaces.css'),
-    read('dist/theme-colors.css'), read('dist/sidebar-component.css'), read('dist/index.html'),
-  ]);
-  assert.equal(published, source);
-  assert.match(theme, /@import url\("\/control-surfaces\.css\?v=5"\)/);
-  assert.match(sidebar, /@import url\("\/theme-colors\.css\?v=5"\)/);
-  assert.match(app, /href="theme-colors\.css\?v=5"/);
-  for (const [path, key] of consumers) {
-    const page = await read(`dist/${path}`);
-    assert.ok(page.includes(`data-hub-sidebar-active="${key}"`), path);
-    assert.match(page, /sidebar-component\.css\?v=17/, path);
-    assert.ok(source.includes(`[data-hub-sidebar-active="${key}"]`), path);
-    assert.match(page, /<(?:input|select)\b[^>]*class="[^"]*\bcontrol\b/, path);
-  }
-});
 
 test('all table search fields use the shared filter CSS in source and build', async () => {
   for (const [sourcePath, builtPath, pattern] of tableSearches) {

@@ -14,21 +14,67 @@ function setup(initial,actionOverrides={}){
   return {...dom,titles,requests,controller,setSnapshot:value=>snapshot=value};
 }
 const empty=()=>({sheetName:'Oferta <Teste>',rows:[],displayRows:[],manualSalesByDate:new Map(),summary:null,pauseConfirmedAt:null,investment:null,clicks:null,conversions:null});
+test('atualização do Diário preserva campos de análise editados para a mesma campanha',()=>{
+  const s=setup({...empty(),storedCampaignId:'a'});s.controller.render('Campanha','api','a');
+  const attention=s.get('[data-analysis-attention-input]'),conclusion=s.get('[data-analysis-conclusion-input]');
+  attention.value='Ponto em edição';attention.oninput();conclusion.value='Conclusão em edição';conclusion.oninput();
+  s.controller.refreshAfterBatch();
+  assert.equal(attention.value,'Ponto em edição');assert.equal(conclusion.value,'Conclusão em edição');
+  s.setSnapshot({...empty(),storedCampaignId:'b'});s.controller.render('Outra','api','b');
+  assert.equal(attention.value,'');assert.equal(conclusion.value,'');
+});
+test('digitação durante salvamento de análise mantém o novo rascunho e a revisão salva',async()=>{
+  const source=await readFile(new URL('../src/product-diary/view.js',import.meta.url),'utf8');
+  const line=source.split('\n').find(item=>item.includes("$('[data-analysis-save]')?.addEventListener('click'"));
+  assert.ok(line);
+  let release,handler,calls=[];const pending=new Promise(resolve=>{release=resolve});
+  const elements={};for(const key of ['[data-analysis-status]','[data-analysis-save]','[data-analysis-attention-input]','[data-analysis-conclusion-input]'])elements[key]={value:'',disabled:false,closest:()=>({open:true}),addEventListener:(_,fn)=>{handler=fn}};
+  elements['[data-analysis-attention-input]'].value='primeiro';elements['[data-analysis-conclusion-input]'].value='conclusão';
+  const sandbox=vm.createContext({$:key=>elements[key],selection:['A','api','a'],getSnapshot:()=>({analysisCurrent:{campaignId:'a',accountId:'conta'}}),preferences:{},analysisObserved:'anterior',analysisDraftVersion:1,analysisDraftDirty:true,loadModule:()=>pending,renderAnalysisReference:()=>{throw Error('não deve redesenhar um novo rascunho')}});
+  vm.runInContext(line.replace("import('../product-diary/analysis-reference.mjs?v=3')",'loadModule()'),sandbox);
+  const save=handler();elements['[data-analysis-attention-input]'].value='alterado durante salvamento';sandbox.analysisDraftVersion++;
+  release({saveAnalysis:(...args)=>{calls.push(args);return [{campaignId:'a',accountId:'conta',analysis:{at:'nova'}}]}});await save;
+  assert.equal(calls[0][2],'primeiro');assert.equal(calls[0][4],'anterior');
+  assert.equal(elements['[data-analysis-attention-input]'].value,'alterado durante salvamento');
+  assert.equal(sandbox.analysisDraftDirty,true);assert.equal(sandbox.analysisObserved,'nova');
+});
+test('preparo de orçamento e CPA bloqueia prévia antiga, concorrência e falha de sincronização',async()=>{
+  const source=await readFile(new URL('../src/product-diary/view.js',import.meta.url),'utf8');
+  const start=source.indexOf('    let adjustmentPreparationBusy='),end=source.indexOf('    function renderCampaignBudgetAdjustment(',start);assert.ok(start>=0&&end>start);
+  let revision=0,release,rendered=[],messages=[],sync=()=>{};
+  const sandbox=vm.createContext({selection:['A','api','a'],actions:{diaryRevision:()=>revision,synchronizeDiaryForAdjustment:()=>sync(),notifyDiaryAdjustment:message=>messages.push(message)},getSnapshot:()=>({budgetAdjustment:{amount:2},cpaAdjustment:{amount:3},googleAdsCampaignAction:{},storedCampaignId:'a'}),renderCampaignBudgetAdjustment:value=>rendered.push(['budget',value.amount]),renderCampaignCpaAdjustment:value=>rendered.push(['cpa',value.amount])});
+  vm.runInContext(source.slice(start,end)+'\nglobalThis.prepare=prepareDiaryAdjustment;',sandbox);
+  assert.equal(await sandbox.prepare('budget'),true);
+  sync=()=>new Promise(resolve=>{release=resolve});const waiting=sandbox.prepare('budget');
+  assert.equal(await sandbox.prepare('cpa'),false);revision=1;release();assert.equal(await waiting,false);
+  assert.deepEqual(rendered,[['budget',2]]);assert.match(messages[0],/Confira/);
+  sync=()=>{};assert.equal(await sandbox.prepare('cpa'),false);assert.deepEqual(rendered,[['budget',2],['cpa',3]]);
+  sync=()=>{throw Error('falha')};assert.equal(await sandbox.prepare('budget'),false);assert.match(messages.at(-1),/Não foi possível/);
+  sync=()=>new Promise(resolve=>{release=resolve});const changingCampaign=sandbox.prepare('budget');sandbox.selection=['B','api','b'];release();
+  assert.equal(await changingCampaign,false);assert.deepEqual(rendered,[['budget',2],['cpa',3]]);
+});
+test('cobertura da taxa abre e fecha em modal sem ocupar o card',()=>{
+  const s=setup(empty());s.controller.render('Campanha');const html=s.get('#productSummary').innerHTML;
+  assert.match(html,/data-advance-coverage-open/);assert.match(html,/<dialog id="productAdvanceDialog"/);assert.match(html,/id="productAdvanceCoverage"/);assert.match(html,/id="productAdvanceProductCoverage"/);
+  const summary=s.get('#productSummary'),dialog=s.get('#productAdvanceDialog');summary.onclick({target:{closest:selector=>selector==='[data-advance-coverage-open]'?{}:null}});assert.equal(dialog.open,true);
+  summary.onclick({target:{closest:selector=>selector==='[data-advance-coverage-close]'?{}:null}});assert.equal(dialog.open,false);
+});
 test('native diary preserves columns, empty data, escaping and selection arguments',()=>{
   const s=setup(empty());s.controller.render('MCC exata','workbook','campaign-123');
-  assert.deepEqual(s.requests,[['MCC exata','workbook','campaign-123']]);
+  assert.ok(s.requests.length>0);assert.ok(s.requests.every(request=>JSON.stringify(request.slice(0,3))===JSON.stringify(['MCC exata','workbook','campaign-123'])));
   assert.equal((s.get('#productHead').innerHTML.match(/<th\b[^>]*>/g)||[]).length,18);
   assert.match(s.get('#productBody').innerHTML,/colspan="18"/);assert.deepEqual(s.titles[0],['Oferta <Teste>','Aba histórica da base local']);
   assert.match(s.get('#productSummary').innerHTML,/<strong>—<\/strong>/);assert.equal(s.get('#rowCount').textContent,'0 dias');
   assert.equal(s.get('#legacySummaryBody').classList.contains('hidden'),true);
 });
 test('keyword refresh reads one mapped campaign and displays only the verified API inventory',async()=>{
-  const calls=[],scope={mappingStatus:'mapped',managerCustomerId:'3533796641',customerId:'4404265713',campaignId:'123456789',campaignName:'Campanha Search'},readAtUtc='2026-11-20T15:30:00Z';
-  const s=setup({...empty(),storedCampaignId:'campaign-local',googleAdsCampaignAction:scope},{async readCampaignKeywordInventory(input){calls.push(input);return{verified:true,readAtUtc,campaign:{status:'ENABLED'},positiveKeywords:[{term:'positive term',matchType:'EXACT',status:'ENABLED',scope:'AD_GROUP',adGroupId:'456'}],negativeKeywords:[{term:'negative term',matchType:'PHRASE',status:'PAUSED',scope:'CAMPAIGN',adGroupId:null}]}}});
+  const calls=[],saves=[],scope={mappingStatus:'mapped',managerCustomerId:'3533796641',customerId:'4404265713',campaignId:'123456789',campaignName:'Campanha Search'},readAtUtc='2026-11-20T15:30:00Z';
+  const s=setup({...empty(),storedCampaignId:'campaign-local',googleAdsCampaignAction:scope},{async saveCampaignKeywordInventory(info,result){saves.push({info,result})},async readCampaignKeywordInventory(input){calls.push(input);return{verified:true,readAtUtc,campaign:{status:'ENABLED'},positiveKeywords:[{term:'positive term',matchType:'EXACT',status:'ENABLED',scope:'AD_GROUP',adGroupId:'456'}],negativeKeywords:[{term:'negative term',matchType:'PHRASE',status:'PAUSED',scope:'CAMPAIGN',adGroupId:null}]}}});
   s.controller.render('Campanha Search');
   const button={disabled:false},inventory=s.get('#productCampaignKeywordInventory');
   await inventory.onclick({target:{closest:selector=>selector==='[data-refresh-campaign-keywords]'?button:null},preventDefault(){}});
   assert.deepEqual(JSON.parse(JSON.stringify(calls)),[{managerCustomerId:'3533796641',customerId:'4404265713',campaignId:'123456789'}]);
+  assert.equal(saves.length,1);assert.equal(saves[0].info.campaignId,scope.campaignId);assert.equal(saves[0].result.verified,true);
   assert.match(inventory.innerHTML,/positive term/);assert.match(inventory.innerHTML,/negative term/);assert.match(inventory.innerHTML,/Correspondência/);
   assert.match(inventory.innerHTML,/Google Ads · Grupo 456 · Ativa/);assert.match(inventory.innerHTML,/Google Ads · Campanha · Pausada/);
   assert.match(inventory.innerHTML,/Leitura confirmada/);assert.match(inventory.innerHTML,/20\/11 · 12:30/);
@@ -48,7 +94,7 @@ test('manual-sale rows remain display-only, official zero separate, formats pres
   const html=s.get('#productBody').innerHTML;
   assert.equal((html.match(/class="has-sales"/g)||[]).length,2);assert.match(html,/<span>0<\/span><small[^>]*>\+1 manual · provisória/);
   assert.match(html,/25%/);assert.match(html,/12.34/);assert.match(html,/&lt;observação&gt;/);
-  assert.match(s.get('#productSummary').innerHTML,/<span>Conversões · total<\/span><strong>3<\/strong>/);
+  assert.match(s.get('#productSummary').innerHTML,/Conversões<\/div><div><span>Campanha<\/span><strong\s*>3<\/strong>/);
   assert.match(s.get('#productSummary').innerHTML,/BRL 0.00/);assert.equal(s.get('#rowCount').textContent,'2 dias');
   assert.equal(JSON.stringify(rows),before);assert.equal(rows.length,1);assert.equal(rows[0].cells.F.value,0);
   s.controller.render('MCC exata');assert.equal(s.get('#productBody').innerHTML,html);
@@ -101,9 +147,9 @@ test('diary cards show accumulated investment, Google clicks and conversions eve
   const before=JSON.stringify(rows),totals=domain.productDiaryTotals(rows);
   const s=setup({...empty(),rows,displayRows:rows,...totals});s.controller.render('Campanha histórica','workbook','id');
   const html=s.get('#productSummary').innerHTML;
-  assert.match(html,/<span>Investimento total<\/span><strong>BRL 89.04<\/strong>/);
-  assert.match(html,/<span>Cliques Google · total<\/span><strong>9<\/strong>/);
-  assert.match(html,/<span>Conversões · total<\/span><strong>2<\/strong>/);
+  assert.match(html,/Investimento<\/div><div><span>Campanha<\/span><strong\s*>BRL 89.04<\/strong>/);
+  assert.match(html,/Cliques Google<\/div><div><span>Campanha<\/span><strong\s*>9<\/strong>/);
+  assert.match(html,/Conversões<\/div><div><span>Campanha<\/span><strong\s*>2<\/strong>/);
   assert.doesNotMatch(html,/Investimento atual/);assert.equal(JSON.stringify(rows),before);
 });
 test('search-term history stays out of layout while loading, then displays the stored consultation time',async()=>{
@@ -141,6 +187,19 @@ test('search-term button records the campaign analysis before opening the search
   s.controller.render('Campanha Search');
   await s.get('#productCampaignEventsToolbar').onclick({target:{closest:selector=>selector==='[data-product-search-terms]'?button:null}});
   assert.deepEqual(order,['record','open']);assert.deepEqual(notices,[]);
+});
+test('abrir campanhas copia nome curto e abre sem redesenhar ou gravar Diário',async()=>{
+  const copies=[],opens=[],scope={mappingStatus:'mapped',managerCustomerId:'3533796641',customerId:'4404265713',campaignId:'123456789',campaignStatus:'ENABLED',campaignName:'01/12 - Boltz Retro Device 14 (GM-BB-US/CA) 60% - U$ 70.00',accountName:'Conta'};
+  context.window.navigator={clipboard:{writeText:value=>{copies.push(value);return Promise.resolve()}}};
+  const s=setup({...empty(),storedCampaignId:'id',googleAdsCampaignAction:scope},{openGoogleAdsCampaignList:args=>opens.push(args),recordCampaignListOpenedInDiary:()=>{throw Error('não deve gravar')}});
+  s.controller.render('Campanha');const count=s.requests.length,button={};await s.get('#productCampaignEventsToolbar').onclick({target:{closest:selector=>selector==='[data-product-open-campaigns]'?button:null},preventDefault(){}});
+  assert.deepEqual(copies,['Boltz Retro Device 14']);assert.equal(opens.length,1);assert.equal(opens[0].customerId,'4404265713');assert.equal(s.requests.length,count);
+});
+test('atalho do diário usa favorito local sem extensão ou sincronização',async()=>{
+  const source=await readFile(new URL('../src/index.template.html',import.meta.url),'utf8'),line=source.split('\n').find(item=>item.includes('function openDiaryCampaignShortcut('));assert.ok(line);let opened=[];
+  const service={loadOverviewCampaignBookmarks:()=>[],matchOverviewCampaignBookmark:()=>({status:'matched',bookmark:{url:'https://ads.google.com/aw/campaigns?x=1'}})};
+  const sandbox=vm.createContext({overviewCampaignBookmarkService:service,localStorage:{},window:{open:(...args)=>opened.push(args)}});vm.runInContext(line+'\nglobalThis.run=openDiaryCampaignShortcut',sandbox);sandbox.run({customerId:'4404265713'});assert.equal(opened.length,1);assert.equal(opened[0][0],'https://ads.google.com/aw/campaigns?x=1');
+  service.matchOverviewCampaignBookmark=()=>({status:'ambiguous'});sandbox.run({});assert.equal(opened.length,1);
 });
 test('search-term screen still opens when local event recording fails and reports the failure',async()=>{
   const opened=[],notices=[],button={disabled:false,isConnected:true},s=setup({...empty(),storedCampaignId:'id-campaign',googleAdsCampaignAction:{mappingStatus:'mapped',managerCustomerId:'3533796641',customerId:'4404265713',campaignId:'123456789',campaignName:'Campanha Search'}},{

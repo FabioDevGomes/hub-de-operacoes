@@ -1,0 +1,27 @@
+﻿function Get-OrganicAddressDirectory {
+ param([string]$ProductsRoot,[bool]$Create)
+ if(-not $ProductsRoot -or -not (Test-Path -LiteralPath $ProductsRoot -PathType Container)){throw 'Pasta de produtos indisponível.'};$root=Get-CanonicalExistingPath $ProductsRoot
+ if($root.StartsWith('\\') -or ([IO.DriveInfo]::new([IO.Path]::GetPathRoot($root))).DriveType -eq [IO.DriveType]::Network){throw 'Armazenamento em rede não é suportado.'}
+ $dir=Join-Path $root 'trafego-organico-enderecos';if(-not(Test-Path -LiteralPath $dir)){if(-not $Create){return $null};[IO.Directory]::CreateDirectory($dir)|Out-Null};$item=Get-Item -LiteralPath $dir -Force;if(-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Pasta insegura.'};$dir=Get-CanonicalExistingPath $dir;if(-not $dir.StartsWith($root.TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'Pasta fora da raiz.'};return $dir
+}
+function Get-OrganicAddressRows {
+ param([string]$Directory)
+ if(-not $Directory){return @()};$rows=@();foreach($file in @(Get-ChildItem -LiteralPath $Directory -File -Force | Where-Object {$_.Name -cmatch '^address-[0-9]{10}-[a-f0-9]{32}\.json$'} | Sort-Object Name)){if($file.Attributes -band [IO.FileAttributes]::ReparsePoint -or $file.Length -gt 10000){throw 'Registro inseguro.'};$r=[IO.File]::ReadAllText($file.FullName,[Text.Encoding]::UTF8)|ConvertFrom-Json;if($r.revision -cnotmatch '^[a-f0-9]{32}$' -or $file.Name -cnotmatch ('^address-[0-9]{10}-'+$r.revision+'\.json$') -or $r.deliveryId -cnotmatch '^delivery-[A-Za-z0-9-]{1,100}$' -or $r.slug -cnotmatch '^[a-z0-9]+(?:-[a-z0-9]+)*$' -or $r.domain -cnotmatch '^[a-z0-9.-]+$' -or $r.type -cnotin @('popup','robusta')){throw 'Registro inválido.'};$rows+=,$r};return $rows
+}
+function Get-OrganicAddress {
+ param([string]$ProductsRoot,[string]$DeliveryId)
+ if($DeliveryId -cnotmatch '^delivery-[A-Za-z0-9-]{1,100}$'){throw 'Entrega inválida.'};$rows=@(Get-OrganicAddressRows (Get-OrganicAddressDirectory $ProductsRoot $false));$found=@($rows|Where-Object {$_.deliveryId -ceq $DeliveryId});if(!$found.Count){return @{status='missing'}};return @{status='present';address=$found[-1]}
+}
+function Save-OrganicAddress {
+ param([string]$ProductsRoot,[object]$Payload)
+ $id=[string]$Payload.deliveryId;$slug=[string]$Payload.slug;$type=[string]$Payload.type;$domain=[string]$Payload.domain;$account=[string]$Payload.account;$configRevision=[string]$Payload.configRevision;$expected=[string]$Payload.expectedRevision;$op=[string]$Payload.operationId
+ if($id -cnotmatch '^delivery-[A-Za-z0-9-]{1,100}$' -or $slug.Length -gt 80 -or $slug -cnotmatch '^[a-z0-9]+(?:-[a-z0-9]+)*$' -or $slug -in @('admin','api','assets','index','produtos','robots','sitemap') -or $type -cnotin @('popup','robusta') -or $domain -cnotmatch '^(?=.{3,253}$)[a-z0-9](?:[a-z0-9.-]*[a-z0-9])$' -or $domain.Contains('..') -or $account -cnotmatch '^[A-Za-z0-9_-]{1,100}$' -or $configRevision -cnotmatch '^[a-f0-9]{32}$' -or ($expected -and $expected -cnotmatch '^[a-f0-9]{32}$') -or $op -cnotmatch '^[a-f0-9]{32}$'){throw 'Dados do endereço inválidos.'}
+ $dir=Get-OrganicAddressDirectory $ProductsRoot $true;$configDir=Get-OrganicStorefrontDirectory $ProductsRoot $false;if(-not $configDir){throw 'Escolha um domínio para a vitrine.'};$locks=@()
+ try{foreach($path in @((Join-Path $dir 'address.lock'),(Join-Path $configDir 'config.lock'))){if((Test-Path -LiteralPath $path) -and ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Bloqueio inseguro.'};$locks+=,[IO.File]::Open($path,[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)}
+  $config=Get-OrganicStorefrontConfig $ProductsRoot;if($config.status -ne 'present' -or $config.config.revision -cne $configRevision -or $config.config.domain -cne $domain -or $config.config.account -cne $account){return @{status='config_changed'}}
+  $rows=@(Get-OrganicAddressRows $dir);foreach($r in $rows){if($r.operationId -ceq $op){if($r.deliveryId -cne $id -or $r.slug -cne $slug -or $r.type -cne $type -or $r.domain -cne $domain -or $r.account -cne $account -or $r.expectedRevision -cne $expected -or $r.configRevision -cne $configRevision){throw 'Operação repetida com dados diferentes.'};return @{status='replayed';revision=$r.revision}}}
+  $mine=@($rows|Where-Object {$_.deliveryId -ceq $id});$last=if($mine.Count){$mine[-1]}else{$null};if(($last -and $last.revision -cne $expected) -or (-not $last -and $expected)){return @{status='conflict'}}
+  $current=@{};foreach($r in $rows){$current[[string]$r.deliveryId]=$r};foreach($r in $current.Values){if($r.deliveryId -cne $id -and $r.domain -ceq $domain -and $r.slug -ceq $slug){return @{status='duplicate'}}}
+  $revision=[guid]::NewGuid().ToString('N');$record=@{schema=1;revision=$revision;operationId=$op;expectedRevision=$expected;deliveryId=$id;slug=$slug;type=$type;domain=$domain;account=$account;configRevision=$configRevision;savedAt=[DateTime]::UtcNow.ToString('o')};$bytes=[Text.UTF8Encoding]::new($false).GetBytes(($record|ConvertTo-Json -Compress));$temp=Join-Path $dir ('address-tmp-'+[guid]::NewGuid().ToString('N'));$f=[IO.File]::Open($temp,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None);try{$f.Write($bytes,0,$bytes.Length);$f.Flush($true)}finally{$f.Dispose()};[IO.File]::Move($temp,(Join-Path $dir ('address-{0:d10}-{1}.json' -f ($rows.Count+1),$revision)));return @{status='saved';revision=$revision}
+ }finally{foreach($l in $locks){$l.Dispose()}}
+}

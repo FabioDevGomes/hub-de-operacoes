@@ -1,3 +1,4 @@
+import {hubTestUrl} from './presell-test-url.mjs?v=1';
 import {
   buildGuruMediaPostbackMacroParams,
   formatGuruMediaPayout,
@@ -9,7 +10,9 @@ import {
   sumGuruMediaPayouts,
   validateGuruMediaSalesDateRange,
 } from './tracking-gurumedia-domain.mjs?v=6';
-import { fetchGuruMediaCampaignAttribution, fetchGuruMediaSalesReport, fetchTrackingClicksReport, fetchTrackingDomains, sendGuruMediaGoogleAdsSale, validateGuruMediaGoogleAdsSale } from './tracking-service.mjs?v=25';
+import { addGuruMediaGoogleAdsRoutes, checkGuruMediaGoogleAdsSaleStatus, fetchGuruMediaCampaignAttribution, fetchGuruMediaSalesReport, fetchTrackingClicksReport, fetchTrackingDomains, sendGuruMediaGoogleAdsSale, validateGuruMediaGoogleAdsSale } from './tracking-service.mjs?v=27';
+import { buildGuruMediaRoutes } from './tracking-gurumedia-routes.mjs?v=1';
+import { readGuruMediaConversionActionSettings } from './tracking-gurumedia-conversion-actions-storage.mjs?v=1';
 import { syncGuruMediaSalesToBilling } from './tracking-billing-service.mjs?v=3';
 import { readTrackingDomainAdminToken, readTrackingHubToken } from './tracking-token-storage.mjs?v=3';
 import {
@@ -29,7 +32,8 @@ import {
   trackingClicksRate,
 } from './tracking-clicks-domain.mjs?v=8';
 import { appendTrackingClicksSnapshot, readTrackingClicksSnapshots } from './tracking-clicks-storage.mjs?v=4';
-import { resolveTrackMcc } from '../accounts/accounts-presell-domain.mjs?v=4';
+import { resolveTrackMcc, resolveTrackCampaignStatuses } from '../accounts/accounts-presell-domain.mjs?v=5';
+import { trackIdentity, canHideTrack, readHiddenTracks, setTrackHidden } from './tracking-gurumedia-hidden-tracks.mjs?v=1';
 
 export const TRACKING_GURUMEDIA_AUTO_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 export const TRACKING_GURUMEDIA_POSTBACK_URL = GURUMEDIA_POSTBACK_ENDPOINT;
@@ -51,6 +55,28 @@ function formatUtcSaleTimestamp(value) {
     timeZone: 'UTC', day: '2-digit', month: '2-digit', year: 'numeric',
     hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
   }).format(new Date(value)) + ' UTC';
+}
+export function formatGuruMediaSaleTimes(value) {
+  if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) return null;
+  const instant = new Date(value);
+  const options = { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' };
+  return {
+    brazil: new Intl.DateTimeFormat('pt-BR', { ...options, timeZone: 'America/Sao_Paulo' }).format(instant),
+    utc: new Intl.DateTimeFormat('pt-BR', { ...options, timeZone: 'UTC' }).format(instant),
+  };
+}
+function saleTimesMarkup(value, missing = 'Sem horário real') {
+  const times = formatGuruMediaSaleTimes(value);
+  return times ? `<span>Brasil: ${escapeHtml(times.brazil)}</span><span class="tracking-muted-value">UTC: ${escapeHtml(times.utc)}</span>` : escapeHtml(missing);
+}
+export function guruMediaConversionStatus(status) {
+  return ({
+    not_sent: ['Não enviada', 'neutral'], validated: ['Validada', 'neutral'],
+    pending: ['Na fila', 'progress'], processing: ['Enviando', 'progress'],
+    accepted: ['Em processamento', 'progress'], processed: ['Processada', 'success'],
+    partial_success: ['Processamento parcial', 'warning'], rejected: ['Rejeitada', 'error'],
+    blocked: ['Bloqueada', 'warning'], unknown: ['Resultado incerto', 'warning'],
+  })[status] || ['Não consultado', 'neutral'];
 }
 function trackLabel(row) { return row.productLabel || row.productKey || row.offerName || 'Produto não identificado'; }
 function currencyTotals(rows) {
@@ -74,6 +100,10 @@ export function mount({
   readTrafficCache = readTrackingClicksSnapshots,
   saveTrafficCache = appendTrackingClicksSnapshot,
   fetchDomains = fetchTrackingDomains,
+  addRoutes = addGuruMediaGoogleAdsRoutes,
+  checkSaleStatus = checkGuruMediaGoogleAdsSaleStatus,
+  validateSale = validateGuruMediaGoogleAdsSale,
+  readActionSettings = readGuruMediaConversionActionSettings,
   saveDomainCache = saveTrackingDomainList,
   readDomainAdminToken = readTrackingDomainAdminToken,
   syncBilling = syncGuruMediaSalesToBilling,
@@ -82,6 +112,7 @@ export function mount({
   clearTimeoutFn = globalThis.clearTimeout?.bind(globalThis),
   clipboard = globalThis.navigator?.clipboard,
   getAccountRows = () => [],
+  openCampaignAccount = null,
 } = {}) {
   if (!root) throw new Error('A área da sessão Tracking GuruMedia não foi encontrada.');
   const existing = mountedRoots.get(root);
@@ -92,6 +123,7 @@ export function mount({
     report: null,
     trafficReport: null,
     trafficPage: 1,
+    showHiddenTracks: false,
     trafficSnapshots: [],
     trafficFeedback: '',
     trafficError: false,
@@ -118,6 +150,8 @@ export function mount({
     cacheSavedAtUtc: '',
     cacheWarning: '',
     domainCacheWarning: '',
+    routesFeedback: '',
+    routesError: false,
     postbackConfigExpanded: false,
     postbackToken: '',
     activePostbackUrl: '',
@@ -184,7 +218,7 @@ export function mount({
       return `<tr>
       <td>${escapeHtml(formatTrackingDatePtBr(row.dateUtc))}</td>
       <td>${escapeHtml(trackLabel(row))}${row.offerName ? `<span class="tracking-muted-value">Oferta: ${escapeHtml(row.offerName)}</span>` : ''}</td>
-      <td><a class="tracking-presell-link" href="https://${encodeURIComponent(row.presellHost)}/" target="_blank" rel="noopener noreferrer"><code>${escapeHtml(row.presellHost)}</code></a></td>
+      <td><a class="tracking-presell-link" href="${escapeHtml(hubTestUrl(`https://${row.presellHost}/`))}" target="_blank" rel="noopener noreferrer"><code>${escapeHtml(row.presellHost)}</code></a></td>
       <td title="${escapeHtml(mccDescription(mcc))}">${escapeHtml(mcc.label)}</td>
       <td class="tracking-number">${formatCount(row.salesCount)}</td>
       <td class="tracking-number">${escapeHtml(formatGuruMediaPayout(row.payoutTotal, row.currency))}</td>
@@ -332,25 +366,10 @@ export function mount({
     return `${parts.join(' · ')}. Esta consulta ClickView é somente leitura.`;
   }
 
-  function googleAdsSaleStatusLabel(status) {
-    return ({
-      not_sent: 'Ainda não enviada',
-      validated: 'Payload validado · não enviado',
-      pending: 'Na fila de envio',
-      processing: 'Envio em andamento',
-      accepted: 'API aceitou · aguardando processamento',
-      processed: 'Processada pelo Data Manager',
-      partial_success: 'Processamento parcial no Google',
-      rejected: 'Rejeitada pelo Google',
-      blocked: 'Bloqueada por dados ausentes ou ambíguos',
-      unknown: 'Resultado incerto · reenvio bloqueado',
-    })[status] || 'Estado ainda não consultado';
-  }
-
   async function validateSaleWithGoogleAds(sale) {
     const saleKey = sale?.saleKey;
     if (!saleKey || !state.apiToken) return;
-    const adminToken = readTrackingDomainAdminToken().token;
+    const adminToken = readDomainAdminToken().token;
     if (!adminToken) {
       state.googleAdsSaleActions = { ...state.googleAdsSaleActions, [saleKey]: { error: 'Configure o token administrativo em Configurações globais.' } };
       render();
@@ -359,7 +378,7 @@ export function mount({
     state.googleAdsSaleActions = { ...state.googleAdsSaleActions, [saleKey]: { pending: true, message: 'Enviando validateOnly; a conversão não será registrada.' } };
     render();
     try {
-      const result = await validateGuruMediaGoogleAdsSale(state.apiToken, adminToken, saleKey);
+      const result = await validateSale(state.apiToken, adminToken, saleKey);
       const manualSendAvailable = result.manual_send_available === true;
       state.googleAdsSaleActions = {
         ...state.googleAdsSaleActions,
@@ -421,6 +440,39 @@ export function mount({
     render();
   }
 
+  async function checkSaleStatusWithGoogle(sale) {
+    const saleKey = sale?.saleKey;
+    if (!saleKey || state.googleAdsSaleActions[saleKey]?.pending) return;
+    const adminToken = readDomainAdminToken().token;
+    if (!adminToken) {
+      state.googleAdsSaleActions = { ...state.googleAdsSaleActions, [saleKey]: { error: 'Configure o token administrativo em Configurações globais.' } };
+      render();
+      return;
+    }
+    state.googleAdsSaleActions = { ...state.googleAdsSaleActions, [saleKey]: { pending: true, message: 'Consultando o processamento no Google…' } };
+    render();
+    try {
+      const result = await checkSaleStatus(state.apiToken, adminToken, saleKey);
+      if (typeof result.has_submission !== 'boolean' || !['not_sent','pending','processing','validated','accepted','processed','partial_success','rejected','blocked','unknown'].includes(result.status)) throw new Error('O servidor retornou um estado de envio inválido.');
+      const status = result.status;
+      const message = !result.has_submission
+        ? 'Não há comprovante de recebimento do Google para este envio. Se o resultado for incerto, não reenvie antes de investigar.'
+        : status === 'processed'
+          ? 'Google processou a solicitação; isso não confirma que ela já aparece nos relatórios.'
+          : status === 'accepted'
+            ? 'Google recebeu a solicitação e ainda está processando.'
+            : status === 'rejected'
+              ? 'Google informou falha no processamento. Confira o motivo antes de validar e enviar novamente.'
+              : status === 'partial_success'
+                ? 'Google informou processamento parcial; confira o diagnóstico antes de qualquer reenvio.'
+                : 'Não foi possível confirmar o resultado no Google. Não reenvie enquanto estiver incerto.';
+      state.googleAdsSaleActions = { ...state.googleAdsSaleActions, [saleKey]: { pending: false, status, message, error: '', checkedErrorCode: result.error_code || '' } };
+    } catch (error) {
+      state.googleAdsSaleActions = { ...state.googleAdsSaleActions, [saleKey]: { pending: false, error: error instanceof Error ? error.message : 'Não foi possível consultar o Google.' } };
+    }
+    render();
+  }
+
   function renderSaleDetails(report, sales) {
     if (!Array.isArray(report.saleDetails)) {
       return `<section class="tracking-gurumedia-sale-details" aria-label="Horários individuais das vendas">
@@ -447,22 +499,31 @@ export function mount({
       const sendButton = hasServerKey && localAction.validated === true && localAction.manualSendAvailable === true && status === 'validated'
         ? `<button type="button" class="btn primary" data-gurumedia-action="send-google-ads-sale" data-sale-key="${escapeHtml(sale.saleKey)}"${busy ? ' disabled' : ''}>${busy ? 'Enviando…' : 'Enviar conversão'}</button>`
         : '';
+      const checkButton = hasServerKey && ['accepted', 'processed', 'partial_success', 'rejected', 'unknown'].includes(status)
+        ? `<button type="button" class="btn" data-gurumedia-action="check-google-ads-sale-status" data-sale-key="${escapeHtml(sale.saleKey)}"${busy ? ' disabled' : ''}>${busy ? 'Consultando…' : 'Consultar envio no Google'}</button>`
+        : '';
       const actionMessage = localAction.error || localAction.message || (localAction.fieldWarnings ? `${localAction.fieldWarnings} aviso(s) de validação.` : '');
       const attribution = sale.campaignAttribution;
+      const account = resolveTrackMcc(safeAccountRows(),sale);
+      const customerId = account.status === 'identified' && /^\d{10}$/.test(String(account.customerId||'')) ? String(account.customerId) : '';
+      const accountLabel = customerId ? customerId.slice(0,3)+'-'+customerId.slice(3,6)+'-'+customerId.slice(6) : '—';
+      const accountCell = customerId && attribution?.status === 'matched' && typeof openCampaignAccount === 'function' ? `<button type="button" class="tracking-account-link" data-gurumedia-action="open-campaign-account" data-sale-key="${escapeHtml(sale.saleKey||'')}">${escapeHtml(accountLabel)}</button>` : escapeHtml(accountLabel);
+      const [statusLabel, statusTone] = guruMediaConversionStatus(status);
+      const statusDetail = ({ validated: 'Validação concluída; conversão ainda não enviada.', accepted: 'API aceitou; aguardando processamento.', processed: 'Processada pelo Data Manager.', partial_success: 'Processamento parcial no Google.', blocked: 'Dados ausentes ou ambíguos impedem o envio.', unknown: 'Reenvio bloqueado até confirmação.' })[status] || '';
       const clickDiagnostics = attribution?.clickAtUtc || attribution?.gclidMasked
-        ? `${attribution.clickAtUtc ? escapeHtml(formatUtcSaleTimestamp(attribution.clickAtUtc)) : '<span class="tracking-muted-value">Horário indisponível</span>'}${attribution.gclidMasked ? `<span class="tracking-muted-value" title="Identificador mascarado; seis caracteres finais">GCLID ${escapeHtml(attribution.gclidMasked)}</span>` : '<span class="tracking-muted-value">GCLID indisponível</span>'}`
+        ? `${attribution.clickAtUtc ? saleTimesMarkup(attribution.clickAtUtc, 'Horário indisponível') : '<span class="tracking-muted-value">Horário indisponível</span>'}${attribution.gclidMasked ? `<span class="tracking-muted-value" title="Identificador mascarado; seis caracteres finais">GCLID ${escapeHtml(attribution.gclidMasked)}</span>` : '<span class="tracking-muted-value">GCLID indisponível</span>'}`
         : '<span class="tracking-muted-value">Diagnóstico indisponível</span>';
       const adsCell = !hasServerKey
         ? 'Atualize o serviço privado para habilitar as ações.'
-        : `${escapeHtml(googleAdsSaleStatusLabel(status))}${sale.googleAdsErrorCode ? `<span class="tracking-muted-value">${escapeHtml(sale.googleAdsErrorCode)}</span>` : ''}${validationButton || sendButton ? `<div class="tracking-conversion-action-buttons">${validationButton}${sendButton}</div>` : ''}${actionMessage ? `<span class="tracking-muted-value${localAction.error ? ' is-error' : ''}" role="status">${escapeHtml(actionMessage)}</span>` : ''}`;
+        : `<span class="tracking-guru-status is-${statusTone}">${escapeHtml(statusLabel)}</span>${statusDetail ? `<span class="tracking-muted-value">${escapeHtml(statusDetail)}</span>` : ''}${(localAction.checkedErrorCode || sale.googleAdsErrorCode) ? `<span class="tracking-muted-value">${escapeHtml(localAction.checkedErrorCode || sale.googleAdsErrorCode)}</span>` : ''}${validationButton || sendButton || checkButton ? `<div class="tracking-conversion-action-buttons">${checkButton}${validationButton}${sendButton}</div>` : ''}${actionMessage ? `<span class="tracking-muted-value${localAction.error ? ' is-error' : ''}" role="status">${escapeHtml(actionMessage)}</span>` : ''}`;
       return `<tr>
-        <td>${escapeHtml(formatUtcSaleTimestamp(sale.conversionAtUtc))}</td>
-        <td>${escapeHtml(formatUtcSaleTimestamp(sale.receivedAtUtc))}</td>
+        <td>${saleTimesMarkup(sale.conversionAtUtc)}</td>
+        <td class="tracking-guru-secondary">${saleTimesMarkup(sale.receivedAtUtc)}</td>
         <td>${escapeHtml(trackLabel(sale))}${sale.offerName ? `<span class="tracking-muted-value">Oferta: ${escapeHtml(sale.offerName)}</span>` : ''}</td>
-        <td><a class="tracking-presell-link" href="https://${encodeURIComponent(sale.presellHost)}/" target="_blank" rel="noopener noreferrer"><code>${escapeHtml(sale.presellHost)}</code></a></td>
+        <td><a class="tracking-presell-link" href="${escapeHtml(hubTestUrl(`https://${sale.presellHost}/`))}" target="_blank" rel="noopener noreferrer"><code>${escapeHtml(sale.presellHost)}</code></a></td>
         <td>${clickDiagnostics}</td>
-        <td>${escapeHtml(campaignStatusText(sale.campaignAttribution))}</td>
-        <td class="tracking-number">${escapeHtml(formatGuruMediaPayout(sale.payoutAmount, sale.currency))}</td>
+        <td>${attribution?.status === 'matched' ? `${escapeHtml(attribution.campaignName)}<span class="tracking-muted-value">ID ${escapeHtml(attribution.campaignId)}</span>` : attribution?.status === 'no_match' ? `<span class="tracking-clickview-pending">${escapeHtml(campaignStatusText(attribution))}<small>Depois de algum tempo, clique em Atualizar vendas e cliques.</small></span>` : escapeHtml(campaignStatusText(attribution))}</td>
+        <td>${accountCell}</td><td class="tracking-number">${escapeHtml(formatGuruMediaPayout(sale.payoutAmount, sale.currency))}</td>
         <td>${adsCell}</td>
       </tr>`;
     }).join('');
@@ -472,7 +533,7 @@ export function mount({
     return `<section class="tracking-gurumedia-sale-details" aria-label="Horários individuais das vendas">
       <div class="tracking-table-heading"><div><h3>Horários individuais das vendas</h3><p>O período é definido pela data de recebimento do postback. O horário real pode ser anterior se o postback chegou depois.</p></div><span class="tracking-count">${formatCount(sales.length)} venda(s)</span></div>
       ${truncationNote}
-      <div class="tracking-table-wrap"><table class="tracking-table tracking-gurumedia-table"><thead><tr><th>Venda ocorreu (UTC)</th><th>Postback recebido (UTC)</th><th>Track / oferta</th><th>Pre-sell</th><th>Clique Google (UTC) / GCLID mascarado</th><th>Campanha Google Ads · ClickView</th><th>Comissão</th><th>Envio ao Google Ads</th></tr></thead><tbody>${body}</tbody></table></div>
+      <div class="tracking-table-wrap"><table class="tracking-table tracking-gurumedia-table tracking-guru-sale-table"><thead><tr><th>Venda ocorreu</th><th>Postback recebido</th><th>Track / oferta</th><th>Pre-sell</th><th>Clique Google / GCLID mascarado</th><th>Campanha Google Ads · ClickView</th><th>Conta Google Ads</th><th>Comissão</th><th>Envio ao Google Ads</th></tr></thead><tbody>${body}</tbody></table></div>
     </section>`;
   }
 
@@ -496,32 +557,41 @@ export function mount({
     const pageSize = 20;
     const report = state.trafficReport;
     const rows = report?.rows || [];
-    const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
+    const accountRows = safeAccountRows();
+    let storage = null; try { storage = globalThis.localStorage; } catch {}
+    const hiddenTracks = new Set(readHiddenTracks(storage) || []);
+    const hiddenInReport = new Set(rows.filter(row => hiddenTracks.has(trackIdentity(row)) && canHideTrack(row, accountRows)).map(trackIdentity));
+    const listedRows = rows.map((row, index) => ({row, index})).filter(({row}) => state.showHiddenTracks || !hiddenTracks.has(trackIdentity(row)) || !canHideTrack(row, accountRows));
+    const pageCount = Math.max(1, Math.ceil(listedRows.length / pageSize));
     state.trafficPage = Math.min(pageCount, Math.max(1, Number(state.trafficPage) || 1));
     const firstRowIndex = (state.trafficPage - 1) * pageSize;
-    const visibleRows = rows.slice(firstRowIndex, firstRowIndex + pageSize);
+    const visibleRows = listedRows.slice(firstRowIndex, firstRowIndex + pageSize);
     const summary = summarizeTrackingClicks(rows);
     const trackCount = new Set(rows.map(row => JSON.stringify([row.productKey, row.presellHost]))).size;
     const rate = trackingClicksRate(summary.outboundClicks, summary.pageViews);
     const last = state.trafficLastRefreshAtUtc ? formatUtcTimestamp(state.trafficLastRefreshAtUtc) : 'ainda não consultado';
     const autoStatus = `Métricas atualizadas ao abrir e a cada 5 minutos enquanto esta tela estiver ativa. Última consulta: ${last}.`;
-    const accountRows = safeAccountRows();
-    const body = visibleRows.map(row => {
+    const body = visibleRows.map(({row, index}) => {
       const rowRate = trackingClicksRate(row.outboundClicks, row.pageViews);
       const mcc = resolveTrackMcc(accountRows,row);
+      const campaigns = resolveTrackCampaignStatuses(accountRows, row);
+      const campaignStatus = campaigns.status !== 'identified' ? 'Não identificadas' : [campaigns.active ? `${campaigns.active} ativa(s)` : '', campaigns.paused ? `${campaigns.paused} pausada(s)` : '', campaigns.unknown ? `${campaigns.unknown} sem status` : ''].filter(Boolean).join(' · ');
+      const isHidden = hiddenTracks.has(trackIdentity(row));
+      const hideButton = isHidden || canHideTrack(row, accountRows) ? `<button type="button" class="btn tracking-track-visibility" data-gurumedia-action="${isHidden ? 'show-track' : 'hide-track'}" data-traffic-index="${index}" title="${isHidden ? 'Reexibir esta Track' : 'Ocultar esta Track apenas nesta lista'}">${isHidden ? 'Reexibir' : 'Ocultar'}</button>` : '';
       const hostCell = row.presellHost
-        ? `<a class="tracking-presell-link" href="https://${encodeURIComponent(row.presellHost)}/" target="_blank" rel="noopener noreferrer"><code>${escapeHtml(row.presellHost)}</code></a>`
+        ? `<a class="tracking-presell-link" href="${escapeHtml(hubTestUrl(`https://${row.presellHost}/`))}" target="_blank" rel="noopener noreferrer"><code>${escapeHtml(row.presellHost)}</code></a>`
         : '<span>Domínio não identificado</span>';
-      return `<tr><td>${escapeHtml(formatTrackingDatePtBr(row.dateUtc))}</td><td>${escapeHtml(trafficTrackLabel(row))}${row.productKey ? `<span class="tracking-muted-value">${escapeHtml(row.productKey)}</span>` : ''}</td><td>${hostCell}</td><td title="${escapeHtml(mccDescription(mcc))}">${escapeHtml(mcc.label)}</td><td>${escapeHtml(row.trafficSource || 'Origem não informada')}</td><td class="tracking-number">${formatCount(row.pageViews)}</td><td class="tracking-number">${formatCount(row.outboundClicks)}</td><td class="tracking-number">${rowRate === null ? '—' : `${new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 }).format(rowRate)}%`}</td></tr>`;
+      return `<tr><td>${escapeHtml(formatTrackingDatePtBr(row.dateUtc))}</td><td>${escapeHtml(trafficTrackLabel(row))}${row.productKey ? `<span class="tracking-muted-value">${escapeHtml(row.productKey)}</span>` : ''}</td><td title="Campanhas associadas pelo produto e conta da Track, com status salvo no Hub.">${escapeHtml(campaignStatus)} ${hideButton}</td><td>${hostCell}</td><td title="${escapeHtml(mccDescription(mcc))}">${escapeHtml(mcc.label)}</td><td>${escapeHtml(row.trafficSource || 'Origem não informada')}</td><td class="tracking-number">${formatCount(row.pageViews)}</td><td class="tracking-number">${formatCount(row.outboundClicks)}</td><td class="tracking-number">${rowRate === null ? '—' : `${new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 }).format(rowRate)}%`}</td></tr>`;
     }).join('');
-    const pagination = rows.length > pageSize
-      ? `<nav class="tracking-pagination tracking-gurumedia-pagination" aria-label="Paginação das visitas e cliques GuruMedia"><span>Linhas ${formatCount(firstRowIndex + 1)}–${formatCount(Math.min(firstRowIndex + pageSize, rows.length))} de ${formatCount(rows.length)} · Página ${formatCount(state.trafficPage)} de ${formatCount(pageCount)}</span><div><button type="button" class="btn" data-gurumedia-traffic-page="${state.trafficPage - 1}"${state.trafficPage <= 1 ? ' disabled' : ''}>Anterior</button><button type="button" class="btn" data-gurumedia-traffic-page="${state.trafficPage + 1}"${state.trafficPage >= pageCount ? ' disabled' : ''}>Próxima</button></div></nav>`
+    const pagination = listedRows.length > pageSize
+      ? `<nav class="tracking-pagination tracking-gurumedia-pagination" aria-label="Paginação das visitas e cliques GuruMedia"><span>Linhas ${formatCount(firstRowIndex + 1)}–${formatCount(Math.min(firstRowIndex + pageSize, listedRows.length))} de ${formatCount(listedRows.length)} · Página ${formatCount(state.trafficPage)} de ${formatCount(pageCount)}</span><div><button type="button" class="btn" data-gurumedia-traffic-page="${state.trafficPage - 1}"${state.trafficPage <= 1 ? ' disabled' : ''}>Anterior</button><button type="button" class="btn" data-gurumedia-traffic-page="${state.trafficPage + 1}"${state.trafficPage >= pageCount ? ' disabled' : ''}>Próxima</button></div></nav>`
       : '';
     const feedback = state.trafficFeedback
       ? `<p class="tracking-message${state.trafficError ? ' is-error' : ''}" role="status" aria-live="polite">${escapeHtml(state.trafficFeedback)}</p>` : '';
     return `<section class="tracking-panel tracking-clicks-panel tracking-gurumedia-results" aria-label="Visitas e cliques GuruMedia">
       <div class="tracking-table-heading"><div><h2>Visitas e cliques GuruMedia</h2><p>Contagem dos domínios classificados como GuruMedia no Tracker Global.</p></div><span class="tracking-count">${formatCount(rows.length)} linha(s)</span></div>
       <p class="tracking-auto-refresh-note">${escapeHtml(autoStatus)}</p>
+      ${hiddenInReport.size || state.showHiddenTracks ? `<p><button type="button" class="btn tracking-track-visibility" data-gurumedia-action="toggle-hidden-tracks">${state.showHiddenTracks ? 'Ocultar Tracks ocultas' : `Mostrar Tracks ocultas (${formatCount(hiddenInReport.size)})`}</button> <span class="tracking-muted-value">Os totais incluem as Tracks ocultas.</span></p>` : ''}
       <p class="tracking-connection-note">A MCC Ads é associada pelo produto e pela conta do nome da Track com o vínculo MCC do manifesto. “Não identificada” ou “MCC ambígua” indica que não há uma associação única; esta informação é apenas consultiva e não configura nem envia conversões.</p>
       <div class="tracking-summary" aria-label="Resumo de visitas e cliques GuruMedia">
         <div class="tracking-kpi"><span>Visitas · page_view</span><strong>${formatCount(summary.pageViews)}</strong></div>
@@ -529,7 +599,7 @@ export function mount({
         <div class="tracking-kpi"><span>Cliques ÷ visitas</span><strong>${rate === null ? '—' : `${new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 }).format(rate)}%`}</strong></div>
         <div class="tracking-kpi"><span>Tracks no período</span><strong>${formatCount(trackCount)}</strong></div>
       </div>
-      ${report ? `<div class="tracking-file-details"><span><strong>Período UTC:</strong> ${escapeHtml(report.startDate)} a ${escapeHtml(report.endDate)}</span><span><strong>Relatório gerado UTC:</strong> ${escapeHtml(report.generatedAtUtc)}</span><span><strong>Cache local atualizado:</strong> ${escapeHtml(formatUtcTimestamp(state.trafficCacheSavedAtUtc))}</span></div>${body ? `<div class="tracking-table-wrap"><table class="tracking-table tracking-gurumedia-table"><thead><tr><th>Data UTC</th><th>Track</th><th>Pre-sell</th><th>MCC Ads</th><th>Origem do tráfego</th><th>Visitas · page_view</th><th>Cliques de saída · outbound_click</th><th>Taxa de eventos</th></tr></thead><tbody>${body}</tbody></table></div>${pagination}` : '<div class="tracking-empty"><p class="tracking-instruction">Não há visitas ou cliques GuruMedia para este período e filtros.</p></div>'}` : '<div class="tracking-empty"><p class="tracking-instruction">A consulta de visitas e cliques ainda não foi executada.</p></div>'}
+      ${report ? `<div class="tracking-file-details"><span><strong>Período UTC:</strong> ${escapeHtml(report.startDate)} a ${escapeHtml(report.endDate)}</span><span><strong>Relatório gerado UTC:</strong> ${escapeHtml(report.generatedAtUtc)}</span><span><strong>Cache local atualizado:</strong> ${escapeHtml(formatUtcTimestamp(state.trafficCacheSavedAtUtc))}</span></div>${body ? `<div class="tracking-table-wrap"><table class="tracking-table tracking-gurumedia-table"><thead><tr><th>Data UTC</th><th>Track</th><th>Campanhas relacionadas</th><th>Pre-sell</th><th>MCC Ads</th><th>Origem do tráfego</th><th>Visitas · page_view</th><th>Cliques de saída · outbound_click</th><th>Taxa de eventos</th></tr></thead><tbody>${body}</tbody></table></div>${pagination}` : `<div class="tracking-empty"><p class="tracking-instruction">${rows.length ? 'As Tracks deste período estão ocultas nesta lista.' : 'Não há visitas ou cliques GuruMedia para este período e filtros.'}</p></div>`}` : '<div class="tracking-empty"><p class="tracking-instruction">A consulta de visitas e cliques ainda não foi executada.</p></div>'}
       ${feedback}${state.trafficCacheWarning ? `<p class="tracking-connection-note is-error">${escapeHtml(state.trafficCacheWarning)}</p>` : ''}
     </section>`;
   }
@@ -646,25 +716,15 @@ export function mount({
 
   function render() {
     if (!root.isConnected) return;
-    let rangeLabel = 'período inválido';
-    try {
-      const range = dateRangeFromInputs();
-      rangeLabel = `${range.startDate} a ${range.endDate} UTC`;
-    } catch {}
     const rows = filteredRows();
-    const lastRefresh = state.lastRefreshAtUtc ? formatUtcTimestamp(state.lastRefreshAtUtc) : 'ainda não consultado';
     const timeCoverage = state.report?.summary.conversionTimeCoverage;
     const timeCoverageDetails = timeCoverage
       ? `<span><strong>Cobertura do período:</strong> ${formatCount(timeCoverage.salesWithConversionTime)} de ${formatCount(timeCoverage.salesCount)} venda(s) com horário real · ${formatCount(timeCoverage.salesMissingConversionTime)} sem horário</span>`
       : '';
-    const tokenMessage = state.apiToken
-      ? `Token do Hub compartilhado com Tracking ClickBank${state.tokenInvalid ? ' · há um valor lembrado inválido' : ''}.`
-      : 'Configure o token de leitura compartilhado do Hub em Configurações globais para consultar vendas e métricas.';
-    const autoStatus = `Visitas e cliques atualizam ao abrir e a cada 5 minutos; vendas atualizam ao abrir e a cada 30 minutos. Última consulta de vendas: ${lastRefresh}. Período: ${rangeLabel}.`;
     const reportDetails = state.report
       ? `<div class="tracking-file-details"><span><strong>Período UTC:</strong> ${escapeHtml(state.report.startDate)} a ${escapeHtml(state.report.endDate)}</span><span><strong>Relatório gerado UTC:</strong> ${escapeHtml(state.report.generatedAtUtc)}</span>${timeCoverageDetails}<span><strong>Cache local atualizado:</strong> ${escapeHtml(formatUtcTimestamp(state.cacheSavedAtUtc))}</span><span><strong>Postbacks não associados:</strong> ${formatCount(state.report.summary.unmatchedCallbacks + state.report.summary.ambiguousCallbacks)}</span></div>`
       : '';
-    const feedback = state.feedback
+    const feedback = state.feedback && state.feedbackError
       ? `<p class="tracking-message${state.feedbackError ? ' is-error' : ''}" role="status" aria-live="polite">${escapeHtml(state.feedback)}</p>` : '';
     root.innerHTML = `<div class="tracking-session tracking-gurumedia-session">
       <section class="tracking-panel tracking-gurumedia-postback-panel" aria-label="Configuração do postback GuruMedia">
@@ -701,11 +761,8 @@ export function mount({
         </div>
       </section>
       <section class="tracking-panel tracking-clicks-panel" aria-label="Relatório de vendas GuruMedia">
-        <div class="tracking-intro-head tracking-clicks-head"><div class="tracking-intro-copy"><h2>Vendas GuruMedia</h2><p>Consulta os postbacks de conversão associados às Tracks. O clique atualiza também o Faturamento local deste navegador; a conciliação com agregados MCC e o envio ao Google Ads ficam fora desta etapa.</p></div>
+        <div class="tracking-intro-head tracking-clicks-head"><div class="tracking-intro-copy"><h2>Vendas GuruMedia</h2></div>
           <div class="tracking-connection-actions"><button type="button" class="btn primary" data-gurumedia-action="refresh"${state.pending ? ' disabled' : ''}>${state.pending ? 'Atualizando…' : 'Atualizar vendas e cliques'}</button></div></div>
-        <p class="tracking-connection-note">Ao clicar em atualizar, o Hub também tenta identificar a campanha de cada venda elegível usando o GCLID do clique e o ClickView da conta associada. A consulta é somente leitura e não envia conversões ao Google Ads.</p>
-        <p class="tracking-auto-refresh-note">${escapeHtml(autoStatus)}</p>
-        <p class="tracking-connection-note">${escapeHtml(tokenMessage)} A consulta automática atualiza esta tela; as vendas e as métricas de cliques são agregadas e armazenadas separadamente.</p>
         ${!state.apiToken ? '<p class="tracking-connection-note is-error"><a class="tracking-presell-link" href="/?view=tracking-settings">Abrir Configurações globais para informar o token</a></p>' : ''}
         <div class="tracking-clicks-date-range">
           <label class="tracking-token-field" for="guruMediaStartDate"><span>De · data UTC</span><input id="guruMediaStartDate" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="10" placeholder="dd/mm/aaaa" value="${escapeHtml(state.startDateInput)}"${state.pending ? ' disabled' : ''}></label>
@@ -714,11 +771,11 @@ export function mount({
             <option value="today"${state.datePreset === 'today' ? ' selected' : ''}>Hoje UTC</option><option value="yesterday"${state.datePreset === 'yesterday' ? ' selected' : ''}>Ontem UTC</option><option value="7-days"${state.datePreset === '7-days' ? ' selected' : ''}>7 Dias UTC</option><option value="30-days"${state.datePreset === '30-days' ? ' selected' : ''}>30 Dias UTC</option><option value="this-month"${state.datePreset === 'this-month' ? ' selected' : ''}>Este Mês UTC</option><option value="last-month"${state.datePreset === 'last-month' ? ' selected' : ''}>Mês Passado UTC</option>
           </select></label>
         </div>
-        <p class="tracking-date-format-note tracking-instruction">Formato brasileiro: <strong>dd/mm/aaaa</strong>. O período inicial, as opções rápidas e as datas informadas usam o calendário UTC. No horário de Brasília, a data UTC pode avançar no começo da noite.</p>
         ${feedback}
-        ${state.campaignFeedback ? `<p class="tracking-connection-note${state.campaignError ? ' is-error' : ''}" role="status" aria-live="polite">${escapeHtml(state.campaignFeedback)}</p>` : ''}
-        ${state.billingSyncFeedback ? `<p class="tracking-connection-note${state.billingSyncError ? ' is-error' : ''}" role="status" aria-live="polite">${escapeHtml(state.billingSyncFeedback)}</p>` : ''}
-        ${state.domainCacheWarning ? `<p class="tracking-connection-note${state.domainCacheWarning.startsWith('Lista de Tracks atualizada') ? '' : ' is-error'}" role="status" aria-live="polite">${escapeHtml(state.domainCacheWarning)}</p>` : ''}
+        ${state.campaignFeedback && state.campaignError ? `<p class="tracking-connection-note is-error" role="status" aria-live="polite">${escapeHtml(state.campaignFeedback)}</p>` : ''}
+        ${state.routesFeedback && state.routesError ? `<p class="tracking-connection-note is-error" role="status" aria-live="polite">${escapeHtml(state.routesFeedback)}</p>` : ''}
+        ${state.billingSyncFeedback && state.billingSyncError ? `<p class="tracking-connection-note is-error" role="status" aria-live="polite">${escapeHtml(state.billingSyncFeedback)}</p>` : ''}
+        ${state.domainCacheWarning && !state.domainCacheWarning.startsWith('Lista de Tracks atualizada') ? `<p class="tracking-connection-note is-error" role="status" aria-live="polite">${escapeHtml(state.domainCacheWarning)}</p>` : ''}
       </section>
       ${renderTraffic()}
       <section class="tracking-panel tracking-clicks-panel tracking-gurumedia-results" aria-label="Vendas registradas">
@@ -798,7 +855,7 @@ export function mount({
     }
   }
 
-  async function refresh({ automatic = false, syncBilling: requestBillingSync = false, resolveCampaigns = false } = {}) {
+  async function refresh({ automatic = false, syncBilling: requestBillingSync = false, resolveCampaigns = false, syncRoutes = false } = {}) {
     if (state.pending) return;
     let range;
     try { range = dateRangeFromInputs(); }
@@ -832,7 +889,7 @@ export function mount({
       : domainAdminToken
         ? fetchDomains(domainAdminToken).then(value => ({ status: 'fulfilled', value }), reason => ({ status: 'rejected', reason }))
         : Promise.resolve({ status: 'skipped', reason: 'Configure o token administrativo em Integrações → Configurações globais.' });
-    const [salesResult, trafficResult, domainsResult] = await Promise.all([
+    let [salesResult, trafficResult, domainsResult] = await Promise.all([
       shouldRefreshSales
         ? fetchReport(state.apiToken, range).then(value => ({ status: 'fulfilled', value }), reason => ({ status: 'rejected', reason }))
         : Promise.resolve(null),
@@ -840,6 +897,27 @@ export function mount({
         .then(value => ({ status: 'fulfilled', value }), reason => ({ status: 'rejected', reason })),
       domainRequest,
     ]);
+    if (syncRoutes) {
+      state.routesFeedback = '';
+      state.routesError = false;
+      try {
+        if (!domainAdminToken || domainsResult?.status !== 'fulfilled') throw new Error('Não foi possível consultar as Tracks com o token administrativo.');
+        const settings = readActionSettings();
+        if (settings.invalid || settings.available === false) throw new Error('As ações de conversão salvas não estão disponíveis neste navegador.');
+        const { routes, omitted } = buildGuruMediaRoutes(domainsResult.value, safeAccountRows(), settings.settings || []);
+        if (!routes.length) throw new Error(`Nenhuma rota tem conta, MCC e ação de conversão identificadas. ${omitted} Track(s) exigem revisão.`);
+        const result = await addRoutes(state.apiToken, domainAdminToken, routes);
+        state.routesFeedback = `Rotas: ${result.added} adicionada(s), ${result.conflicts} conflito(s), ${omitted} Track(s) sem associação segura. Nenhuma venda foi enviada por esta atualização.`;
+        state.routesError = Boolean(result.conflicts || omitted);
+        if (result.added && salesResult?.status === 'fulfilled') {
+          try { salesResult = { status: 'fulfilled', value: await fetchReport(state.apiToken, range) }; }
+          catch { state.routesFeedback += ' Atualize novamente para exibir o novo estado das vendas.'; state.routesError = true; }
+        }
+      } catch (error) {
+        state.routesFeedback = `Não foi possível sincronizar as rotas: ${error instanceof Error ? error.message : 'erro inesperado'}. As rotas existentes foram preservadas.`;
+        state.routesError = true;
+      }
+    }
     if (domainsResult) {
       if (domainsResult.status === 'fulfilled') {
         try {
@@ -1004,15 +1082,39 @@ export function mount({
       return;
     }
     const action = event.target.closest?.('[data-gurumedia-action]')?.dataset.gurumediaAction;
-    if (action === 'toggle-postback-config') {
+    if (action === 'toggle-hidden-tracks') {
+      state.showHiddenTracks = !state.showHiddenTracks;
+      state.trafficPage = 1;
+      render();
+    } else if (action === 'hide-track' || action === 'show-track') {
+      const button = event.target.closest?.('[data-gurumedia-action]');
+      const index = Number(button?.dataset.trafficIndex);
+      const row = Number.isSafeInteger(index) && index >= 0 ? state.trafficReport?.rows?.[index] : null;
+      if (!row || (action === 'hide-track' && !canHideTrack(row, safeAccountRows()))) return;
+      let storage = null; try { storage = globalThis.localStorage; } catch {}
+      if (!setTrackHidden(storage, row, action === 'hide-track')) {
+        state.trafficError = true;
+        state.trafficFeedback = 'Não foi possível salvar a preferência de exibição neste navegador.';
+      } else {
+        state.trafficError = false;
+        state.trafficFeedback = action === 'hide-track' ? 'Track ocultada nesta lista; os dados e totais foram preservados.' : 'Track reexibida nesta lista.';
+      }
+      render();
+    } else if (action === 'toggle-postback-config') {
       state.postbackConfigExpanded = !state.postbackConfigExpanded;
       render();
-    } else if (action === 'validate-google-ads-sale' || action === 'send-google-ads-sale') {
+    } else if (action === 'open-campaign-account') {
+      const saleKey=event.target.closest('[data-gurumedia-action]').dataset.saleKey;
+      const sale=state.report?.saleDetails?.find(item=>item.saleKey===saleKey);
+      const account=sale&&resolveTrackMcc(safeAccountRows(),sale);
+      if(sale?.campaignAttribution?.status==='matched'&&account?.status==='identified'&&/^\d{10}$/.test(String(account.customerId||''))){const names=[...new Set(safeAccountRows().filter(row=>String(row.accountId||'').replace(/\D/g,'')===String(account.customerId)&&String(row.googleAdsCampaignId||'')===String(sale.campaignAttribution.campaignId||'')).map(row=>String(row.accountName||'').trim()).filter(Boolean))];Promise.resolve(openCampaignAccount({customerId:account.customerId,accountName:names.length===1?names[0]:''})).catch(error=>{state.campaignError=true;state.campaignFeedback=error?.message||'Não foi possível abrir a conta.';render()})}
+    } else if (action === 'validate-google-ads-sale' || action === 'send-google-ads-sale' || action === 'check-google-ads-sale-status') {
       const saleKey = event.target.closest?.('[data-gurumedia-action]')?.dataset.saleKey;
       const sale = state.report?.saleDetails?.find(item => item.saleKey === saleKey);
       if (action === 'validate-google-ads-sale') void validateSaleWithGoogleAds(sale);
+      else if (action === 'check-google-ads-sale-status') void checkSaleStatusWithGoogle(sale);
       else void sendSaleToGoogleAds(sale);
-    } else if (action === 'refresh') void refresh({ syncBilling: true, resolveCampaigns: true });
+    } else if (action === 'refresh') void refresh({ syncBilling: true, resolveCampaigns: true, syncRoutes: true });
     else if (action) handlePostbackAction(action);
   });
   root.addEventListener('input', event => {

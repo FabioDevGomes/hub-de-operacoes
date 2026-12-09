@@ -37,6 +37,7 @@
     const dismissedVersionKey = 'hub:system-version:dismissed:v1';
     const acceptedNoticeKey = 'hub:system-version:accepted-notice:v1';
     const confirmedUpdateKey = 'hub:system-version:confirmed-update:v1';
+    const confirmedIncludingOverviewKey = 'hub:system-version:confirmed-all-with-overview:v1';
     const reloadAttemptKey = 'hub:system-version:reload-attempted:v1';
     let checking = false, dismissedVersion = '', notice = null, noticeVersion = '';
     try { dismissedVersion = window.sessionStorage.getItem(dismissedVersionKey) || ''; } catch {}
@@ -94,8 +95,8 @@
       try { updateChannel?.postMessage({type: 'update-confirmed', version: latest, retry: true}); } catch {}
       return latest;
     };
-    const reloadForConfirmedUpdate = (targetVersion, {retry = false} = {}) => {
-      if (!versionPattern.test(targetVersion || '') || compareVersions(targetVersion, version) <= 0 || reloadRequested || isOverviewScreen()) return false;
+    const reloadForConfirmedUpdate = (targetVersion, {retry = false, includeOverview = false} = {}) => {
+      if (!versionPattern.test(targetVersion || '') || compareVersions(targetVersion, version) <= 0 || reloadRequested || (isOverviewScreen() && !includeOverview)) return false;
       let attempted = '';
       try { attempted = window.sessionStorage.getItem(reloadAttemptKey) || ''; } catch {}
       if (versionPattern.test(attempted)) {
@@ -153,7 +154,19 @@
           updateAll.textContent = 'Atualizando demais telas…';
           reloadForConfirmedUpdate(confirmedVersion, {retry: true});
         });
-        actions.append(updateCurrent, updateAll);
+        const updateEverything = document.createElement('button');
+        updateEverything.className = 'hub-update-notice__action hub-update-notice__action--everything';
+        updateEverything.type = 'button';
+        updateEverything.textContent = 'Atualizar todas as telas';
+        updateEverything.addEventListener('click', () => {
+          const target=noticeVersion;if(!versionPattern.test(target||''))return;
+          acceptNoticeAcrossTabs(target);
+          confirmUpdateForAllTabs(target);
+          try { window.localStorage.setItem(confirmedIncludingOverviewKey, target); } catch {}
+          try { updateChannel?.postMessage({type:'update-all-including-overview',version:target}); } catch {}
+          reloadForConfirmedUpdate(target,{retry:true,includeOverview:true});
+        });
+        actions.append(updateCurrent, updateAll, updateEverything);
 
         const dismiss = document.createElement('button');
         dismiss.className = 'hub-update-notice__dismiss';
@@ -169,7 +182,7 @@
       }
       noticeVersion = nextVersion;
       notice.querySelector('.hub-update-notice__title').textContent = `Nova versão v${nextVersion} disponível`;
-      notice.querySelector('.hub-update-notice__detail').textContent = `Esta tela está na v${version}. Escolha atualizar somente esta tela ou todas as telas abertas, exceto a Visão geral.`;
+      notice.querySelector('.hub-update-notice__detail').textContent = `Esta tela está na v${version}.`;
       const updateCurrent = notice.querySelector('.hub-update-notice__action--current');
       updateCurrent.disabled = false;
       updateCurrent.textContent = 'Atualizar somente esta tela';
@@ -192,6 +205,7 @@
             if (!notice || compareVersions(message.version, noticeVersion) >= 0) hideNotice(message.version);
             return;
           }
+          if (message.type === 'update-all-including-overview') { reloadForConfirmedUpdate(message.version, {retry:true,includeOverview:true}); return; }
           if (message.type === 'update-confirmed') {
             reloadForConfirmedUpdate(message.version, {retry: message.retry === true});
           }
@@ -203,6 +217,7 @@
       if (event.key === acceptedNoticeKey && versionPattern.test(event.newValue || '')) {
         applyStoredNoticeAcceptance();
       }
+      if (event.key === confirmedIncludingOverviewKey && versionPattern.test(event.newValue || '')) reloadForConfirmedUpdate(event.newValue,{retry:true,includeOverview:true});
       if (event.key === confirmedUpdateKey && versionPattern.test(event.newValue || '')) {
         reloadForConfirmedUpdate(event.newValue);
       }

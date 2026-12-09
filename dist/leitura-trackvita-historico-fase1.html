@@ -1,0 +1,10 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Histórico local TrackVita</title><body><h1>Histórico local TrackVita</h1><pre id="out">Lendo…</pre><script type="module">
+import {sharedStepStatus,campaignDeliverySettingsVerified} from '/campaign-delivery/progress-domain.mjs?v=10';
+try {
+ const raw=localStorage.getItem('hub.google-ads.campaign-creation.batches:v1'), data=JSON.parse(raw), b=(data.batches||[]).find(x=>x.id==='campaign-batch-4fbedf97-6b62-4297-ad1f-cfa9d78e0cb8');
+ if(!b)throw Error('Lote não encontrado');
+ const image=b.imageManualVerifications||[];
+ const result={id:b.id,draftId:b.draftId,deliveryId:b.formSnapshot?.__hub_campaign_delivery_source?.deliveryId,updatedAt:b.updatedAt,shared:sharedStepStatus(b),settingsVerified:b.campaigns.filter(campaignDeliverySettingsVerified).length,imageVerifications:image.map(x=>({customerId:x.customerId,campaignId:x.campaignId,recordedAt:x.recordedAt,source:x.source,status:x.status})),imageUploadCount:(b.imageAssetUploads||[]).length,workflowHistoryCount:(b.workflowConfirmationHistory||[]).length,imageUploadHistoryCount:(b.imageUploadConfirmationHistory||[]).length,keys:Object.keys(b).filter(k=>/archiv|hist|reconcil|source/i.test(k)),otherBatchMetadata:(data.batches||[]).filter(x=>x.id!==b.id && (/trackvita/i.test(JSON.stringify(x.formSnapshot?.__hub_campaign_delivery_source||{})) || x.id==='campaign-batch-422549eb-fd67-4853-909d-ea1c1703e548')).map(x=>({id:x.id,draftId:x.draftId,count:x.campaigns?.length,keys:Object.keys(x).filter(k=>/archiv|hist|reconcil|source/i.test(k))}))};
+ document.getElementById('out').textContent=JSON.stringify(result,null,2);
+}catch(e){document.getElementById('out').textContent='Leitura indisponível: '+e.message;}
+</script></body></html>

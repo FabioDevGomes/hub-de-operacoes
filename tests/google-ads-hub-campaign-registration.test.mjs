@@ -102,6 +102,27 @@ function baseWithUnmappedCapture() {
   return base;
 }
 
+test('reativação observada após pausa automática é registrada uma vez e mantém horário como observação', () => {
+  const registered=db.syncGoogleAdsSnapshotCampaigns(baseWithUnmappedCapture(),{now}).base;
+  const campaign=registered.campanhas[0],pauseAt='2026-10-30T14:00:00.000Z';
+  campaign.pausa_confirmada_em=today;campaign.pausada_em=today;
+  registered.observacoes_diario=[{campanha_id:campaign.id,data:today,texto:'',revisao:0,historico:[],eventos:[{id:'pause',tipo:'google_ads_auto_pause',ocorrido_em_utc:pauseAt}]}];
+  registered.google_ads_api_capture_snapshots[0].accounts[0].campaigns[0].campaignStatus='ENABLED';
+  const first=db.syncGoogleAdsSnapshotCampaigns(registered,{now}),second=db.syncGoogleAdsSnapshotCampaigns(first.base,{now});
+  const events=second.base.observacoes_diario.flatMap(row=>row.eventos).filter(event=>event.tipo==='google_ads_reactivation_after_auto_pause');
+  assert.equal(events.length,1);assert.equal(events[0].origem,'snapshot');assert.equal(events[0].ocorrido_em_utc,now);
+  assert.equal(registered.campanhas[0].status,'pausada');
+});
+
+test('reativação confirmada pelo Hub registra evento vinculado à pausa sem duplicar', () => {
+  const base=db.syncGoogleAdsSnapshotCampaigns(baseWithUnmappedCapture(),{now}).base,campaign=base.campanhas[0];
+  base.observacoes_diario=[{campanha_id:campaign.id,data:today,texto:'',revisao:0,historico:[],eventos:[{id:'pause',tipo:'google_ads_auto_pause',ocorrido_em_utc:'2026-10-30T14:00:00.000Z'}]}];
+  const input={campaignId:campaign.id,googleCampaignId:campaignId,managerCustomerId,customerId,status:'ENABLED',verifiedAtUtc:now};
+  const first=db.recordGoogleAdsManualCampaignStatus(base,input,now),second=db.recordGoogleAdsManualCampaignStatus(first,input,now);
+  const events=second.observacoes_diario.flatMap(row=>row.eventos).filter(event=>event.tipo==='google_ads_reactivation_after_auto_pause');
+  assert.equal(events.length,1);assert.equal(events[0].origem,'hub');
+});
+
 test('cadastra campanhas de snapshot D0 completo automaticamente e sem duplicar', () => {
   const base = baseWithUnmappedCapture();
   const before = JSON.stringify(base);
@@ -318,12 +339,29 @@ test('recupera 12 campanhas dos lotes locais de forma idempotente sem confiar em
   assert.equal(recoveryStatus.alreadyRegisteredCount, 12);
 
   const rejected = db.registerGoogleAdsHubCreatedCampaigns(base, [
-    createdCampaign({ source: 'existing' }),
     createdCampaign({ status: 'REMOVED' }),
   ], { source: 'saved_hub_batch', now });
   assert.equal(rejected.changed, false);
   assert.equal(rejected.base.campanhas.length, 0);
-  assert.equal(rejected.conflicts.length, 2);
+  assert.equal(rejected.conflicts.length, 1);
+});
+
+test('campanha manual verificada associa base e capturas sem duplicar ou alterar histórico', () => {
+  const base = baseWithUnmappedCapture();
+  const existing = createdCampaign({ source: 'existing', verified: undefined });
+  const first = db.registerGoogleAdsHubCreatedCampaigns(base, [existing], { source: 'saved_hub_batch', now });
+  assert.equal(first.registeredCount, 1);
+  assert.equal(first.base.campanhas[0].google_ads_campaign_origem, 'hub_associated');
+  assert.equal(first.base.campanhas[0].google_ads_campaign_id, campaignId);
+  assert.equal(first.base.campanhas[0].status, 'pausada');
+  assert.equal(first.linkedCaptureCount > 0, true);
+  const second = db.registerGoogleAdsHubCreatedCampaigns(first.base, [existing], { source: 'saved_hub_batch', now });
+  assert.equal(second.registeredCount, 0);
+  assert.equal(second.alreadyRegisteredCount, 1);
+  assert.equal(second.changed, false);
+  const untrusted = db.registerGoogleAdsHubCreatedCampaigns(base, [existing], { source: 'verified_create_response', now });
+  assert.equal(untrusted.registeredCount, 0);
+  assert.equal(untrusted.conflicts.length, 1);
 });
 
 test('conta como pendente uma campanha cujo ID existe localmente com identidade diferente', () => {

@@ -173,8 +173,29 @@ function Get-AssetStudioFavicon {
     return $null
 }
 
+function Select-AssetStudioPageTarget {
+    param([object[]]$Targets)
+    foreach ($batch in $Targets) {
+        foreach ($candidate in @($batch)) {
+            if ($candidate.type -eq 'page' -and $candidate.webSocketDebuggerUrl -is [string] -and -not [string]::IsNullOrWhiteSpace($candidate.webSocketDebuggerUrl)) { return $candidate }
+        }
+    }
+    return $null
+}
+
+function Test-AssetStudioBlockedPage {
+    param([AllowNull()][object]$Signals)
+    if ($null -eq $Signals) { return $false }
+    $title = [string]$Signals.title
+    $bodyText = [string]$Signals.bodyText
+    $blockedText = $bodyText -match '(?i)sorry,? you have been blocked' -and $bodyText -match '(?i)unable to access|security service'
+    $challengeTitle = $title -match '(?i)^(just a moment|attention required)' -and $bodyText -match '(?i)cloudflare|checking your browser|verify you are human'
+    $forbidden = ($title -match '(?i)^\s*403\s+forbidden\s*$') -or ($bodyText -match '(?i)^\s*403\s+forbidden\s*$')
+    return [bool]($Signals.cloudflareError -or $blockedText -or $challengeTitle -or $forbidden)
+}
+
 function Get-AssetStudioCapture {
-    param([string]$Body, [int]$Port = 8765)
+    param([string]$Body, [int]$Port = 8765, [switch]$FaviconOnly)
     try { $payload = $Body | ConvertFrom-Json }
     catch { throw [ArgumentException]::new('O pedido de captura não contém JSON válido.') }
     $urlText = ([string]$payload.url).Trim()
@@ -211,7 +232,7 @@ function Get-AssetStudioCapture {
             throw [InvalidOperationException]::new('O Chrome não forneceu uma porta de depuração válida.')
         }
         $targets = @(Invoke-RestMethod -Uri "http://127.0.0.1:$debugPort/json/list" -Method Get -TimeoutSec 5)
-        $target = $targets | Where-Object { $_.type -eq 'page' -and $_.webSocketDebuggerUrl } | Select-Object -First 1
+        $target = Select-AssetStudioPageTarget -Targets $targets
         if (-not $target) { throw [InvalidOperationException]::new('O Chrome não abriu a aba temporária para a captura.') }
         $webSocketUri = [Uri]$target.webSocketDebuggerUrl
         if ($webSocketUri.Host -notin @('localhost', '127.0.0.1', '::1')) { throw [InvalidOperationException]::new('A sessão de captura retornou um endereço de depuração inesperado.') }
@@ -221,7 +242,7 @@ function Get-AssetStudioCapture {
             $webSocketUri = $builder.Uri
         }
         $socket = [Net.WebSockets.ClientWebSocket]::new()
-        $socket.ConnectAsync($webSocketUri, [Threading.CancellationToken]::None).GetAwaiter().GetResult()
+        $null = $socket.ConnectAsync($webSocketUri, [Threading.CancellationToken]::None).GetAwaiter().GetResult()
         $script:assetStudioCaptureCommandId = 0
         Invoke-AssetStudioCdpCommand -Socket $socket -Method 'Page.enable' | Out-Null
         Invoke-AssetStudioCdpCommand -Socket $socket -Method 'Runtime.enable' | Out-Null
@@ -251,6 +272,9 @@ function Get-AssetStudioCapture {
         try { Assert-AssetStudioPublicUri -Uri ([Uri]$finalPageUrl) }
         catch { throw [InvalidOperationException]::new('A página redirecionou para um destino não público; a captura foi interrompida.') }
         Start-Sleep -Milliseconds 1200
+        $signals = Get-AssetStudioCdpValue -Socket $socket -Expression "(() => ({ title: document.title, bodyText: (document.body?.innerText || '').slice(0, 4000), cloudflareError: Boolean(document.querySelector('#cf-error-details')) }))()"
+        if (Test-AssetStudioBlockedPage -Signals $signals) { throw [InvalidOperationException]::new('O site da oferta bloqueou a captura automática. Nenhuma imagem da página foi aceita; confira o acesso diretamente no navegador.') }
+        if (-not $FaviconOnly) {
         $desktopResult = Invoke-AssetStudioCdpCommand -Socket $socket -Method 'Page.captureScreenshot' -Parameters @{
             format = 'png'; fromSurface = $true; captureBeyondViewport = $false
         }
@@ -267,10 +291,11 @@ function Get-AssetStudioCapture {
         }
         if (-not $mobileResult.data -or $mobileResult.data.Length -gt 16MB) { throw [InvalidOperationException]::new('A captura Mobile ficou vazia ou excedeu o limite permitido.') }
 
+        }
         $favicon = $null
         $faviconStatus = 'missing'
         try {
-            $faviconUrl = [string](Get-AssetStudioCdpValue -Socket $socket -Expression "(() => { const icon = document.querySelector('link[rel~="icon"], link[rel="shortcut icon"]'); return icon?.href || new URL('/favicon.ico', location.href).href; })()")
+            $faviconUrl = [string](Get-AssetStudioCdpValue -Socket $socket -Expression '(() => { const icon = document.querySelector(''link[rel~="icon"]''); return icon?.href || new URL(''/favicon.ico'', location.href).href; })()')
             if ($faviconUrl) {
                 $favicon = Get-AssetStudioFavicon -Url $faviconUrl -PageUrl $finalPageUrl
                 if ($favicon) { $faviconStatus = 'found' }
@@ -278,12 +303,12 @@ function Get-AssetStudioCapture {
             }
         } catch { $faviconStatus = 'unavailable' }
 
-        return @{
-            desktop = @{ data = [string]$desktopResult.data; contentType = 'image/png'; fileName = '01.png' }
-            mobile = @{ data = [string]$mobileResult.data; contentType = 'image/png'; fileName = '02.png' }
-            favicon = $favicon
-            faviconStatus = $faviconStatus
+        $result = @{ favicon = $favicon; faviconStatus = $faviconStatus }
+        if (-not $FaviconOnly) {
+            $result.desktop = @{ data = [string]$desktopResult.data; contentType = 'image/png'; fileName = '01.png' }
+            $result.mobile = @{ data = [string]$mobileResult.data; contentType = 'image/png'; fileName = '02.png' }
         }
+        return $result
     } finally {
         if ($socket) {
             try { $socket.Dispose() } catch { }

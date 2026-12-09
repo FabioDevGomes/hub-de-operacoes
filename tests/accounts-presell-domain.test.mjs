@@ -1,9 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {attachAccountPresellUrls, resolveTrackMcc} from '../src/accounts/accounts-presell-domain.mjs';
+import {attachAccountPresellUrls, resolveTrackMcc, resolveTrackCampaignStatuses} from '../src/accounts/accounts-presell-domain.mjs';
 
 const row = (account='761-756-9737', product='Total-Control') => ({account,product,productKey:product.toLowerCase()});
 const track = (productLabel='TotalControl - conta 9737', hostname='example.shop') => ({productLabel,hostname,origin:`https://${hostname}`});
+
+test('conta todas as campanhas correspondentes e preserva status desconhecido', () => {
+  const rows = [{...row(),status:'ativa'}, {...row(),status:'pausada'}, {...row(),status:null}, {...row('524-480-6244'),status:'ativa'}];
+  assert.deepEqual(resolveTrackCampaignStatuses(rows, track()), {status:'identified',active:1,paused:1,unknown:1});
+  assert.equal(resolveTrackCampaignStatuses([...rows, {...row('111-222-9737'),status:'ativa'}], track()).status, 'unidentified');
+  assert.equal(resolveTrackCampaignStatuses([{...row('9737'),accountId:'1112229737'}, {...row('9737'),accountId:'7617569737'}], track()).status, 'unidentified');
+});
 
 test('product punctuation and account suffix match without counting campaigns or mutating input', () => {
   const rows=[row(),row(),row('524-480-6244')], before=JSON.stringify(rows);

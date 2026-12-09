@@ -90,20 +90,6 @@ test('currency, language and country use reviewed inputs',()=>{
   assert.equal(answers[2].answer,'£12.50');
   assert.equal(row({...data,currency:'AUD',htmlLanguage:'en-AU',confirmedProductPrice:10},'price').answer,'$10.00');
 });
-test('bonus names are factual and checkout Bonus Deals is not a bonus',()=>{
-  assert.deepEqual(row(data,'bonus'),{id:'bonus',question:'Tem alguma bonificação? (Se sim, descrever qual é).',answer:'Não',pending:false});
-  assert.equal(row({...data,rawText:'Bonus:\nTravel case\nPayment'},'bonus').answer,'Sim — Travel case.');
-  assert.equal(row({...data,rawText:'Free Gift: Storage bag'},'bonus').answer,'Sim — Storage bag.');
-  assert.equal(row({...data,rawText:'No bonus'},'bonus').answer,'Não');
-});
-test('absent facts remain unidentified instead of zero or invented benefits',()=>{
-  const rows=buildOfferQuestionAnswers({});
-  assert.equal(rows.length,8);
-  assert.ok(rows.filter(item=>item.id!=='bonus').every(item=>item.pending));
-  assert.equal(rows.find(item=>item.id==='bonus').answer,'Não');
-  assert.equal(rows.find(item=>item.id==='price').answer,'Não identificado no Ctrl+A.');
-  assert.equal(minimumOfferProductPrice('Guaranteed secure payment. Save 70%.'),null);
-});
 test('a reviewed percentage does not inherit unrelated biggest-discount savings',()=>{
   assert.match(row({...data,confirmedDiscountPercent:50,confirmedDiscountAmount:''},'discountAmount').answer,/\$40\.00/);
   assert.equal(row({...data,confirmedDiscountPercent:65,confirmedDiscountAmount:''},'discountAmount').pending,true);

@@ -7,7 +7,7 @@ import {
   normalizeTrackingDomainSave,
 } from './tracking-domain-admin.mjs?v=11';
 import { normalizeTrackingClicksReport, validateTrackingClicksDateRange } from './tracking-clicks-domain.mjs?v=7';
-import { normalizeTrackingSalesPage } from './tracking-sales-domain.mjs?v=2';
+import { normalizeTrackingSalesPage } from './tracking-sales-domain.mjs?v=5';
 import { normalizeTrackingCheckoutsReport } from './tracking-checkouts-domain.mjs?v=2';
 import { normalizeGuruMediaBillingSalesPage, normalizeGuruMediaCampaignAttribution, normalizeGuruMediaSalesReport } from './tracking-gurumedia-domain.mjs?v=6';
 
@@ -263,6 +263,11 @@ export function syncGuruMediaGoogleAdsRoutes(token, adminToken, routes, options)
   return guruMediaAdsAdminRequest(token, adminToken, { report_type: 'google_ads_sync_routes', routes }, 'google_ads_sync_routes', options);
 }
 
+export function addGuruMediaGoogleAdsRoutes(token, adminToken, routes, options) {
+  if (!Array.isArray(routes) || routes.length > 500) throw new Error('O número de rotas GuruMedia excede o limite permitido.');
+  return guruMediaAdsAdminRequest(token, adminToken, { report_type: 'google_ads_add_routes', routes }, 'google_ads_add_routes', options);
+}
+
 export function fetchGuruMediaGoogleAdsStatus(token, adminToken, options) {
   return guruMediaAdsAdminRequest(token, adminToken, { report_type: 'google_ads_status' }, 'google_ads_status', options);
 }
@@ -289,6 +294,12 @@ export function sendGuruMediaGoogleAdsSale(token, adminToken, saleKey, options) 
   return guruMediaAdsAdminRequest(token, adminToken, {
     report_type: 'google_ads_send_sale', sale_key: validateGuruMediaSaleKey(saleKey),
   }, 'google_ads_send_sale', options);
+}
+
+export function checkGuruMediaGoogleAdsSaleStatus(token, adminToken, saleKey, options) {
+  return guruMediaAdsAdminRequest(token, adminToken, {
+    report_type: 'google_ads_check_sale_status', sale_key: validateGuruMediaSaleKey(saleKey),
+  }, 'google_ads_check_sale_status', options);
 }
 
 export function fetchGuruMediaBillingSalesPage(token, dateRange, { pageSize = 500, afterSaleKey = null, fetchImpl = globalThis.fetch } = {}) {
@@ -365,7 +376,7 @@ async function withDomainRequest(token, { method, body, fetchImpl }) {
     }
     return method === 'GET' ? normalizeTrackingDomainList(payload) : normalizeTrackingDomainSave(payload);
   } catch (error) {
-    if (error?.name === 'AbortError') throw new Error('A operação de domínios excedeu 15 segundos. Tente novamente.');
+    if (error?.name === 'AbortError') throw new Error('A consulta às Tracks excedeu 15 segundos. Se estiver usando VPN, desative-a temporariamente e tente novamente.');
     if (error instanceof TypeError) throw new Error('Não foi possível conectar. Confira internet, HTTPS e o CORS da API administrativa.');
     throw error;
   } finally {

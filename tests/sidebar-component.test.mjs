@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 
+const release = (await readFile(new URL('../VERSION', import.meta.url), 'utf8')).trim();
 const source = await readFile(new URL('../src/sidebar-component.js', import.meta.url), 'utf8');
 const built = await readFile(new URL('../dist/sidebar-component.js', import.meta.url), 'utf8');
 const css = await readFile(new URL('../dist/sidebar-component.css', import.meta.url), 'utf8');
@@ -28,11 +29,11 @@ for (const [name, path, mode] of pages) {
   assert.ok(html.includes(mode), `${name}: modo ou item ativo não foi configurado`);
   assert.ok(html.includes('sidebar-component.js') && html.includes('sidebar-component.css'), `${name}: dependência compartilhada não foi conectada`);
   if (name === 'Visão Geral' || name === 'Entrega de campanha') {
-    assert.ok(html.includes('sidebar-component.css?v=26'), `${name}: cache do CSS compartilhado deve acompanhar o menu atual`);
+    assert.ok(html.includes(`sidebar-component.css?v=${release}`), `${name}: cache do CSS compartilhado deve acompanhar o menu atual`);
   } else {
-    assert.ok(html.includes('sidebar-component.css?v=26'), `${name}: cache do CSS compartilhado do menu está desatualizada`);
+    assert.ok(html.includes(`sidebar-component.css?v=${release}`), `${name}: cache do CSS compartilhado do menu está desatualizada`);
   }
-  assert.ok(html.includes('sidebar-component.js?v=20261101-quick-access-pins'), `${name}: script do menu deve acompanhar a versão atual`);
+  assert.ok(html.includes(`sidebar-component.js?v=${release}`), `${name}: script do menu deve acompanhar a versão atual`);
   assert.ok(html.includes('data-hub-sidebar-products'), `${name}: área Produtos não usa o componente`);
   assert.doesNotMatch(html, /data-sidebar-group="(?:operation|analysis|curation|creation|personal|products)"/, `${name}: grupos continuam copiados na página`);
   assert.doesNotMatch(html, /painel-sidebar-grupo-aberto-v1/, `${name}: implementação antiga do acordeão ainda está duplicada`);
@@ -56,7 +57,7 @@ for (const group of groupOrder) {
 for (const label of [
   'Visão geral', 'Preparador MCC', 'Controle Macro', 'Faturamento', 'Análise por faixa de CPA', 'Mapa por conta',
   'Tracking ClickBank', 'Radar SpyHero', 'Lista de Gerente GM',
-  'Plataforma Guru Media', 'Top Offers CB', 'Hot Offers MS', 'Asset Studio', 'Ficha e Presell', 'Meu Tempo', 'Controle de gastos',
+  'Plataforma Guru Media', 'Top Offers CB', 'Hot Offers MS', 'Asset Studio', 'Pré-sell', 'Meu Tempo', 'Controle de gastos',
   'Produtos testados', 'Contas', 'Curadoria manual',
 ]) assert.ok(source.includes(label), `item ${label} ausente da configuração compartilhada`);
 assert.doesNotMatch(source, /function productsMarkup|data-sidebar-toggle="products"|data-sidebar-group="products"/, 'Produtos testados deve ser um item direto, sem seção expansível Produtos');

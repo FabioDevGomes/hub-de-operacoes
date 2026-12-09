@@ -20,11 +20,11 @@ persisted.diario = [{ campanha_id:'synthetic', data:'2026-09-29', celulas:{ O:{v
 const state = { database:null, controlMacroRows:null, productCatalog:{aliases:{}} };
 const macroUi = {};
 let aggregateCalls=0;
-const context = vm.createContext({ state, macroUi, CampaignBaseReader, CampaignDatabase:db, OverviewDomain:databaseContext.window.OverviewDomain, ControlMacroDomain:{...domain,aggregateMccDaily(...args){aggregateCalls++;return domain.aggregateMccDaily(...args)}}, ProductCatalog:{normalize:value=>value||{aliases:{}}},
+const context = vm.createContext({ state, macroUi, performance, CampaignBaseReader, CampaignDatabase:db, OverviewDomain:databaseContext.window.OverviewDomain, ControlMacroDomain:{...domain,aggregateMccDaily(...args){aggregateCalls++;return domain.aggregateMccDaily(...args)}}, ProductCatalog:{normalize:value=>value||{aliases:{}}},
   OverviewCardsRecovery:{ensure:async({base})=>({base,recovered:false})},
   accountProductIdentity:(campaign,catalog)=>({label:catalog.aliases[String(campaign.nome_exibicao||'').toLocaleLowerCase('pt-BR')]||campaign.nome_exibicao||campaign.nome_mcc}),
-  embeddedManifest:null,
-  renderLegacyMigrationNotice(){}, render(){},
+  embeddedManifest:null,googleAdsCaptureSnapshotRetentionLimit:()=>60,
+  renderLegacyMigrationNotice(){}, invalidateOverviewFirstSaleClickIndex(){}, startGoogleAdsHistoryPruner(){}, startGoogleAdsAutoUpdater(){}, scheduleGoogleAdsAutoNotificationDelivery(){}, render(){},
   openLocalDb:async () => ({ close(){}, transaction(names, mode){
     assert.equal(mode, 'readonly');
     const requests = [];

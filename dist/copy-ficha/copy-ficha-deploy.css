@@ -61,6 +61,7 @@
 .copy-ficha-deploy-dialog>header p{margin:0;max-width:760px}
 .copy-ficha-deploy-dialog>header .copy-ficha-btn{flex:0 0 auto}
 .copy-ficha-deploy-dialog input,.copy-ficha-deploy-dialog select{box-sizing:border-box;width:100%;min-height:40px;border:1px solid #294767;border-radius:8px;background:#071426;color:var(--text);padding:8px 10px;font:inherit}
+.copy-ficha-deploy-dialog [data-copy-review-section]{margin:12px 0}.copy-ficha-deploy-dialog [data-copy-review-section] label{display:flex;align-items:center;gap:8px;line-height:1.4;cursor:pointer}.copy-ficha-deploy-dialog [data-copy-review-confirm]{box-sizing:border-box;flex:0 0 auto;width:16px;height:16px;min-height:0;margin:0;padding:0;accent-color:#32bdad}.copy-ficha-deploy-dialog [data-copy-review-section] .copy-ficha-note{margin:4px 0 0 24px}
 .copy-ficha-deploy-dialog input:focus-visible,.copy-ficha-deploy-dialog select:focus-visible,.copy-ficha-deploy-dialog button:focus-visible{outline:2px solid #5fd5c7;outline-offset:2px}
 .copy-ficha-deploy-feedback{margin:10px 0;padding:10px 12px;border:1px solid #294767;border-radius:9px;background:#10243b;color:#c9d9ed;font-size:.78rem;line-height:1.45}
 .copy-ficha-deploy-feedback.is-success{border-color:#236347;background:#0d2b22;color:#9aefc8}
@@ -131,12 +132,18 @@
 .copy-ficha-deploy-summary-row.is-pending .copy-ficha-deploy-summary-state{color:#c9d9ed}@media(max-width:720px){.copy-ficha-deploy-task{align-items:stretch;flex-direction:column}.copy-ficha-deploy-fields{grid-template-columns:1fr}.copy-ficha-deploy-item-heading{align-items:flex-start;flex-direction:column}.copy-ficha-deploy-toolbar{align-items:stretch;flex-direction:column}.copy-ficha-deploy-dialog{padding:14px}.copy-ficha-deploy-summary-head{align-items:flex-start;flex-direction:column}.copy-ficha-deploy-summary-row{grid-template-columns:auto minmax(0,1fr)}.copy-ficha-deploy-summary-state{grid-column:2}.copy-ficha-deploy-dialog>header{align-items:flex-start}.copy-ficha-deploy-dialog>.copy-ficha-actions{justify-content:stretch}.copy-ficha-deploy-dialog>.copy-ficha-actions button{flex:1 1 100%}.copy-ficha-existing-dialog{padding:14px}.copy-ficha-existing-actions{justify-content:stretch}.copy-ficha-existing-actions button{flex:1 1 100%}}
 .copy-ficha-deploy-progress{display:grid;gap:9px;margin:10px 0;padding:12px;border-radius:10px;background:#162a42;color:#c9d9ed}
 .copy-ficha-deploy-progress[hidden]{display:none}
+.copy-ficha-deploy-progress-row.is-sending .copy-ficha-deploy-progress-state{display:inline-flex;align-items:center;gap:6px}
+.copy-ficha-deploy-progress-row.is-sending .copy-ficha-deploy-progress-state::before{content:"";box-sizing:border-box;width:12px;height:12px;border:2px solid #755b2d;border-top-color:#ffd27d;border-radius:50%;animation:copy-ficha-deploy-spin .8s linear infinite}
+@media(prefers-reduced-motion:reduce){.copy-ficha-deploy-progress-row.is-sending .copy-ficha-deploy-progress-state::before{animation:none}}
 .copy-ficha-deploy-progress-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
 .copy-ficha-deploy-progress-head h3{margin:0 0 3px;color:#e2eefb;font-size:.82rem}
 .copy-ficha-deploy-progress-head p{margin:0;color:#9eb8d2;font-size:.72rem;line-height:1.4}
 .copy-ficha-deploy-progress-head>strong{color:#9fc5eb;font-size:.7rem;text-align:right}
 .copy-ficha-deploy-progress>progress{width:100%;height:8px;overflow:hidden;border:0;border-radius:99px;background:#0a182a;color:#36c4c6;accent-color:#36c4c6}
 .copy-ficha-deploy-progress>progress::-webkit-progress-bar{border-radius:99px;background:#0a182a}
+.copy-ficha-deploy-progress:has(.is-sending,.is-checking)>progress::-webkit-progress-bar{background:linear-gradient(105deg,#0a182a 25%,#294456 50%,#0a182a 75%);background-size:240% 100%;animation:copy-ficha-progress-activity 3s linear infinite}
+@keyframes copy-ficha-progress-activity{from{background-position:100% 0}to{background-position:-100% 0}}
+@media(prefers-reduced-motion:reduce){.copy-ficha-deploy-progress:has(.is-sending,.is-checking)>progress::-webkit-progress-bar{animation:none}}
 .copy-ficha-deploy-progress>progress::-webkit-progress-value{border-radius:99px;background:linear-gradient(90deg,#2492e5,#36c4c6);transition:width .2s ease}
 .copy-ficha-deploy-progress>progress::-moz-progress-bar{border-radius:99px;background:linear-gradient(90deg,#2492e5,#36c4c6)}
 .copy-ficha-deploy-progress>ol{display:grid;gap:5px;margin:0;padding:0;list-style:none}

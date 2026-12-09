@@ -4,13 +4,14 @@ import { requestGoogleAdsEndpoint, requestGoogleAdsEndpointStream } from './goog
 import { GOOGLE_ADS_CAMPAIGN_ACTION_ENDPOINT } from './google-ads-campaign-actions-service.mjs?v=2';
 
 const creationErrorMessages = Object.freeze({
+  active_campaign_creation_not_ready: 'A criação ativa ainda não está liberada neste servidor. Nenhuma campanha foi criada.',
   campaign_creation_disabled: 'A criação de campanhas está desativada no servidor. Nenhuma campanha foi criada.',
   campaign_account_not_allowed: 'Esta conta não está ativa e vinculada a uma MCC autorizada para criação.',
   campaign_conversion_goal_unavailable: 'A conta de destino não tem a meta personalizada de compra ligada à conversão off-line esperada. Nenhuma campanha foi criada.',
   campaign_conversion_goal_ambiguous: 'A conta de destino tem mais de uma meta personalizada de compra compatível. Nenhuma campanha foi criada.',
   campaign_conversion_action_unavailable: 'A ação de conversão selecionada para esta MCC não está disponível em uma meta personalizada de compra ativa na conta de conversão da campanha. Nenhuma campanha foi criada.',
   campaign_conversion_action_ambiguous: 'A ação selecionada está em mais de uma meta personalizada ativa. Ajuste a configuração no Google Ads para deixar uma única meta compatível. Nenhuma campanha foi criada.',
-  campaign_goal_configuration_unverified: 'A campanha pode ter sido criada pausada, mas o Hub não confirmou a meta personalizada. Confira no Google Ads antes de repetir.',
+  campaign_goal_configuration_unverified: 'A campanha pode ter sido criada, mas o Hub não confirmou a meta personalizada. Confira a campanha e o grupo de anúncios no Google Ads antes de repetir.',
   campaign_delivery_settings_search_only: 'Essa correção está disponível somente para campanhas Search.',
   campaign_delivery_settings_unverified: 'O Hub não confirmou a configuração de presença e meta personalizada. Confira o resultado salvo antes de repetir.',
   campaign_eu_political_declaration_search_only: 'A declaração em lote está disponível somente para campanhas Search pausadas ou ativas.',
@@ -85,6 +86,8 @@ function accountIds({ managerCustomerId, customerId } = {}) {
 
 function campaignParameters(input = {}) {
   const ids = accountIds(input);
+  const initialStatus = input.initialStatus == null ? 'PAUSED' : String(input.initialStatus);
+  if (!['PAUSED','ENABLED'].includes(initialStatus)) throw new Error('Status inicial inválido.');
   const conversionActionName = String(input.conversionActionName ?? '').trim();
   const conversionActionResourceName = String(input.conversionActionResourceName ?? '').trim();
   if (Boolean(conversionActionName) !== Boolean(conversionActionResourceName)
@@ -147,15 +150,16 @@ function campaignParameters(input = {}) {
       || typeof input.targetSearchNetwork !== 'boolean' || typeof input.targetContentNetwork !== 'boolean'
       || !['DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING', 'CONTAINS_EU_POLITICAL_ADVERTISING'].includes(input.containsEuPoliticalAdvertising)
       || typeof input.trackingUrlTemplate !== 'string' || typeof input.finalUrlSuffix !== 'string'
-      || headlines.length !== 10 || descriptions.length !== 3
+      || headlines.length < 3 || headlines.length > 15 || descriptions.length < 2 || descriptions.length > 4
       || headlines.some(value => !value || Array.from(value).length > 30)
       || descriptions.some(value => !value || Array.from(value).length > 90)) {
-    throw new Error('Revise nome, URL, orçamento, estratégia de lances, destino geográfico, palavras-chave, redes, declaração política, 10 títulos e 3 descrições.');
+    throw new Error('Revise os dados da campanha e selecione de 3 a 15 títulos e de 2 a 4 descrições.');
   }
   const promotion = input.promotion;
   const expectedPromotionKeys = ['discount_type', 'discount_value', 'end_date', 'language_code', 'occasion', 'start_date', 'target', 'trigger_type', 'trigger_value'];
-  if (!promotion || typeof promotion !== 'object'
-      || Object.keys(promotion).sort().join('|') !== expectedPromotionKeys.sort().join('|')) {
+  if (promotion?.discount_modifier === 'UP_TO') expectedPromotionKeys.push('discount_modifier');
+  if (promotion !== null && (!promotion || typeof promotion !== 'object'
+      || Object.keys(promotion).sort().join('|') !== expectedPromotionKeys.sort().join('|'))) {
     throw new Error('Preencha todos os campos da promoção.');
   }
   return {
@@ -164,6 +168,7 @@ function campaignParameters(input = {}) {
       conversion_action_name: conversionActionName,
       conversion_action_resource_name: conversionActionResourceName,
     } : {}),
+    ...(input.initialStatus == null ? {} : {initial_status:initialStatus}),
     campaign_name: campaignName,
     final_url: finalUrl,
     daily_budget: dailyBudget,
@@ -514,8 +519,8 @@ export async function previewGoogleAdsSearchCampaign(input, options) {
     ? payload.geo_targeting_mode === 'WORLD'
     : [undefined, 'COUNTRIES'].includes(payload.geo_targeting_mode);
   if (payload?.schema_version !== 1 || payload.operation !== 'preview_search_campaign'
-      || payload.validated_only !== true || payload.campaign_status !== 'PAUSED'
-      || payload.will_create_paused !== true || !/^[A-Z]{3}$/.test(String(payload.account_currency ?? ''))
+      || payload.validated_only !== true || payload.campaign_status !== (input.initialStatus || 'PAUSED')
+      || payload.will_create_paused !== ((input.initialStatus || 'PAUSED') === 'PAUSED') || !/^[A-Z]{3}$/.test(String(payload.account_currency ?? ''))
       || String(payload.campaign_name ?? '') !== String(input.campaignName ?? '')
       || payload.bidding_strategy !== input.biddingStrategy
       || !responseModeMatches
@@ -540,13 +545,13 @@ export async function createGoogleAdsSearchCampaign(input, options) {
   }, options);
   const adGroupMatch = String(payload?.ad_group_resource_name ?? '').match(new RegExp('^customers/' + parameters.customer_id + '/adGroups/([1-9]\\d{0,19})$'));
   if (payload?.schema_version !== 1 || payload.operation !== 'create_search_campaign'
-      || payload.created !== true || payload.verified !== true || payload.status !== 'PAUSED'
+      || payload.created !== true || payload.verified !== true || payload.status !== (input.initialStatus || 'PAUSED')
       || payload.positive_geo_target_type !== HUB_POSITIVE_GEO_TARGET_TYPE
       || (input.geoTargetingMode === 'WORLD' && payload.geo_targeting_mode !== 'WORLD')
       || (input.geoTargetingMode !== 'WORLD' && ![undefined, 'COUNTRIES'].includes(payload.geo_targeting_mode))
       || !/^[1-9]\d{0,19}$/.test(String(payload.campaign_id ?? ''))
       || !adGroupMatch || String(payload.campaign_name) !== String(input.campaignName).trim()) {
-    const error = new Error('O servidor não confirmou a criação pausada. Confira a conta no Google Ads antes de repetir.');
+    const error = new Error('O servidor não confirmou a criação da campanha. Confira a conta no Google Ads antes de repetir.');
     error.code = 'campaign_creation_unverified';
     throw error;
   }
@@ -558,6 +563,7 @@ export async function createGoogleAdsSearchCampaign(input, options) {
   }
   return {
     campaignId: String(payload.campaign_id),
+    ...(input.initialStatus == null ? {} : {initialStatus:input.initialStatus}),
     adGroupId: adGroupMatch[1],
     campaignName: payload.campaign_name,
     status: payload.status,

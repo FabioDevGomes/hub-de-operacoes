@@ -7,7 +7,7 @@ export const GOOGLE_ADS_QUOTA_OPERATION_CATALOG = Object.freeze([
   { operation: 'sao_paulo_day_report', label: 'Fechamento D−1', group: 'Leitura', estimateLabel: '2', min: 2, max: 2 },
   { operation: 'search_term_campaigns', label: 'Lista de campanhas Search', group: 'Leitura', estimateLabel: '1', min: 1, max: 1 },
   { operation: 'search_terms', label: 'Termos de pesquisa', group: 'Leitura', estimateLabel: '1', min: 1, max: 1 },
-  { operation: 'geographic_report', label: 'Localização geográfica dos cliques', group: 'Leitura', estimateLabel: '1–2 por conta/dia', min: 1, max: 2, note: 'Uma consulta diária por conta para até 14 dias; a segunda consulta resolve os nomes dos países quando há linhas.' },
+  { operation: 'geographic_report', label: 'Localização geográfica dos cliques (histórico)', group: 'Leitura', estimateLabel: '1–2 por conta', min: 1, max: 2, note: 'Registros de consultas anteriores da seção removida.' },
   { operation: 'final_url_hosts', label: 'Destinos finais dos anúncios', group: 'Leitura', estimateLabel: 'Variável', min: 1, max: null },
   { operation: 'capabilities', label: 'Verificação de acesso a ações', group: 'Ações', estimateLabel: '0–1', min: 0, max: 1 },
   { operation: 'creation_capabilities', label: 'Verificação de acesso à criação', group: 'Ações', estimateLabel: '0–1', min: 0, max: 1 },

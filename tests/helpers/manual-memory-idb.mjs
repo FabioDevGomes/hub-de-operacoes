@@ -8,7 +8,7 @@ export function memoryIndexedDB() {
     const data=databases.get(name);
     const db={
       objectStoreNames:{contains:key=>data.stores.has(key)},close(){},
-      createObjectStore(key,{keyPath}){data.stores.set(key,new Map());data.keyPaths.set(key,keyPath);data.indexes.set(key,new Map());return {createIndex:(index,path)=>data.indexes.get(key).set(index,path)};},
+      createObjectStore(key,{keyPath}){data.stores.set(key,new Map());data.keyPaths.set(key,keyPath);data.indexes.set(key,new Map());return {indexNames:{contains:index=>data.indexes.get(key).has(index)},createIndex:(index,path)=>data.indexes.get(key).set(index,path)};},
       transaction(names,mode='readonly'){
         const kinds=Array.isArray(names)?names:[names],maps=new Map(kinds.map(key=>[key,new Map([...data.stores.get(key)].map(([id,value])=>[id,clone(value)]))]));
         let pending=0,ended=false,timer;const tx={error:null};

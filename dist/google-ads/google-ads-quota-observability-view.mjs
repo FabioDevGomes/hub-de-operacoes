@@ -78,7 +78,7 @@ export function mountGoogleAdsQuotaObservability({ root } = {}) {
     </div>
     <div class="google-ads-quota-summary" aria-live="polite"></div>
     <div class="google-ads-quota-table-wrap"></div>
-    <p class="google-ads-quota-note">Com cabeçalhos v2, os serviços separam chamadas HTTP e unidades de cota: cada Search/SearchStream conta como uma operação e cada item de mutação conta individualmente. Respostas do Google entram como estimativa; falhas de transporte sem resposta ficam indeterminadas. Sem cabeçalho v2, a tela usa a estimativa do código. O histórico anterior foi preservado em uma chave local separada e não entra nesta medição. Estes dados não substituem a métrica global do projeto no Google Cloud; “Últimas 24h” é uma janela móvel.</p>
+    <p class="google-ads-quota-note">Com cabeçalhos v2, os serviços separam chamadas HTTP e unidades de cota: cada Search/SearchStream conta como uma operação e cada item de mutação conta individualmente. Respostas do Google entram como estimativa; falhas de transporte sem resposta ficam indeterminadas. Sem cabeçalho v2, a tela usa a estimativa do código. A telemetria detalhada cobre as últimas 24 horas; os totais acumulados são preservados. Estes dados não substituem a métrica global do projeto no Google Cloud; “Últimas 24h” é uma janela móvel.</p>
   </section>`;
 
   const summaryRoot = root.querySelector('.google-ads-quota-summary');

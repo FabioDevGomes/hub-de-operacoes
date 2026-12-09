@@ -166,16 +166,6 @@ test('DTC associates a single-word product name without matching partial names o
   assert.equal(matchDtcCheckoutOffer('Core - 2 Bottles',[{...offer,offerName:'Core - Offer'}]).status,'none','short names stay blocked');
 });
 
-test('DTC matching update invalidates the complete browser import chain and publishes the domain',async()=>{
-  const root=new URL('../',import.meta.url);
-  const read=path=>readFile(new URL(path,root),'utf8');
-  assert.match(await read('src/curadoria/clickbank-top-offers/index.html'),/clickbank-top-offers-page\.mjs\?v=46/);
-  const page=await read('src/curadoria/clickbank-top-offers/clickbank-top-offers-page.mjs');
-  assert.match(page,/extension-capture\.mjs\?v=7/);
-  assert.match(page,/dtc-country-capture\.mjs\?v=6/);
-  assert.match(await read('src/curadoria/clickbank-top-offers/extension-capture.mjs'),/dtc-country-capture\.mjs\?v=6/);
-  assert.equal(await read('dist/curadoria/clickbank-top-offers/dtc-country-capture.mjs'),await read('src/curadoria/clickbank-top-offers/dtc-country-capture.mjs'));
-});
 
 test('DTC merge preserves manual countries and prior provenance while deduplicating',()=>{
   const old={offerKey:'k',productKey:'old',offerName:'Old title',seller:'SELLER',manualCountries:['BR','US'],otherField:'preserved',

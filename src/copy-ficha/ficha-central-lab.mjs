@@ -1,19 +1,20 @@
 // Adaptador de rascunho síncrono da ficha com persistência central assíncrona.
 // Apenas para cópia isolada; não ativa a interface por conta própria.
 import {draftStorageKey,listDrafts,STORAGE_KEY} from './copy-ficha-draft.mjs';
+import {presellVersionScope} from './presell-type.mjs';
 import {loadGoogleAdsAccountsCache} from '../google-ads/google-ads-accounts-cache.mjs';
 import {normalizeAccountDomain,normalizeCustomerId} from '../accounts/account-domains-domain.mjs';
 import {ASSET_PAGE_PREFIX,ASSET_PAGE_CURRENT_PREFIX} from '../asset-studio/passagem-asset-central-lab.mjs';
-import {validateGoogleAdsPresellCampaignHandoff} from '../google-ads/google-ads-presell-campaign-handoff.mjs';
+import {validateGoogleAdsPresellCampaignHandoff,buildGoogleAdsPresellCampaignHandoff,googleAdsPresellCampaignHandoffFingerprint} from '../google-ads/google-ads-presell-campaign-handoff.mjs';
 const JOBS='hub:presell-deploy-jobs:v1',ACK='hub:google-ads:presell-campaign-handoff-ack:v1',SELECTION='hub:presell-campaign-handoff-selected-job:v1',ASSET_HANDOFF='hub:asset-studio:pending-page-directory:v1',HANDOFF_PREFIX='hub:google-ads:presell-campaign-handoff:v1:';
 const ACCOUNTS='hub.google-ads-account-directory:v1',ACCOUNT_TARGET='hub:account-map:duplication-target:v1',ACCOUNT_DOMAINS='hub:account-domain-associations:v1';
 
 export function createFichaDraftLabBridge({request,onError=()=>{},referenceStorage=null}){
  if(typeof request!=='function'||typeof onError!=='function')throw Error('Ponte indisponível');
- let states=new Map(),delivery=null,currentScope='',revision=null,loaded=false,queue=Promise.resolve(),failure=null,pending=0;
+ let states=new Map(),delivery=null,currentScope='',currentDraftScope='',revision=null,loaded=false,queue=Promise.resolve(),failure=null,pending=0;
  async function flush(){await queue;if(failure)throw failure}
- async function open(scope=''){
-  await flush();const key=draftStorageKey(scope),keys=[key,JOBS,ACK,SELECTION,ASSET_HANDOFF,ACCOUNTS,ACCOUNT_TARGET,ACCOUNT_DOMAINS,...(scope?[ASSET_PAGE_CURRENT_PREFIX+scope]:[])];
+ async function open(scope='', {presellType='popup'}={}){
+  await flush();const draftScope=scope?presellVersionScope(scope,presellType):scope;const key=draftStorageKey(draftScope),keys=[key,JOBS,ACK,SELECTION,ASSET_HANDOFF,ACCOUNTS,ACCOUNT_TARGET,ACCOUNT_DOMAINS,...(scope?[ASSET_PAGE_CURRENT_PREFIX+scope]:[])];
   const operations=[...keys.map(key=>({type:'local_get',input:{key}})),...(scope?[{type:'delivery_get',input:{id:scope}}]:[])];
   const result=await request('/transaction/read',{operations});
   if(!Number.isSafeInteger(result?.revision)||result.results?.length!==operations.length||result.results.some(record=>record.revision!==result.revision))throw Error('Fontes indisponíveis');
@@ -37,7 +38,7 @@ export function createFichaDraftLabBridge({request,onError=()=>{},referenceStora
   const domains=nextStates.get(ACCOUNT_DOMAINS).value;if(domains!==null){const value=JSON.parse(domains);if(value?.schemaVersion!==1||!Array.isArray(value.accounts))throw Error('Associações de contas inválidas')}
   const target=nextStates.get(ACCOUNT_TARGET).value;if(target!==null){const value=JSON.parse(target);if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Conta selecionada inválida')}
   const deliveryResult=scope?result.results.at(-1):null;if(deliveryResult&&!['present','absent'].includes(deliveryResult.state))throw Error('Entrega indisponível');
-  currentScope=scope;delivery=deliveryResult?.state==='present'?deliveryResult.value:null;states=nextStates;revision=result.revision;loaded=true;
+  currentScope=scope;currentDraftScope=draftScope;delivery=deliveryResult?.state==='present'?deliveryResult.value:null;states=nextStates;revision=result.revision;loaded=true;
  }
  function lookup(key,create=false){if(!loaded||typeof key!=='string')throw Error('Fonte não carregada');if(!states.has(key)&&create&&key.startsWith(HANDOFF_PREFIX))states.set(key,{committed:null,value:null});if(!states.has(key))throw Error('Fonte não carregada');return states.get(key)}
  function enqueue(key,value){
@@ -81,22 +82,33 @@ export function createFichaDraftLabBridge({request,onError=()=>{},referenceStora
   const payload=validateGoogleAdsPresellCampaignHandoff({...input,id});
   if(!payload||!jobId||payload.sourceJobId!==String(jobId))throw Error('Transferência inválida');
   const key=HANDOFF_PREFIX+id,selection=lookup(SELECTION),value=JSON.stringify(payload),selected=String(jobId);
-  const result=await request('/transaction',{expectedRevision:revision,operations:[
-   {type:'local_put',input:{key,value,expectedState:'absent'}},
-   {type:'local_put',input:{key:SELECTION,value:selected,expectedState:selection.committed===null?'absent':'present',...(selection.committed===null?{}:{expectedValue:selection.committed})}}
-  ]});
-  if(!Number.isSafeInteger(result?.revision)||result.results?.length!==2)throw Error('Transferência não confirmada');
-  revision=result.revision;states.set(key,{committed:value,value});selection.committed=selected;selection.value=selected;
-  return payload;
+  for(let attempt=0;attempt<2;attempt++){
+   const snapshot=await request('/transaction/read',{operations:[{type:'local_get',input:{key:JOBS}},{type:'local_get',input:{key:SELECTION}}]});
+   if(!Number.isSafeInteger(snapshot?.revision)||snapshot.results?.length!==2||snapshot.results.some(row=>row.revision!==snapshot.revision||!['present','absent'].includes(row.state)))throw Error('Não foi possível conferir os dados da transferência.');
+   let jobs;try{jobs=JSON.parse(snapshot.results[0].value||'[]')}catch{throw Error('Histórico de hospedagens inválido.')}
+   const matches=Array.isArray(jobs)?jobs.filter(job=>job?.id===selected):[];
+   const current=matches.length===1?buildGoogleAdsPresellCampaignHandoff(matches[0]):null;
+   if(!current?.ok||current.payload.campaignDeliveryId!==payload.campaignDeliveryId||current.payload.presellType!==payload.presellType||googleAdsPresellCampaignHandoffFingerprint(current.payload)!==googleAdsPresellCampaignHandoffFingerprint(payload))throw Error('A hospedagem mudou. Atualize a página e confira os dados antes de continuar.');
+   const observed=snapshot.results[1];
+   try{
+    const result=await request('/transaction',{expectedRevision:snapshot.revision,operations:[
+     {type:'local_put',input:{key,value,expectedState:'absent'}},
+     {type:'local_put',input:{key:SELECTION,value:selected,expectedState:observed.state,...(observed.state==='present'?{expectedValue:observed.value}:{})}}
+    ]});
+    if(!Number.isSafeInteger(result?.revision)||result.results?.length!==2)throw Error('Transferência não confirmada');
+    revision=result.revision;states.set(key,{committed:value,value});selection.committed=selected;selection.value=selected;return payload;
+   }catch(error){if(error?.code==='VERSION_CONFLICT'&&attempt===0)continue;throw error}
+  }
+  throw Error('Não foi possível confirmar a transferência.');
  }
  async function savePartialBatch(record,job){
   await flush();if(!loaded||!currentScope||!record||typeof record!=='object')throw Error('Falha parcial inválida');
-  const draftState=lookup(draftStorageKey(currentScope)),jobState=lookup(JOBS),draft=draftState.value===null?{}:JSON.parse(draftState.value),jobs=jobState.value===null?[]:JSON.parse(jobState.value);
+  const draftState=lookup(draftStorageKey(currentDraftScope)),jobState=lookup(JOBS),draft=draftState.value===null?{}:JSON.parse(draftState.value),jobs=jobState.value===null?[]:JSON.parse(jobState.value);
   if(!draft||typeof draft!=='object'||Array.isArray(draft)||!Array.isArray(jobs)||('labPartialBatchFailures' in draft&&!Array.isArray(draft.labPartialBatchFailures)))throw Error('Histórico parcial inválido');
   if(job&&(job.campaignDeliveryId!==currentScope||job.labIncompleteGeneration!==true||!job.id||!Array.isArray(job.targets)||!job.targets.length||jobs.some(item=>item?.id===job.id)))throw Error('Tarefa parcial inválida');
   const nextDraft=JSON.stringify({...draft,labPartialBatchFailures:[...(draft.labPartialBatchFailures||[]),record]}),nextJobs=job?JSON.stringify([...jobs,job]):null;
   const input=(key,state,value)=>({type:'local_put',input:{key,value,expectedState:state.committed===null?'absent':'present',...(state.committed===null?{}:{expectedValue:state.committed})}});
-  const operations=[input(draftStorageKey(currentScope),draftState,nextDraft),...(job?[input(JOBS,jobState,nextJobs)]:[])];
+  const operations=[input(draftStorageKey(currentDraftScope),draftState,nextDraft),...(job?[input(JOBS,jobState,nextJobs)]:[])];
   const result=await request('/transaction',{expectedRevision:revision,operations});if(!Number.isSafeInteger(result?.revision)||result.results?.length!==operations.length)throw Error('Falha parcial não confirmada');
   revision=result.revision;draftState.value=draftState.committed=nextDraft;if(job)jobState.value=jobState.committed=nextJobs;
  }

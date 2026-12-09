@@ -1,3 +1,4 @@
+import {hubTestUrl} from './presell-test-url.mjs?v=1';
 import {
   buildTrackingPresellScriptTag,
   createTrackingDomainAdminToken,
@@ -413,12 +414,11 @@ export function mount({ root, scope = 'all', clipboard = globalThis.navigator?.c
       ${mccRows.length ? `<div class="tracking-table-wrap"><table class="tracking-table tracking-conversion-action-table"><thead><tr><th>MCC do manifesto</th><th>ID da MCC</th><th>Ação selecionada</th><th>Resource name</th><th>Status</th><th>Ações</th></tr></thead><tbody>${body}</tbody></table></div>` : '<div class="tracking-empty"><p>Não há MCCs com ID completo no manifesto carregado. Carregue a base MCC antes de configurar uma ação.</p></div>'}
       <p class="tracking-connection-note">A consulta lista ações existentes. Só ficam selecionáveis as ações ativas do tipo <code>UPLOAD_CLICKS</code> e categoria <code>PURCHASE</code>. A seleção não cria nem altera ações no Google Ads.</p>
       <div class="tracking-domain-actions tracking-gurumedia-ads-actions">
-        <button type="button" class="btn" data-global-action="sync-gurumedia-google-ads-routes"${state.guruMediaAdsPending ? ' disabled' : ''}>${state.guruMediaAdsPending ? 'Aguarde…' : 'Sincronizar rotas com servidor'}</button>
         <button type="button" class="btn" data-global-action="refresh-gurumedia-google-ads-status"${state.guruMediaAdsPending ? ' disabled' : ''}>Atualizar estado</button>
         <button type="button" class="btn ${adsEnabled ? '' : 'primary'}" data-global-action="toggle-gurumedia-google-ads-sending"${state.guruMediaAdsPending || !state.guruMediaAdsStatus ? ' disabled' : ''}>${adsEnabled ? 'Pausar envio automático' : 'Ativar envio automático'}</button>
       </div>
       <p class="tracking-domain-message${state.guruMediaAdsError ? ' is-error' : ''}" role="status" aria-live="polite">${escapeHtml(guruMediaGoogleAdsStatusText())}</p>
-      <p class="tracking-connection-note">Sincronizar rotas nunca envia conversões e desativa o envio automático para revisão. Ao ativá-lo, somente vendas novas recebidas depois da ativação entram na fila; vendas existentes não são enviadas em lote. Cada venda individual pode ser validada com <code>validateOnly</code> e enviada separadamente pela tela Tracking GuruMedia. Antes de enviar ou ativar, confirme que a Flow ou outro sistema não envia a mesma venda para a mesma ação.</p>
+      <p class="tracking-connection-note">As rotas ausentes são sincronizadas ao clicar em Atualizar vendas e cliques na tela Tracking GuruMedia. Ao ativar o envio automático, somente vendas novas recebidas depois da ativação entram na fila; vendas existentes não são enviadas em lote. Cada venda individual pode ser validada com <code>validateOnly</code> e enviada separadamente pela tela Tracking GuruMedia. Antes de enviar ou ativar, confirme que a Flow ou outro sistema não envia a mesma venda para a mesma ação.</p>
     </section>`;
   }
 
@@ -629,7 +629,7 @@ export function mount({ root, scope = 'all', clipboard = globalThis.navigator?.c
     if (!root.isConnected) return;
     const selectedTag = state.domainRows.find(row => row.hostname === state.selectedTagHost) || null;
     const domainRows = state.domainRows.length
-      ? state.domainRows.map(row => `<tr><td><a class="tracking-presell-link" href="${escapeHtml(row.origin + '/')}" target="_blank" rel="noopener noreferrer"><code>${escapeHtml(row.hostname)}</code></a></td><td>${escapeHtml(row.productLabel || row.productKey)}</td><td>${row.platform === 'gurumedia' ? 'GuruMedia' : row.platform === 'clickbank' ? 'ClickBank' : 'Definir plataforma'}</td><td><code>${escapeHtml(row.platform === 'gurumedia' ? row.offerId || 'Aguardando venda' : '—')}</code></td><td class="tracking-registration-date">${formatTrackRegistrationDate(row.createdAtUtc)}</td><td><div class="tracking-domain-row-actions"><button type="button" class="btn" data-global-action="edit-domain" data-host="${escapeHtml(row.hostname)}">Editar</button><button type="button" class="btn" data-global-action="show-tag" data-host="${escapeHtml(row.hostname)}">${state.selectedTagHost === row.hostname ? 'Tag selecionada' : 'Exibir tag'}</button></div></td></tr>`).join('')
+      ? state.domainRows.map(row => `<tr><td><a class="tracking-presell-link" href="${escapeHtml(hubTestUrl(row.origin + '/'))}" target="_blank" rel="noopener noreferrer"><code>${escapeHtml(row.hostname)}</code></a></td><td>${escapeHtml(row.productLabel || row.productKey)}</td><td>${row.platform === 'gurumedia' ? 'GuruMedia' : row.platform === 'clickbank' ? 'ClickBank' : 'Definir plataforma'}</td><td><code>${escapeHtml(row.platform === 'gurumedia' ? row.offerId || 'Aguardando venda' : '—')}</code></td><td class="tracking-registration-date">${formatTrackRegistrationDate(row.createdAtUtc)}</td><td><div class="tracking-domain-row-actions"><button type="button" class="btn" data-global-action="edit-domain" data-host="${escapeHtml(row.hostname)}">Editar</button><button type="button" class="btn" data-global-action="show-tag" data-host="${escapeHtml(row.hostname)}">${state.selectedTagHost === row.hostname ? 'Tag selecionada' : 'Exibir tag'}</button></div></td></tr>`).join('')
         : `<tr><td colspan="6" class="tracking-domain-empty">${state.domainsLoaded ? 'Nenhum domínio cadastrado nesta lista.' : 'A lista ainda não foi consultada.'}</td></tr>`;
     const hubTokenPanel = `<section class="tracking-panel tracking-email-panel" aria-label="Token de acesso do Hub">
         <div class="tracking-table-heading"><div><h2>Token de acesso do Hub</h2><p>Um token de leitura compartilhado pelas telas de Tracking.</p></div></div>
@@ -916,8 +916,6 @@ export function mount({ root, scope = 'all', clipboard = globalThis.navigator?.c
   function handleAction(action, target) {
     if (action === 'refresh-google-ads-directory') {
       void refreshGoogleAdsAccountDirectory();
-    } else if (action === 'sync-gurumedia-google-ads-routes') {
-      void syncGuruMediaGoogleAdsConfig();
     } else if (action === 'refresh-gurumedia-google-ads-status') {
       void loadGuruMediaGoogleAdsStatus();
     } else if (action === 'toggle-gurumedia-google-ads-sending') {

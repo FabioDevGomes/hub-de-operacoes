@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {createExperimentalRepository} from '../scripts/central-isolada/repositorio-entrega-experimental.mjs';
+import {CAMPAIGN_DELIVERY_STORAGE_KEY} from '../src/campaign-delivery/delivery-store.mjs';
+test('base central registra tipo na entrega sem apagar propriedades',async()=>{
+ const db=new DatabaseSync(':memory:');
+ const repo=createExperimentalRepository({database:db});
+ const created=await repo.create(1,{offerKey:'1',offerName:'Oferta',productName:'Produto',countries:['US'],platformCode:'GM'});
+ const id=created.result.id;
+ db.exec('CREATE TABLE local_storage (key TEXT PRIMARY KEY,value TEXT NOT NULL); CREATE TABLE local_storage_history (key TEXT,revision INTEGER,previous_present INTEGER,previous_value TEXT,next_value TEXT)');
+ db.prepare('INSERT INTO local_storage VALUES (?,?)').run(CAMPAIGN_DELIVERY_STORAGE_KEY,db.prepare('SELECT value FROM state WHERE id=1').get().value);
+ db.exec('BEGIN IMMEDIATE');
+ const result=repo.deliveryInTransaction(created.version,'selectPresellType',[id,'robusta']);
+ db.exec('COMMIT');
+ assert.equal(result.result.presellType,'robusta');
+ assert.equal(result.result.productName,'Produto');
+ const persisted=JSON.parse(db.prepare('SELECT value FROM local_storage WHERE key=?').get(CAMPAIGN_DELIVERY_STORAGE_KEY).value);
+ assert.equal(persisted[0].presellType,'robusta');
+ db.close();
+});

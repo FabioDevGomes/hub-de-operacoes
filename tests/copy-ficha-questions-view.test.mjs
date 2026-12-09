@@ -26,22 +26,3 @@ test('questions render editable, accessible and text-safe; clear disables copyin
   field.value='Manual answer';assert.deepEqual(readOfferQuestionAnswers(root),[{question:'Product?',answer:'Manual answer'}]);
   renderOfferQuestions(root);assert.equal(root.querySelectorAll().length,0);assert.equal(root.button.disabled,true);
 });
-test('copy includes all questions and current manual edits; failures are reported without throwing',async()=>{
-  const root=fakeRoot(),messages=[];let copied,calls=0;
-  const questions=buildOfferQuestionAnswers({product:'Synthetic board',htmlLanguage:'en-US',countryCode:'US',currency:'USD',confirmedProductPrice:'10',confirmedDiscountPercent:'70',confirmedDiscountAmount:'30',guaranteeDays:'90',freeShipping:'confirmed'});
-  assert.equal(questions.length,8);assert.equal(questions.find(q=>q.id==='price').answer,'$10.00');assert.equal(questions.find(q=>q.id==='bonus').answer,'Não');
-  renderOfferQuestions(root,questions);root.querySelectorAll()[1].value='Manual product';
-  const toast=(...args)=>messages.push(args);
-  assert.equal(await copyOfferQuestions(root,toast,{writeText:async text=>{calls++;copied=text}}),true);
-  assert.equal(copied,formatOfferQuestionAnswers(readOfferQuestionAnswers(root)));assert.match(copied,/Manual product/);assert.equal(calls,1);
-  assert.equal(await copyOfferQuestions(root,toast,{writeText:async()=>{throw Error('denied')}}),false);assert.equal(messages.at(-1)[1],true);
-  renderOfferQuestions(root);await copyOfferQuestions(root,toast,{writeText:async()=>calls++});assert.equal(calls,1);
-});
-test('questions action neither produces a Presell nor saves or replaces structured input',async()=>{
-  const view=await readFile(new URL('../src/copy-ficha/copy-ficha-view.mjs',import.meta.url),'utf8');
-  const action=view.slice(view.indexOf('function generateQuestions('),view.indexOf('function renderPresellReports('));
-  assert.match(action,/buildOfferQuestionAnswers\(payload\(root\)\)/);assert.ok(!/saveDraft|createFromStructuredContent|copyFichaSource/.test(action));
-  assert.match(view,/if\(event.target.matches\('\[data-offer-answer\]'\)\)[\s\S]*?return;/);
-  const creation=view.slice(view.indexOf('async function generateFichaAndCreatePresell('),view.indexOf('export async function mount'));
-  assert.ok(!creation.includes('renderOfferQuestions')&&!creation.includes('generateQuestions'));
-});

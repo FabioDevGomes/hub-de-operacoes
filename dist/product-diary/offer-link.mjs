@@ -1,6 +1,17 @@
 import {guruMediaOfferUrl} from '../curadoria/gurumedia-offer-link.mjs';
 import {clickBankOfferDetailsUrl} from '../curadoria/clickbank-top-offers/clickbank-top-offers-domain.mjs';
 
+export function curationUrlForSource(source) {
+  const key=String(source?.offerKey??'').trim();
+  if(!key)return null;
+  if(source?.platformCode==='GM'){
+    if(!guruMediaOfferUrl(key))return null;
+    return '/curadoria/top-performance/?offerId='+encodeURIComponent(key);
+  }
+  if(source?.platformCode==='CB')return '/curadoria/clickbank-top-offers/?offerKey='+encodeURIComponent(key);
+  return null;
+}
+
 export async function campaignOfferSource(snapshot, centralClients) {
   const action=snapshot?.googleAdsCampaignAction||{}, digits=value=>String(value||'').replace(/\D/g,''), customer=digits(action.customerId), manager=digits(action.managerCustomerId), campaign=String(action.campaignId||'');
   if(action.mappingStatus!=='mapped'||!/^\d{10}$/.test(customer)||!/^\d{10}$/.test(manager)||!/^[1-9]\d{0,19}$/.test(campaign))return null;
@@ -25,8 +36,8 @@ export async function campaignOfferSource(snapshot, centralClients) {
   return sources.find(source=>String(source.productName||source.offerName||'').trim())||sources[0];
 }
 
-export async function campaignOfferUrl(snapshot, readCaptures, centralClients) {
-  const source=await campaignOfferSource(snapshot, centralClients);
+export async function campaignOfferUrl(snapshot, readCaptures, centralClients, sourcePromise=null) {
+  const source=await (sourcePromise||campaignOfferSource(snapshot, centralClients));
   if(!source)return null;
   if(source.platformCode==='GM')return guruMediaOfferUrl(source.offerKey);
   const captures=await readCaptures(),ids=new Set();

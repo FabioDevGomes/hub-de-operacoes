@@ -2,6 +2,9 @@
 body.time-mode .topbar .actions,body.time-mode #statusbar,body.time-mode #notice,body.time-mode #campaignSidebarTools{display:none!important}
 /* Contornos externos removidos; campos, botões e divisórias internas permanecem. */
 body.time-mode .time-tabs,body.time-mode .time-kpi,body.time-mode .card.time-panel,body.time-mode .card.time-chart{border:0}
+body.time-mode .time-save-day{background:#132b44;color:#b9dfff;border:1px solid var(--line);font-size:.72rem;padding:7px 10px}
+body.time-mode .time-save-day.time-save-day-pending{background:#472a37;color:#ffd8dc;border-color:#9b5862}
+body.time-mode .time-save-day:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 body.time-mode .time-table-wrap,body.time-mode .time-matrix-wrap,body.time-mode .time-entry,body.time-mode .time-config-row,body.time-mode .card.time-day-card,body.time-mode .time-history-subtabs button,body.time-mode .time-cell-modal,body.time-mode .time-item-edit-fixed{border:0}
 body.time-mode .time-daily-summary .time-kpi{box-shadow:0 3px 9px rgba(0,0,0,.16)}
 body.time-mode .time-table button[data-until],body.time-mode .time-table button[data-interval]{border:0}
@@ -16,6 +19,7 @@ body.time-mode .topbar{margin-bottom:10px}.time-shell{display:grid;gap:12px}.tim
 @media(max-width:1050px){.time-grid,.time-config-grid,.time-charts{grid-template-columns:1fr}.time-history-controls{grid-template-columns:repeat(2,minmax(120px,1fr))}.time-table-wrap{max-height:none}}
 .time-table{font-size:.77rem}.time-table th,.time-table td{padding:3px 7px}.time-table th{padding:4px 7px}.time-table .time-input,.time-table .time-select{padding:3px 7px}.time-table .time-inline{gap:4px}.time-table button{padding:3px 7px;font-size:.7rem}
 .time-table tr.time-productive-row>td,.time-matrix tr.time-productive-row>td{background:rgba(52,211,153,.075)}.time-table tr.time-productive-row>td:first-child,.time-matrix tr.time-productive-row>td:first-child{box-shadow:inset 3px 0 0 rgba(52,211,153,.55)}.time-matrix tr.time-productive-row>td.has-value{background:rgba(52,211,153,.11)}.time-table tr.time-productive-row:hover>td,.time-matrix tr.time-productive-row:hover>td{background:rgba(52,211,153,.13)}
+.time-table tr.time-distractions-row>td{background:rgba(239,68,68,.09)}.time-table tr.time-distractions-row:hover>td{background:rgba(239,68,68,.14)}
 .time-table tr.time-behavior-start>td,.time-matrix tr.time-behavior-start>td{border-top:3px solid #4b6686}
 .time-matrix tbody td.time-over-eight-hours,.time-matrix tbody tr:hover td.time-over-eight-hours{background:rgba(52,211,153,.2);color:#8ff0c4;box-shadow:inset 0 0 0 1px rgba(52,211,153,.38)}
 .time-matrix thead th.time-alert-day{background:rgba(248,113,113,.12);color:#ffb6bc}.time-matrix thead th.time-clear-day{background:rgba(52,211,153,.12);color:#8ff0c4}.time-matrix tbody td.time-alcohol-yes{background:rgba(248,113,113,.12);color:#ffb6bc;box-shadow:inset 0 0 0 1px rgba(248,113,113,.24)}.time-matrix tbody tr:hover td.time-alcohol-yes{background:rgba(248,113,113,.18)}.time-table tr.time-alcohol-yes>td{background:rgba(248,113,113,.065)}.time-table tr.time-alcohol-yes>td:first-child{box-shadow:inset 3px 0 0 rgba(248,113,113,.48)}.time-table tr.time-alcohol-yes:hover>td{background:rgba(248,113,113,.11)}.time-matrix tbody td.time-under-three-and-a-half-hours{background:rgba(248,113,113,.12);color:#ffb6bc;box-shadow:inset 0 0 0 1px rgba(248,113,113,.24)}.time-matrix tbody tr:hover td.time-under-three-and-a-half-hours{background:rgba(248,113,113,.18)}
@@ -52,8 +56,14 @@ html body.time-mode .time-daily-table-wrap table.time-table tbody td button.time
 @media(max-width:850px){.time-maintenance-grid{grid-template-columns:minmax(0,1fr)}}
 body.water-notifications-mode .water-reminder-settings-card{max-width:640px;border:0;box-shadow:none}
 .water-reminder-settings-view{display:grid;gap:12px;max-width:700px}
+#notificationsView .water-reminder-settings-view{grid-template-columns:repeat(3,minmax(0,1fr));max-width:none;align-items:start}#notificationsView .water-reminder-settings-card{max-width:none;min-width:0}@media(max-width:1100px){#notificationsView .water-reminder-settings-view{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:700px){#notificationsView .water-reminder-settings-view{grid-template-columns:minmax(0,1fr)}}
+.notifications-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}.notifications-layout #googleAdsRecommendationsRoot{order:-1;min-width:0}.recommendations-panel{min-width:0}.recommendations-settings{display:flex;align-items:end;gap:10px;flex-wrap:wrap}.recommendations-settings input{max-width:180px}.recommendations-table-wrap{overflow:auto;max-height:340px}.recommendations-table-wrap table{min-width:760px;width:100%}.recommendations-panel [data-message]{min-height:1em;color:var(--green);font-size:.75rem}
+.recommendations-sort{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}.recommendations-sort:hover{color:#c8e4ff}.recommendations-sort:focus-visible{outline:2px solid #8dcaff;outline-offset:2px}
+.recommendations-panel>[data-message]:empty{display:none}.recommendations-panel>[data-message]{margin:4px 0}.recommendations-panel>[data-state]{margin:2px 0 6px}
+.recommendations-panel{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;column-gap:20px}.recommendations-panel>.time-panel-head{grid-column:1;grid-row:1}.recommendations-panel>.water-reminder-settings-description:first-of-type{grid-column:1;grid-row:2}.recommendations-panel>.recommendations-settings{grid-column:2;grid-row:1 / span 2;justify-self:end}.recommendations-panel>[data-message],.recommendations-panel>[data-state],.recommendations-panel>.recommendations-table-wrap,.recommendations-panel>.water-reminder-settings-description:last-child{grid-column:1 / -1}@media(max-width:700px){.recommendations-panel{grid-template-columns:minmax(0,1fr)}.recommendations-panel>.recommendations-settings{grid-column:1;grid-row:auto;justify-self:start}}
 .water-reminder-settings-form{display:grid;gap:12px;max-width:430px}
 .water-reminder-settings-time-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#notificationsView [data-water-reminder-settings-form]{max-width:none;grid-template-columns:repeat(4,minmax(0,1fr));align-items:end;gap:8px}#notificationsView [data-water-reminder-settings-form] .water-reminder-settings-time-grid{display:contents}#notificationsView [data-water-reminder-settings-form] .water-reminder-settings-field{min-width:0}#notificationsView [data-water-reminder-settings-form] .water-reminder-settings-select{min-width:0;padding-inline:4px}#notificationsView [data-water-reminder-settings-form]>.water-reminder-settings-description,#notificationsView [data-water-reminder-settings-form]>.water-reminder-settings-actions{grid-column:1 / -1}@media(max-width:520px){#notificationsView [data-water-reminder-settings-form]{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .water-reminder-settings-field{display:grid;gap:5px;color:var(--muted);font-size:.78rem;font-weight:700}
 .water-reminder-settings-select{width:100%;min-height:38px;border:1px solid var(--line);border-radius:9px;background:#071426;color:var(--text);padding:8px 10px}
 @media(max-width:520px){.water-reminder-settings-time-grid{grid-template-columns:minmax(0,1fr)}}
@@ -62,3 +72,5 @@ body.water-notifications-mode .water-reminder-settings-card{max-width:640px;bord
 .water-reminder-settings-status.is-error{color:#ffb2ba}
 .water-reminder-settings-description{max-width:560px;margin:0 0 10px;color:var(--muted);font-size:.78rem;line-height:1.5}
 .water-reminder-settings-pause{margin-top:8px;padding-top:12px;border-top:1px solid var(--line)}
+
+.time-observations-panel>h3{margin:0 0 10px}

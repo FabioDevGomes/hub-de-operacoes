@@ -62,8 +62,18 @@ test('saved batch snapshot round-trips and renders headlines, descriptions and p
   assert.match(text, /Percentual/);
   assert.match(text, /62/);
   assert.match(text, /https:\/\/example\.test\/presell/);
-  assert.equal(rendered.children[1].open, true, 'títulos e descrições ficam expandidos no lote salvo');
-  assert.equal(rendered.children[2].open, true, 'promoção fica expandida no lote salvo');
+  const [copyDetails, promotionDetails] = rendered.children.slice(1);
+  for (const details of [copyDetails, promotionDetails]) {
+    assert.equal(details.tagName, 'details', 'a seção usa controle expansível nativo');
+    assert.equal(details.children[0].tagName, 'summary', 'a seção possui controle de abertura');
+    assert.equal(details.open, false, 'a seção começa fechada');
+    details.open = true;
+    assert.equal(details.open, true, 'a seção pode ser aberta');
+  }
+  assert.match(flattenText(copyDetails), /Título de teste 1/);
+  assert.match(flattenText(copyDetails), /Descrição de teste 1/);
+  assert.match(flattenText(promotionDetails), /VenoPlus 8/);
+  assert.match(flattenText(promotionDetails), /Black Friday/);
 });
 
 test('campaign creation result connects a reopened batch snapshot to the saved-copy summary', async () => {

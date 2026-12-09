@@ -263,6 +263,12 @@ function normalizeFormSnapshot(value) {
       snapshot[key] = entry;
       continue;
     }
+    if (key === '__hub_copy_translations' && entry && typeof entry === 'object' && !Array.isArray(entry)) {
+      const translations = Object.entries(entry);
+      if (translations.length > 100 || translations.some(([text, translation]) => !text || text.length > 500 || typeof translation !== 'string' || translation.length > 1000)) return undefined;
+      snapshot[key] = Object.fromEntries(translations);
+      continue;
+    }
     if (['__hub_campaign_delivery_source', '__hub_presell_campaign_handoff', '__hub_delivery_cpa'].includes(key) && (entry === null || (typeof entry === 'object' && !Array.isArray(entry)))) {
       try {
         const json = JSON.stringify(entry);
@@ -608,6 +614,8 @@ export function saveGoogleAdsCampaignBatch(batch, { storage = null } = {}) {
   let store;
   try { store = loadGoogleAdsCampaignBatches({ storage: target }); }
   catch (error) { throw error; }
+  if (store.archivedBatches != null && !Array.isArray(store.archivedBatches)) throw new Error('O histórico de lotes está ilegível e foi preservado.');
+  if ((store.archivedBatches || []).some(item => item?.sourceId === batch?.id)) throw new Error('Este lote é histórico e não pode receber ações ou gravações.');
   const normalizedBatch = normalizeBatch(batch);
   if (!normalizedBatch) throw new Error('O lote de campanhas não passou pela validação local.');
   const exists = store.batches.some(item => item.id === normalizedBatch.id);
@@ -621,12 +629,17 @@ export function saveGoogleAdsCampaignBatch(batch, { storage = null } = {}) {
 }
 
 // Append only a confirmed campaign; retries after a local save are idempotent.
-export function appendGoogleAdsCampaignToBatch(batchId, campaign, { storage = null } = {}) {
+export function appendGoogleAdsCampaignToBatch(batchId, campaign, { storage = null, allowRecoveredCreated = false, allowConfirmedCentral = false } = {}) {
   const store = loadGoogleAdsCampaignBatches({ storage });
   const batch = store.batches.find(item => item.id === batchId);
   if (!batch) throw new Error('O lote original não está disponível. A campanha confirmada permanece no registro da tentativa.');
   const candidate = normalizeCampaign(campaign);
-  if (!candidate || candidate.status !== 'PAUSED' || !candidate.adGroupId) throw new Error('A campanha não foi confirmada com grupo e status pausado.');
+  const recoveredActive = allowRecoveredCreated === true && candidate?.status === 'ENABLED' && candidate?.source === 'created'
+    && candidate.verified === true && candidate.campaignChannelType === 'SEARCH' && candidate.adGroupStatus === 'ENABLED'
+    && (candidate.goalVerification?.noStandardGoals === true || (candidate.goalVerification?.noStandardGoals === false && Array.isArray(candidate.goalVerification.standardGoalsPending) && candidate.goalVerification.standardGoalsPending.length > 0 && candidate.goalVerification.standardGoalsPending.every(item=>typeof item?.category==='string' && !!item.category && typeof item?.origin==='string' && !!item.origin))) && Boolean(candidate.goalVerification.goalName) && Boolean(candidate.goalVerification.actionName)
+    && Number.isFinite(Date.parse(candidate.goalVerification.checkedAt || ''));
+  const confirmedCentral = allowConfirmedCentral === true && candidate?.status === 'ENABLED' && candidate?.source === 'created' && candidate.verified === true && candidate.campaignChannelType === 'SEARCH' && candidate.adGroupStatus === 'ENABLED' && candidate.positiveGeoTargetType === 'PRESENCE' && Boolean(candidate.customConversionGoalName && candidate.conversionActionName);
+  if (!candidate || !candidate.adGroupId || !(candidate.status === 'PAUSED' || (candidate.status === 'ENABLED' && candidate.source === 'existing') || recoveredActive || confirmedCentral)) throw new Error('A campanha não foi confirmada com grupo e status permitido.');
   const sameId = batch.campaigns.find(item => item.customerId === candidate.customerId && item.campaignId === candidate.campaignId);
   if (sameId) {
     if (sameId.campaignName !== candidate.campaignName || sameId.managerCustomerId !== candidate.managerCustomerId) throw new Error('A identificação da campanha diverge do lote salvo.');

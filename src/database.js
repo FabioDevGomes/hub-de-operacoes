@@ -192,6 +192,7 @@
       if(priorId){const prior=base.campanhas.find(item=>String(item?.id)===priorId),sameExternalIdentity=String(prior?.google_ads_campaign_id||'')===campaignId;if(!prior||!sameAccount(prior,candidate)||(!sameCampaign(prior,candidate)&&!sameExternalIdentity)||(prior.google_ads_campaign_id&&!sameExternalIdentity)){conflicts.push(`${campaignName}: vínculo local anterior incompatível.`);continue}campaign=prior}
       if(!campaign){const matches=base.campanhas.filter(item=>String(item?.google_ads_campaign_id||'')===campaignId&&sameAccount(item,candidate));if(matches.length>1){conflicts.push(`${campaignName}: mais de um cadastro local já usa o ID da campanha.`);continue}if(matches.length===1)campaign=matches[0]}
       if(!campaign){const matches=base.campanhas.filter(item=>!item?.google_ads_campaign_id&&sameCampaign(item,candidate));if(matches.length===1)campaign=matches[0]}
+      const wasPausedBeforeSnapshot=!!campaign&&(campaign.status==='pausada'||!!campaign.pausada_em||!!campaign.pausa_confirmada_em||campaign.estado_campanha_observado==='PAUSED');
       if(!campaign){
         const id=`cmp_gads_${manager?.replace(/\D/g,'')||'direct'}_${customer.replace(/\D/g,'')}_${campaignId}`;
         if(base.campanhas.some(item=>String(item?.id)===id)){conflicts.push(`${campaignName}: ID interno calculado já está ocupado.`);continue}
@@ -208,6 +209,7 @@
       }
       const automaticPause=latestConfirmedAutomaticPause(base,campaign.id),reactivationConfirmed=status==='ENABLED'&&automaticPause&&(automaticPause.occurredAtUtc?Date.parse(candidate.snapshotAtUtc)>Date.parse(automaticPause.occurredAtUtc):account.date>automaticPause.date);
       if(reactivationConfirmed&&(!campaign.reativada_em||account.date>campaign.reativada_em||campaign.status==='pausada'||campaign.pausada_em||campaign.pausa_confirmada_em)){
+        if(wasPausedBeforeSnapshot)recordReactivationAfterAutomaticPause(base,campaign.id,automaticPause,candidate.snapshotAtUtc,'snapshot');
         campaign.reativada_em=campaign.reativada_em&&campaign.reativada_em>account.date?campaign.reativada_em:account.date;campaign.status='ativa';campaign.status_origem='presente_na_coleta';campaign.estado_campanha_observado='ENABLED';delete campaign.pausada_em;delete campaign.pausa_confirmada_em;changed=true;
       }
       mappingRows(candidate,campaign);
@@ -237,7 +239,8 @@
     };
     for(const raw of campaigns){
       const managerDigits=String(raw?.managerCustomerId??'').replace(/\D/g,''),customerDigits=String(raw?.customerId??'').replace(/\D/g,''),campaignId=String(raw?.campaignId??''),campaignName=String(raw?.campaignName??'').trim(),status=String(raw?.status??'').toUpperCase(),trusted=source==='saved_hub_batch'?['PAUSED','ENABLED'].includes(status):raw?.verified===true&&status==='PAUSED';
-      if(raw?.source!=='created'||!trusted||!/^\d{10}$/.test(customerDigits)||(managerDigits&&!/^\d{10}$/.test(managerDigits))||!/^[1-9]\d{0,19}$/.test(campaignId)||!campaignName||campaignName.length>240){conflicts.push('Uma campanha foi ignorada porque não é uma criação confirmada com conta, nome, ID e estado válido no lote.');continue}
+      if(!(raw?.source==='created'||(source==='saved_hub_batch'&&raw?.source==='existing'))||!trusted||!/^\d{10}$/.test(customerDigits)||(managerDigits&&!/^\d{10}$/.test(managerDigits))||!/^[1-9]\d{0,19}$/.test(campaignId)||!campaignName||campaignName.length>240){conflicts.push('Uma campanha foi ignorada porque não tem origem, conta, nome, ID e estado válidos no lote confirmado.');continue}
+      const campaignOrigin=raw.source==='existing'?'hub_associated':'hub_created';
       const item={managerCustomerId:managerDigits?canonicalAccountId(managerDigits):null,customerId:canonicalAccountId(customerDigits),campaignId,campaignName,accountName:String(raw.accountName||'').trim().slice(0,240),status};
       const priorIds=new Set();
       for(const capture of base.google_ads_api_daily_captures||[]){if(canonicalAccountId(capture?.customerId)!==item.customerId||(canonicalAccountId(capture?.managerCustomerId)||null)!==item.managerCustomerId)continue;for(const row of capture.rows||[]){if(String(row?.campaignId||'')!==item.campaignId)continue;if(String(row?.campaignName||'').trim()!==item.campaignName){conflicts.push(`${item.campaignName}: o ID ${item.campaignId} já aparece com outro nome na captura.`);continue}if(row?.campaignInternalId)priorIds.add(String(row.campaignInternalId))}}
@@ -255,14 +258,14 @@
       if(!campaign){
         const id=`cmp_gads_${item.managerCustomerId?.replace(/\D/g,'')||'direct'}_${item.customerId.replace(/\D/g,'')}_${item.campaignId}`;
         if(base.campanhas.some(row=>String(row.id)===id)){conflicts.push(`${item.campaignName}: o ID interno calculado já pertence a outro registro.`);continue}
-        campaign={id,nome_mcc:item.campaignName,nome_exibicao:displayName(item.campaignName),status:item.status==='ENABLED'?'ativa':'pausada',conta_id:item.customerId,...(item.managerCustomerId?{mcc_id:item.managerCustomerId}:{}),...(item.accountName?{conta_nome:item.accountName}:{}),google_ads_campaign_id:item.campaignId,google_ads_campaign_origem:'hub_created',estado_campanha_observado:item.status};
+        campaign={id,nome_mcc:item.campaignName,nome_exibicao:displayName(item.campaignName),status:item.status==='ENABLED'?'ativa':'pausada',conta_id:item.customerId,...(item.managerCustomerId?{mcc_id:item.managerCustomerId}:{}),...(item.accountName?{conta_nome:item.accountName}:{}),google_ads_campaign_id:item.campaignId,google_ads_campaign_origem:campaignOrigin,estado_campanha_observado:item.status};
         base.campanhas.push(campaign);registered.push(campaign.id);changed=true;
       }else{
         if(campaign.google_ads_campaign_id&&String(campaign.google_ads_campaign_id)!==item.campaignId){conflicts.push(`${item.campaignName}: o registro local já está ligado a outro ID da Google Ads API.`);continue}
         if(!sameIdentity(campaign,item)){conflicts.push(`${item.campaignName}: o registro local não corresponde à conta, MCC e nome confirmados pelo Hub.`);continue}
         const wasAlreadyRegistered=String(campaign.google_ads_campaign_id||'')===item.campaignId;
-        if(campaign.google_ads_campaign_id!==item.campaignId){campaign.google_ads_campaign_id=item.campaignId;campaign.google_ads_campaign_origem='hub_created';changed=true}
-        if(campaign.apiSnapshotOnly===true){delete campaign.apiSnapshotOnly;campaign.google_ads_campaign_origem='hub_created';changed=true}
+        if(campaign.google_ads_campaign_id!==item.campaignId){campaign.google_ads_campaign_id=item.campaignId;campaign.google_ads_campaign_origem=campaignOrigin;changed=true}
+        if(campaign.apiSnapshotOnly===true){delete campaign.apiSnapshotOnly;campaign.google_ads_campaign_origem=campaignOrigin;changed=true}
         if(source==='verified_create_response'&&campaign.estado_campanha_observado!==item.status){campaign.estado_campanha_observado=item.status;changed=true}
         if(wasAlreadyRegistered)alreadyRegistered.push(campaign.id);else linkedExisting.push(campaign.id);
       }
@@ -509,20 +512,30 @@
     const metricCoverage={impressions,clicks,cost:costMetric},complete=[impressions.complete,clicks.complete,costMetric.complete].every(Boolean),completeAccountCount=Math.min(impressions.completeAccounts,clicks.completeAccounts,costMetric.completeAccounts);
     return{date:String(accounts[0]?.date||''),accountCount:accounts.length,impressions:impressions.complete?impressions.value:null,impressionsObserved:impressions.value,clicks:clicks.complete?clicks.value:null,clicksObserved:clicks.value,costBrl,costBrlObserved:costBrlObservedValue,costsByCurrency,metricCoverage,coverage:{complete,completeAccountCount,totalAccounts:accounts.length}};
   }
-  function googleAdsCaptureHistoryClickDetails(history,snapshots=[],dailyCaptures=[]){
+  function googleAdsCaptureHistoryMetricDetails(history,snapshots=[],dailyCaptures=[],metric='clicks'){
+    if(!['clicks','impressions'].includes(metric))return null;
     if(!history?.id||history.status==='failed'||!['D0','D-1'].includes(history.periodType))return null;
     const savedSnapshots=Array.isArray(snapshots)?snapshots:[],savedCaptures=Array.isArray(dailyCaptures)?dailyCaptures:[],snapshot=savedSnapshots.find(item=>String(item?.runId||item?.id||'')===String(history.id)&&item?.periodType===history.periodType),snapshotTime=Date.parse(snapshot?.completedAtUtc||history.completedAtUtc||'');
     if(!snapshot||!Number.isFinite(snapshotTime)||!Array.isArray(snapshot.accounts)||!googleAdsCaptureSnapshotTotals(snapshot,savedCaptures))return null;
     const priorCaptures=savedCaptures.filter(item=>{const time=Date.parse(item?.capturedAtUtc||item?.generatedAtUtc||'');return Number.isFinite(time)&&time<snapshotTime}),priorSnapshots=savedSnapshots.filter(item=>String(item?.runId||item?.id||'')!==String(history.id)&&item?.periodType===history.periodType&&Date.parse(item?.completedAtUtc||'')<snapshotTime);
     let delta=0,completeAccounts=0;
     for(const account of snapshot.accounts){
-      const current=googleAdsCaptureFromSnapshot(snapshot,account),baseline=findGoogleAdsCaptureBaseline(current,priorCaptures,priorSnapshots,{periodType:history.periodType,allowEarlierDate:false,now:snapshot.completedAtUtc}),currentTotals=googleAdsCaptureSnapshotTotals({accountCount:1,accounts:[account]},savedCaptures),previousAccount=baseline?googleAdsCaptureSnapshotAccount(baseline.capture):null,previousTotals=previousAccount?googleAdsCaptureSnapshotTotals({accountCount:1,accounts:[previousAccount]},priorCaptures):null,currentCoverage=currentTotals?.metricCoverage?.clicks,previousCoverage=previousTotals?.metricCoverage?.clicks;
-      if(!baseline||currentTotals?.clicks==null||previousTotals?.clicks==null||currentCoverage?.complete!==true||previousCoverage?.complete!==true)continue;
-      delta+=Number(currentTotals.clicks)-Number(previousTotals.clicks);completeAccounts++;
+      const current=googleAdsCaptureFromSnapshot(snapshot,account),baseline=findGoogleAdsCaptureBaseline(current,priorCaptures,priorSnapshots,{periodType:history.periodType,allowEarlierDate:false,now:snapshot.completedAtUtc}),currentTotals=googleAdsCaptureSnapshotTotals({accountCount:1,accounts:[account]},savedCaptures),previousAccount=baseline?googleAdsCaptureSnapshotAccount(baseline.capture):null,previousTotals=previousAccount?googleAdsCaptureSnapshotTotals({accountCount:1,accounts:[previousAccount]},priorCaptures):null,currentCoverage=currentTotals?.metricCoverage?.[metric],previousCoverage=previousTotals?.metricCoverage?.[metric];
+      if(!baseline||currentTotals?.[metric]==null||previousTotals?.[metric]==null||currentCoverage?.complete!==true||previousCoverage?.complete!==true)continue;
+      delta+=Number(currentTotals[metric])-Number(previousTotals[metric]);completeAccounts++;
     }
     if(!completeAccounts)return null;
     const normalizedDelta=Math.round(delta),totalAccounts=snapshot.accounts.length;
     return{count:Math.abs(normalizedDelta),delta:normalizedDelta,partial:completeAccounts<totalAccounts,completeAccounts,totalAccounts};
+  }
+  function googleAdsCaptureHistoryClickDetails(history,snapshots=[],dailyCaptures=[]){
+    const details=googleAdsCaptureHistoryMetricDetails(history,snapshots,dailyCaptures,'clicks');if(!details)return null;
+    const snapshot=(Array.isArray(snapshots)?snapshots:[]).find(item=>String(item?.runId||item?.id||'')===String(history.id)&&item?.periodType===history.periodType);
+    const accountDates=new Set((snapshot?.accounts||[]).map(account=>[String(account.managerCustomerId||'').replace(/\D/g,'')||'direct',String(account.customerId||'').replace(/\D/g,''),String(account.date||'')].join('|')));
+    let increased=0,decreased=0;
+    for(const change of Array.isArray(history.changes)?history.changes:[]){const key=[String(change.managerCustomerId||'').replace(/\D/g,'')||'direct',String(change.customerId||'').replace(/\D/g,''),String(change.date||'')].join('|');if(!accountDates.has(key))continue;for(const field of Array.isArray(change.fields)?change.fields:[]){if(field?.key!=='clicks'||!Number.isSafeInteger(field.before)||!Number.isSafeInteger(field.after))continue;const diff=field.after-field.before;if(diff>0)increased+=diff;else decreased-=diff}}
+    if(!increased&&!decreased)return details;
+    return{...details,netDelta:details.delta,increased,decreased,delta:increased||-decreased,count:increased||decreased};
   }
   function saveGoogleAdsDailyCaptures(baseInput,reports,{todayByAccount={},dateFromByAccount={},exchangeRateQuote=null,previewOnly=false,businessTimeZone=null,activeCampaignsOnly=false,executionMode='manual',executionPass='initial',triggerReason=null,triggerAccountCount=0,captureSnapshotRetentionLimit=GOOGLE_ADS_CAPTURE_SNAPSHOT_RETENTION_DEFAULT,mutateInput=false,now=new Date().toISOString()}={}){
     if(!baseInput||baseInput.schema!==SCHEMA)throw new Error('A base atual não foi reconhecida; a captura API foi cancelada para proteger os dados existentes.');
@@ -632,9 +645,10 @@
       }
     }
   }
-  function googleAdsApiOperationalProjection(baseInput){
+  function googleAdsApiOperationalProjection(baseInput,{recordStage}={}){
     if(!baseInput)return null;
-    const base=normalize(baseInput),captures=(base.google_ads_api_daily_captures||[]).filter(item=>Number(item?.captureSchemaVersion)>=2&&String(item?.date||'')>=GOOGLE_ADS_API_OPERATIONAL_START_DATE&&item.coverageStatus==='rows_returned').sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.capturedAtUtc).localeCompare(String(b.capturedAtUtc)));clearManifestGoogleAdsMetricFallbacks(base);addCurrentApiSnapshotCampaigns(base,captures);const summary=googleAdsApiProjectionSummary(base),campaignById=new Map(base.campanhas.map(item=>[String(item.id),item])),saoPauloToday=googleAdsDateInTimeZone('America/Sao_Paulo'),saoPauloYesterday=shiftGoogleAdsDate(saoPauloToday,-1),mappingIndex=apiCampaignMappingIndex(base,captures),apiActivityDates=googleAdsApiActivityDatesByCampaign(base,captures,mappingIndex);
+    let stageStart=recordStage?performance.now():0;const markStage=name=>{if(recordStage){const end=performance.now();try{recordStage(name,stageStart,end)}catch{}stageStart=end}};
+    const base=normalize(baseInput);markStage("normalize");const captures=(base.google_ads_api_daily_captures||[]).filter(item=>Number(item?.captureSchemaVersion)>=2&&String(item?.date||'')>=GOOGLE_ADS_API_OPERATIONAL_START_DATE&&item.coverageStatus==='rows_returned').sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.capturedAtUtc).localeCompare(String(b.capturedAtUtc)));clearManifestGoogleAdsMetricFallbacks(base);addCurrentApiSnapshotCampaigns(base,captures);const summary=googleAdsApiProjectionSummary(base),campaignById=new Map(base.campanhas.map(item=>[String(item.id),item])),saoPauloToday=googleAdsDateInTimeZone('America/Sao_Paulo'),saoPauloYesterday=shiftGoogleAdsDate(saoPauloToday,-1),mappingIndex=apiCampaignMappingIndex(base,captures),apiActivityDates=googleAdsApiActivityDatesByCampaign(base,captures,mappingIndex);markStage("prepare-bindings");
     const accountMatches=(campaign,capture)=>Boolean(campaign&&campaign.conta_id===canonicalAccountId(capture.customerId)&&(!capture.managerCustomerId||!campaign.mcc_id||campaign.mcc_id===canonicalAccountId(capture.managerCustomerId)));
     const stateMetric=value=>value==null?null:{valor:value,estado:Number(value)===0?'zero_confirmado':'confirmado',origem:'google_ads_api'};
     const setMetric=(metrics,key,value)=>{if(value==null)return;metrics[key]=stateMetric(value)};
@@ -674,7 +688,7 @@
         apiSourceRows.push({campaign,capture,apiRow,config,record,moneySupported,hasRate,rate,costNative,averageNative,valueNative});
       }
     }
-    const manifest=base.manifesto_atual;
+    markStage("apply-diary");const manifest=base.manifesto_atual;
     if(manifest&&apiSourceRows.length){
       const effectiveManifest=clone(manifest),manifestSourcesByCampaignName=new Map(),campaignsByName=new Map();
       for(const source of effectiveManifest.campanhas||[]){const key=String(source?.nome_campanha_exato||'').trim().toLocaleLowerCase('pt-BR'),rows=manifestSourcesByCampaignName.get(key)||[];rows.push(source);manifestSourcesByCampaignName.set(key,rows)}
@@ -711,7 +725,7 @@
       }
       base.manifesto_atual=effectiveManifest;
     }
-    base.google_ads_api_projection_summary=summary;
+    markStage("project-manifest");base.google_ads_api_projection_summary=summary;
     return base;
   }
   function normalizeManifestDate(value,fallback=null){for(const raw of[value,fallback]){const text=String(metricValue(raw)??'').trim(),iso=text.match(/^(\d{4}-\d{2}-\d{2})(?:$|T)/);if(iso)return iso[1];const local=text.match(/^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$/);if(local){const day=Number(local[1]),month=Number(local[2]),year=Number(local[3]),date=new Date(Date.UTC(year,month-1,day));if(date.getUTCFullYear()===year&&date.getUTCMonth()===month-1&&date.getUTCDate()===day)return`${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`}}return''}
@@ -753,6 +767,17 @@
     }}
     return latest;
   }
+  function recordReactivationAfterAutomaticPause(base,campaignId,pause,observedAtUtc,source){
+    if(!pause||!Number.isFinite(Date.parse(observedAtUtc||'')))return false;
+    const instant=new Date(observedAtUtc).toISOString(),date=googleAdsDateInTimeZone('America/Sao_Paulo',new Date(instant)),pauseKey=pause.occurredAtUtc||pause.date,id=`google-ads-reactivation-after-pause:${campaignId}:${pauseKey}`;
+    if((base.observacoes_diario||[]).some(item=>String(item.campanha_id)===String(campaignId)&&(item.eventos||[]).some(event=>event.id===id)))return false;
+    base.observacoes_diario ||= [];
+    let observation=base.observacoes_diario.find(item=>String(item.campanha_id)===String(campaignId)&&item.data===date);
+    if(!observation){observation={campanha_id:campaignId,data:date,texto:'',revisao:0,historico:[],eventos:[]};base.observacoes_diario.push(observation)}
+    observation.eventos ||= [];
+    observation.eventos.push({id,tipo:'google_ads_reactivation_after_auto_pause',ocorrido_em_utc:instant,origem:source,pausa_em_utc:pause.occurredAtUtc||null});observation.atualizado_em=instant;
+    return true;
+  }
   function googleAdsApiActivityDatesByCampaign(base,captures=base?.google_ads_api_daily_captures||[],providedMappingIndex=null){
     const campaigns=new Map((base?.campanhas||[]).map(item=>[String(item.id),item])),mappingIndex=providedMappingIndex||apiCampaignMappingIndex(base,captures),dates=new Map();
     for(const capture of captures){if(capture?.coverageStatus!=='rows_returned'||capture?.queryComplete!==true)continue;const customer=canonicalAccountId(capture.customerId),manager=canonicalAccountId(capture.managerCustomerId);
@@ -784,9 +809,10 @@
     const campaign=matches[0],campaignAccount=String(campaign.conta_id||'').replace(/\D/g,''),campaignManager=String(campaign.mcc_id||'').replace(/\D/g,''),linkedGoogleId=String(campaign.google_ads_campaign_id||'').trim();
     if(campaignAccount!==account||campaignManager!==manager||linkedGoogleId&&linkedGoogleId!==googleId)throw new Error('A conta, MCC ou ID Google Ads da campanha não corresponde ao registro local.');
     const date=googleAdsDateInTimeZone('America/Sao_Paulo',instant);if(!/^\d{4}-\d{2}-\d{2}$/.test(date))throw new Error('A data local da confirmação manual é inválida.');
+    const wasPausedBeforeAction=campaign.status==='pausada'||!!campaign.pausada_em||!!campaign.pausa_confirmada_em||campaign.estado_campanha_observado==='PAUSED';
     campaign.google_ads_campaign_id=googleId;campaign.status=target==='PAUSED'?'pausada':'ativa';campaign.status_origem='google_ads_manual_action';campaign.estado_campanha_observado=target;campaign.status_confirmado_em_utc=instant.toISOString();campaign.movimento_status=target==='PAUSED'?'pausada':'reativada';
     if(target==='PAUSED'){campaign.pausada_em=date;campaign.pausa_confirmada_em=date;const name=String(campaignName||campaign.nome_mcc||campaign.nome_exibicao||'').trim();if(!name)throw new Error('O nome da campanha não está disponível para registrar a pausa manual.');const completedAtUtc=instant.toISOString(),id=`google-ads-manual-pause:${internalId}:${completedAtUtc}`,entry={id,eventType:'manual_pause',completedAtUtc,periodType:'Ação',executionMode:'manual',status:'completed',scope:'CAMPAIGN',accountCount:1,managerCount:manager?1:0,captureDatesWithBaseline:0,captureDatesWithoutBaseline:0,comparedCampaignDateCount:0,diffRowCount:1,changedFieldCount:1,changes:[{managerCustomerId:manager||null,managerName:String(managerName||manager||'MCC não identificada').slice(0,100),customerId:account,accountName:String(accountName||`Conta ${account}`).slice(0,160),currencyCode:'',date,campaignId:googleId,campaignInternalId:internalId,campaignName:name.slice(0,240),reason:'Pausa manual confirmada pela interface do Hub.',source:'hub_manual_campaign_action',fields:[{key:'campaignStatus',before:'ENABLED',after:'PAUSED'}]}]};base.google_ads_api_change_history=mergeGoogleAdsCaptureHistory(base.google_ads_api_change_history,[entry])}
-    else{campaign.reativada_em=date;delete campaign.pausada_em;delete campaign.pausa_confirmada_em}
+    else{const pause=latestConfirmedAutomaticPause(base,internalId);if(wasPausedBeforeAction&&pause&&(pause.occurredAtUtc?instant.getTime()>Date.parse(pause.occurredAtUtc):date>pause.date))recordReactivationAfterAutomaticPause(base,campaign.id,pause,instant.toISOString(),'hub');campaign.reativada_em=date;delete campaign.pausada_em;delete campaign.pausa_confirmada_em}
     base.atualizado_em=now;return base;
   }
   function campaignDiaryStatusWindow(baseInput,campaignId,options={}){
@@ -1355,7 +1381,7 @@
     for(const sale of d0Confirmed){const summary=map.get(sale.campanha_id);if(!summary)continue;summary.pendingConfirmationCount=Math.max(0,summary.pendingConfirmationCount-1);const day=summary.byDate?.[sale.data];if(day)day.pendingConfirmationCount=Math.max(0,day.pendingConfirmationCount-1)}
     return map;
   }
-  window.CampaignDatabase={parseSearchImpressionShare,searchImpressionShareCells,SCHEMA,GOOGLE_ADS_API_OPERATIONAL_START_DATE,GOOGLE_ADS_API_CAPTURE_WINDOW_DAYS,GOOGLE_ADS_CAPTURE_HISTORY_MAX_ENTRIES,GOOGLE_ADS_CAPTURE_SNAPSHOT_RETENTION_DEFAULT,GOOGLE_ADS_CAPTURE_SNAPSHOT_RETENTION_MAX,normalizeGoogleAdsCaptureSnapshotRetention,pruneGoogleAdsCaptureSnapshots,mergeGoogleAdsCaptureSnapshots,googleAdsApiCaptureDateRange,googleAdsCaptureSnapshotTotals,googleAdsCaptureHistoryClickDetails,create,normalize,mergeGoogleAdsCaptureHistory,pruneGoogleAdsCaptureHistory,appendGoogleAdsAutomaticPauseHistory,appendGoogleAdsObservedAutomaticPauseHistory,appendClickBankSaleDetectedHistory,buildGoogleAdsCaptureFailureHistoryEntry,setManifestDuplicateSuppression,operationalProjection,googleAdsApiOperationalProjection,googleAdsApiProjectionSummary,importWorkbook,importManifest,saveGoogleAdsDailyCaptures,registerGoogleAdsHubCreatedCampaigns,googleAdsHubCampaignRecoveryStatus,manifestOperationalStates,campaignNumberReuseIssues,campaignNumberHistoryWarnings,campaignDateChangeCandidates,campaignCpaChangeCandidates,setCampaignStartDate,setCampaignMinimumRoi,setCampaignCommissionTestPercent,setRemainingAlertThreshold,reconcileCampaignSnapshots,dailyRows,campaignTotalsMap,consecutiveZeroImpressionDays,investmentTotalsMap,operationalMap,accountDomain,addProvisionalSale,updateProvisionalSale,cancelProvisionalSale,correctMccConversionValue,confirmFractionalConversionValue,mccBillingSalesFromDiary,mccBillingSalesFromManifest,manualMccMatchCandidates,inferAffiliatePlatformFromCampaignName,salesAdjustmentMap};
+  window.CampaignDatabase={parseSearchImpressionShare,searchImpressionShareCells,SCHEMA,GOOGLE_ADS_API_OPERATIONAL_START_DATE,GOOGLE_ADS_API_CAPTURE_WINDOW_DAYS,GOOGLE_ADS_CAPTURE_HISTORY_MAX_ENTRIES,GOOGLE_ADS_CAPTURE_SNAPSHOT_RETENTION_DEFAULT,GOOGLE_ADS_CAPTURE_SNAPSHOT_RETENTION_MAX,normalizeGoogleAdsCaptureSnapshotRetention,pruneGoogleAdsCaptureSnapshots,mergeGoogleAdsCaptureSnapshots,googleAdsApiCaptureDateRange,googleAdsCaptureSnapshotTotals,googleAdsCaptureHistoryClickDetails,googleAdsCaptureHistoryMetricDetails,create,normalize,mergeGoogleAdsCaptureHistory,pruneGoogleAdsCaptureHistory,appendGoogleAdsAutomaticPauseHistory,appendGoogleAdsObservedAutomaticPauseHistory,appendClickBankSaleDetectedHistory,buildGoogleAdsCaptureFailureHistoryEntry,setManifestDuplicateSuppression,operationalProjection,googleAdsApiOperationalProjection,googleAdsApiProjectionSummary,importWorkbook,importManifest,saveGoogleAdsDailyCaptures,registerGoogleAdsHubCreatedCampaigns,googleAdsHubCampaignRecoveryStatus,manifestOperationalStates,campaignNumberReuseIssues,campaignNumberHistoryWarnings,campaignDateChangeCandidates,campaignCpaChangeCandidates,setCampaignStartDate,setCampaignMinimumRoi,setCampaignCommissionTestPercent,setRemainingAlertThreshold,reconcileCampaignSnapshots,dailyRows,campaignTotalsMap,consecutiveZeroImpressionDays,investmentTotalsMap,operationalMap,accountDomain,addProvisionalSale,updateProvisionalSale,cancelProvisionalSale,correctMccConversionValue,confirmFractionalConversionValue,mccBillingSalesFromDiary,mccBillingSalesFromManifest,manualMccMatchCandidates,inferAffiliatePlatformFromCampaignName,salesAdjustmentMap};
   window.CampaignDatabase.reconcileGoogleAdsCaptureHistoryComparisons=reconcileGoogleAdsCaptureHistoryComparisons;
   window.CampaignDatabase.googleAdsApiBillingSales=googleAdsApiBillingSales;
   window.CampaignDatabase.syncGoogleAdsSnapshotCampaigns=syncGoogleAdsSnapshotCampaigns;

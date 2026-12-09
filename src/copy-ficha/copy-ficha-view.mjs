@@ -4,11 +4,12 @@ import {renderOfferQuestions,resizeOfferAnswer,copyOfferQuestions} from './copy-
 import {renderTemplate} from './copy-ficha-template.mjs?v=25';
 import {countryPresentationDefaults} from './copy-ficha-country-defaults.mjs?v=1';
 import {readDraft,writeDraft,clearDraft} from './copy-ficha-draft.mjs?v=4';
-import {createFromStructuredContent} from './copy-ficha-workflow.mjs?v=3';
-import {createPresellFromFicha,createPresellBatch,callApi} from '../presell/presell-service.mjs?v=9';
+import {normalizePresellType,presellVersionScope,presellTypeLabel} from './presell-type.mjs';
+import {createFromStructuredContent} from './copy-ficha-workflow.mjs?v=4';
+import {createPresellFromFicha,createPresellBatch,callApi} from '../presell/presell-service.mjs?v=10';
 import {reportHtml as presellReportHtml} from '../presell/presell-report.mjs?v=4';
 import {readClipboardText} from './copy-ficha-clipboard.mjs?v=1';
-import {preparePresellTracking,preparePresellTrackingBatch} from './copy-ficha-tracking-service.mjs?v=3';
+import {preparePresellTracking,preparePresellTrackingBatch} from './copy-ficha-tracking-service.mjs?v=4';
 import {buildTrackingProductLabel,formatTrackingAccountId,normalizeTrackingAccountId} from './copy-ficha-tracking-domain.mjs?v=1';
 import {parseStructuredFicha} from './copy-ficha-structured.mjs?v=4';
 import {buildTrackingPresellScriptTag,normalizeTrackingDomainInput,normalizeTrackingProductKey} from '../tracking/tracking-domain-admin.mjs?v=11';
@@ -16,13 +17,18 @@ import {accountDomainUrl} from '../accounts/accounts-domain.mjs?v=13';
 import {findAccountDomainAssociation,saveAccountDomainAssociation,ACCOUNT_DOMAIN_ASSOCIATIONS_KEY,ACCOUNT_DOMAIN_ASSOCIATIONS_UPDATED_EVENT} from '../accounts/account-domains-storage.mjs?v=1';
 import {ACCOUNT_MAP_DUPLICATION_TARGET_KEY,ACCOUNT_MAP_DUPLICATION_TARGET_UPDATED_EVENT,createAccountDuplicationTargetStorage} from '../accounts/accounts-target-storage.mjs?v=3';
 import {GOOGLE_ADS_ACCOUNTS_CACHE_STORAGE_KEY,loadGoogleAdsAccountsCache} from '../google-ads/google-ads-accounts-cache.mjs?v=4';
-import {queuePresellDeployJob,mountPresellDeployWorkflow,openPresellDeployWorkflow} from './copy-ficha-deploy.mjs?v=58';
-import {getCampaignDelivery,getCampaignDeliveryAssetStudioPageDirectory} from '../campaign-delivery/delivery-store.mjs?v=17';
+import {queuePresellDeployJob,mountPresellDeployWorkflow,openPresellDeployWorkflow,readPresellDeployJobs} from './copy-ficha-deploy.mjs?v=70';
+import {getCampaignDelivery,getCampaignDeliveryAssetStudioPageDirectory,selectCampaignDeliveryPresellType} from '../campaign-delivery/delivery-store.mjs?v=23';
+import {createCentralDeliveryClient} from '../campaign-delivery/central-delivery-client.mjs';
+import {mountAgentView} from './presell-agent-view.mjs?v=128';
+let agentViewController=null;
 
 let mounted=false,creatingPresell=false,assetStudioAppliedGenerationId='',nextPresellOverwriteOnce=false;
 const ASSET_STUDIO_PAGE_HANDOFF_KEY='hub:asset-studio:pending-page-directory:v1';
 const ASSET_STUDIO_PAGE_HANDOFF_EVENT='hub:asset-studio-page-directory-generated';
 const campaignDeliveryQueryId=()=>new URLSearchParams(window.location.search).get('campaign_delivery_id')||'';
+const currentPresellType=()=>normalizePresellType(new URLSearchParams(window.location.search).get('presell_type'));
+const currentDraftScope=()=>campaignDeliveryQueryId()?presellVersionScope(campaignDeliveryQueryId(),currentPresellType()):'';
 let currentTrackingTarget=null;
 let currentAccountDirectory={managers:[],accounts:[]};
 let currentSelectedTrackingAccountIds=null;
@@ -33,9 +39,9 @@ const currentAccountDomainDrafts=new Map(),currentAccountDomainEditing=new Set()
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const by=(root,id)=>root.querySelector(`#${id}`);
 const fichaDraftStorage=()=>{if(globalThis.__HUB_CENTRAL_LAB_MODE__!==true)return undefined;const storage=globalThis.__HUB_CENTRAL_LAB_FICHA__?.storage;if(!storage)throw new Error('Rascunho central experimental indisponível.');return storage};
-const readFichaDraft=()=>readDraft(fichaDraftStorage(),campaignDeliveryQueryId());
-const writeFichaDraft=data=>writeDraft(data,fichaDraftStorage(),campaignDeliveryQueryId());
-const clearFichaDraft=()=>clearDraft(fichaDraftStorage(),campaignDeliveryQueryId());
+const readFichaDraft=()=>readDraft(fichaDraftStorage(),currentDraftScope());
+const writeFichaDraft=data=>writeDraft(data,fichaDraftStorage(),currentDraftScope());
+const clearFichaDraft=()=>clearDraft(fichaDraftStorage(),currentDraftScope());
 const getFichaDelivery=id=>{if(!id)return null;if(globalThis.__HUB_CENTRAL_LAB_MODE__!==true)return getCampaignDelivery(id);const bridge=globalThis.__HUB_CENTRAL_LAB_FICHA__;if(typeof bridge?.getDelivery!=='function')throw new Error('Entrega central experimental indisponível.');return bridge.getDelivery(id)};
 
 function updateProductPriceNote(root){
@@ -205,6 +211,8 @@ function applyAssetStudioPageDirectory(root,handoff){
     const delivery=getFichaDelivery(deliveryId);
     const normalizeProduct=value=>String(value||'').trim().replace(/\s+/g,' ').toLocaleLowerCase('pt-BR');
     if(!delivery||!normalizeProduct(handoff.productName)||normalizeProduct(handoff.productName)!==normalizeProduct(delivery.productName))return false;
+    if(handoff.campaignDeliveryId && handoff.campaignDeliveryId!==deliveryId)return false;
+    if(delivery.assetFolderName && handoff.campaignDeliveryId!==deliveryId)return false;
   }
   const field=by(root,'copyDestination');
   if(!field)return false;
@@ -285,7 +293,7 @@ function applyCampaignDeliveryPrefill(root,id=campaignDeliveryQueryId()){
     field.value=candidate;field.dataset.autoFilled='true';field.classList.add('is-autofilled');changed=true;
   }
   const assetStudioDirectory=getCampaignDeliveryAssetStudioPageDirectory(delivery);
-  if(assetStudioDirectory&&applyAssetStudioPageDirectory(root,{id:`delivery:${id}:${assetStudioDirectory}`,directory:assetStudioDirectory,productName:deliveryProduct}))changed=true;
+  if(assetStudioDirectory&&applyAssetStudioPageDirectory(root,{id:`delivery:${id}:${assetStudioDirectory}`,directory:assetStudioDirectory,productName:deliveryProduct,campaignDeliveryId:id}))changed=true;
   const countryDefaults=applyCountryPresentationDefaults(root);
   changed=countryDefaults.changed||changed;
   const pageTitle=`${inputValue(root,'copyProduct')||deliveryProduct} | ${dictionaryFor(inputValue(root,'copyLanguage')||'en-US').offer}`;
@@ -339,7 +347,7 @@ function updatePresellSourceMode(root,{save=false}={}){
     if(suggestedHostname?.dataset.autoFilled==='true'){suggestedHostname.value='';delete suggestedHostname.dataset.autoFilled;suggestedHostname.classList.remove('is-autofilled')}
   }
   if(shell)shell.dataset.sourceMode=existing?'existing':'generate';
-  const sourceCard=shell?.querySelector('.copy-ficha-card:not(.copy-ficha-source-mode)');if(sourceCard)sourceCard.hidden=existing;
+  const sourceCard=by(root,'copyDtcUrl')?.closest('.copy-ficha-card');if(sourceCard)sourceCard.hidden=existing;
   const questionsCard=by(root,'copyOfferQuestions')?.closest('.copy-ficha-questions-card');if(questionsCard)questionsCard.hidden=false;
   const validation= root.querySelector('.copy-ficha-validation');
   const keepInExisting=new Set(['copyProduct','copyCountry','copyLanguage','copyCurrency','copyProductPrice','copyDiscount','copyDiscountAmount','copyGuaranteeStatus','copyGuarantee','copyFreeShipping','copyBonusStatus','copyBonusDescription','copyDestination','copyTrackingHostname','copyTrackingManager','copyTrackingAccount','copyTrackingAccountId','copyTrackingAllAccounts','copyTrackingSubdomain']);
@@ -1248,7 +1256,7 @@ async function prepareExistingPageForHosting(root,toast){
   const targetSummary=targets.map(target=>`• ${target.accountName||target.accountId} · ${target.publicUrl}`).join('\n');
   const confirmed=confirm(`Preparar a hospedagem da página local existente?\n\nProduto: ${product}\nPasta: ${sourceDirectory}\n\nDestinos:\n${targetSummary}\n\nA pasta precisa estar sob a raiz de produtos do Hub, conter index.html na raiz e manter os arquivos de assets diretamente dentro de assets/ (sem subpastas). O Hub vai somente registrar a tarefa local e abrir a análise; não vai gerar nem alterar a página local. Subdomínios ausentes podem ser criados somente após outra confirmação; o envio dos arquivos também exige confirmação separada. Uma tarefa pendente do mesmo produto, conta e pasta pode ser marcada como substituída no histórico.`);
   if(!confirmed)return false;
-  const job=queuePresellDeployJob({campaignDeliveryId:campaignDeliveryQueryId(),product,pageSourceMode:'existing',targets});
+  const job=queuePresellDeployJob({campaignDeliveryId:campaignDeliveryQueryId(),presellType:currentPresellType(),product,pageSourceMode:'existing',targets});
   if(!job)throw new Error('Não foi possível salvar a tarefa local de hospedagem neste navegador.');
   by(root,'copyPresellStatus').textContent='A página existente foi adicionada à etapa de hospedagem. A pasta local permanece intacta; a análise ainda não foi executada.';
   by(root,'copyWarnings').textContent='Página existente selecionada. Confira a pasta, as contas e os endereços no modal antes de analisar.';
@@ -1350,7 +1358,7 @@ function queueDeployFromResult(root,result,ficha){
     }
   }
   if(!targets.length)return null;
-  return queuePresellDeployJob({campaignDeliveryId:campaignDeliveryQueryId(),product:String(ficha.product||'Pre-Sell'),targets,generationSummary});
+  return queuePresellDeployJob({campaignDeliveryId:campaignDeliveryQueryId(),presellType:currentPresellType(),product:String(ficha.product||'Pre-Sell'),targets,generationSummary});
 }
 
 function isExistingPresellDestinationError(error){
@@ -1543,12 +1551,13 @@ async function generateFichaAndCreatePresell(root,toast,{overwriteExisting=false
 
 export async function mount({root,toast}={}){
   if(!root)return;
+  const pageTitle=document.querySelector('#pageTitle');if(pageTitle)pageTitle.textContent=presellTypeLabel(currentPresellType());document.title=presellTypeLabel(currentPresellType());
   if(globalThis.__HUB_CENTRAL_LAB_MODE__!==true){
     const response=await fetch('/api/presell/health',{cache:'no-store'});
     if(!response.ok)throw new Error('Não foi possível identificar o armazenamento da Ficha.');
     const health=await response.json();
     if(health.centralWriteProxy===true){
-      const {createFichaDraftLabBridge}=await import('./ficha-central-lab.mjs');
+      const {createFichaDraftLabBridge}=await import('./ficha-central-lab.mjs?v=2');
       const request=async(path,input)=>{
         const result=await fetch('/central'+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(input)});
         if(!result.ok){const error=new Error(result.status===409?'Dados alterados; atualize a Ficha.':'Serviço central indisponível.');if(result.status===409)error.code='VERSION_CONFLICT';throw error}
@@ -1559,15 +1568,20 @@ export async function mount({root,toast}={}){
       globalThis.__HUB_CENTRAL_OPERATIONAL__=true;
     }
   }
-  if(globalThis.__HUB_CENTRAL_LAB_MODE__===true){const bridge=globalThis.__HUB_CENTRAL_LAB_FICHA__;if(typeof bridge?.open!=='function')throw new Error('Rascunho central experimental indisponível.');await bridge.open(campaignDeliveryQueryId())}
-  if(mounted){if(campaignDeliveryQueryId()){const resetButton=by(root,'copyReset');if(resetButton)resetButton.hidden=true}applyCampaignDeliveryPrefill(root);applyDefaultDiscountPercent(root);applyPendingAssetStudioPageDirectory(root);return}
+  if(globalThis.__HUB_CENTRAL_LAB_MODE__===true){const bridge=globalThis.__HUB_CENTRAL_LAB_FICHA__;if(typeof bridge?.open!=='function')throw new Error('Rascunho central experimental indisponível.');await bridge.open(campaignDeliveryQueryId(),{presellType:currentPresellType()})}
+  if(mounted){if(campaignDeliveryQueryId()){const resetButton=by(root,'copyReset');if(resetButton)resetButton.hidden=true}applyCampaignDeliveryPrefill(root);applyDefaultDiscountPercent(root);applyPendingAssetStudioPageDirectory(root);agentViewController?.refresh();return}
   if(!mounted){
     if(globalThis.__HUB_CENTRAL_LAB_MODE__===true)window.addEventListener('beforeunload',event=>{if(globalThis.__HUB_CENTRAL_LAB_FICHA__?.isDirty()){event.preventDefault();event.returnValue=''}});
     root.innerHTML=renderTemplate();
     if(campaignDeliveryQueryId()){const resetButton=by(root,'copyReset');if(resetButton)resetButton.hidden=true}
     refreshTrackingAccountDirectory(root,{initial:true});restoreDraft(root);applyDefaultDiscountPercent(root);syncTrackingPlatformFromAffiliate(root);updatePresellSourceMode(root);updateTrackingTitlePreview(root);updateDiscountAmountLabel(root);updateProductPriceNote(root);updateDiscountNote(root);renderOfferQuestions(root);
     applyCampaignDeliveryPrefill(root);
-    mountPresellDeployWorkflow({root,toast,...(globalThis.__HUB_CENTRAL_LAB_MODE__===true?{storage:fichaDraftStorage(),...(globalThis.__HUB_CENTRAL_OPERATIONAL__===true?{}:{fetchImpl:async()=>{throw new Error('Hospedagem externa indisponível no laboratório.')}})}:{}),getDraftTargets:()=>presellDeployDraftTargets(root),getCampaignDeliveryContext:()=>{const id=campaignDeliveryQueryId();if(!id)return null;const delivery=getFichaDelivery(id);return{id,productName:String(delivery?.productName||by(root,'copyProduct')?.value||'').trim(),createdAt:String(delivery?.createdAt||'')}},onGenerateDraft:()=>{const generateButton=by(root,'copyGenerateFicha');if(!generateButton)return false;generateButton.scrollIntoView({behavior:'smooth',block:'center'});generateButton.focus({preventScroll:true});generateButton.click();return true},hpanelUrlForDomain:(domain,parentDomain)=>accountDomainUrl(parentDomain)||accountDomainUrl(domain)});
+    mountPresellDeployWorkflow({root,toast,trackingStorage:window.localStorage,...(globalThis.__HUB_CENTRAL_LAB_MODE__===true?{storage:fichaDraftStorage(),...(globalThis.__HUB_CENTRAL_OPERATIONAL__===true?{}:{fetchImpl:async()=>{throw new Error('Hospedagem externa indisponível no laboratório.')}})}:{}),getDraftTargets:()=>presellDeployDraftTargets(root),getCampaignDeliveryContext:()=>{const id=campaignDeliveryQueryId();if(!id)return null;const delivery=getFichaDelivery(id);return{id,presellType:currentPresellType(),productName:String(delivery?.productName||by(root,'copyProduct')?.value||'').trim(),createdAt:String(delivery?.createdAt||'')}},onGenerateDraft:()=>{const generateButton=by(root,'copyGenerateFicha');if(!generateButton)return false;generateButton.scrollIntoView({behavior:'smooth',block:'center'});generateButton.focus({preventScroll:true});generateButton.click();return true},hpanelUrlForDomain:(domain,parentDomain)=>accountDomainUrl(parentDomain)||accountDomainUrl(domain)});
+    if(globalThis.__HUB_CENTRAL_LAB_MODE__!==true||globalThis.__HUB_CENTRAL_OPERATIONAL__===true){
+      agentViewController=mountAgentView({root:root.querySelector('.copy-ficha-shell'),
+        getContext:()=>{const id=campaignDeliveryQueryId(),delivery=id?getFichaDelivery(id):null;return {deliveryId:delivery?id:'',presellType:currentPresellType(),product:String(delivery?.productName||''),affiliateUrl:String(delivery?.affiliateUrl||''),country:Array.isArray(delivery?.countries)?delivery.countries.join(', '):'',platform:String(delivery?.platformCode||'').toUpperCase()==='GM'?'gurumedia':String(delivery?.platformCode||'').toUpperCase()==='CB'?'clickbank':''}},
+        onSelectDelivery:async id=>{if(globalThis.__HUB_CENTRAL_LAB_MODE__===true){const client=createCentralDeliveryClient(),snapshot=await client.list();await client.update(snapshot.revision,'selectPresellType',[id,currentPresellType()])}else selectCampaignDeliveryPresellType(id,currentPresellType())},getDirectory:()=>currentAccountDirectory,getDomain:accountHostForHpanel,getStorage:()=>window.localStorage,getJobStorage:()=>fichaDraftStorage()||window.localStorage,flushJobs:async()=>{if(globalThis.__HUB_CENTRAL_LAB_MODE__===true)await globalThis.__HUB_CENTRAL_LAB_FICHA__.flush()},getJobs:()=>readPresellDeployJobs(fichaDraftStorage()),openDeploy:openPresellDeployWorkflow});
+    }
     by(root,'copyAnalyze').onclick=()=>analyzeClipboard(root);
     by(root,'copyAnalyzeManual').onclick=()=>analyzeManualText(root);
     by(root,'copyReset').onclick=()=>resetCollection(root,toast);
@@ -1606,7 +1620,7 @@ export async function mount({root,toast}={}){
             targets,product,
             onQueueDeploy:()=>{
               const publishableTargets=targets.filter(target=>target.exists);
-              const job=queuePresellDeployJob({campaignDeliveryId:campaignDeliveryQueryId(),product,targets:publishableTargets},{storage:fichaDraftStorage()});
+              const job=queuePresellDeployJob({campaignDeliveryId:campaignDeliveryQueryId(),presellType:currentPresellType(),product,targets:publishableTargets},{storage:fichaDraftStorage()});
               if(job)by(root,'copyPresellStatus').textContent='A pasta existente foi adicionada à etapa de hospedagem e publicação.';
               return job;
             },

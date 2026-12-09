@@ -11,7 +11,7 @@ O aviso visível no formulário informa que a substituição por variante `B` fi
 
 ## Abrir campanhas para substituição manual no Diário
 
-Na ficha de uma campanha ativa mapeada pela Google Ads API, **Abrir campanhas no Google Ads** usa a extensão Hub 2.0 para abrir a lista Campanhas da conta cliente correspondente. A conta é resolvida pelo favorito salvo da página `/aw/campaigns`, com correspondência única por ID ou nome; se o favorito estiver ausente ou ambíguo, o Hub informa isso e não abre uma lista da MCC como alternativa. O Hub não consulta nem altera campanhas pela API nesse atalho. Na lista aberta, pause a campanha original e crie manualmente a variante B; o Hub confirma somente a abertura da lista, não a conclusão dessas ações.
+Na ficha de uma campanha ativa mapeada pela Google Ads API, **Abrir campanhas no Google Ads** abre diretamente em nova aba o favorito local único da conta cliente e copia o nome curto da campanha. Se o favorito estiver ausente ou ambíguo, não abre outra conta. O clique não consulta a extensão ou a API, não grava evento no Diário e não confirma a abertura; o navegador pode bloquear a aba ou a cópia. Na lista aberta, pause a campanha original e crie manualmente a variante B.
 
 ## Serviço legado de substituição pela API (não chamado pela ficha)
 

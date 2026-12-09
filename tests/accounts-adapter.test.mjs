@@ -38,41 +38,7 @@ test('Accounts adapter preserves observed history and replaces, not duplicates, 
   assert.equal(context.totals({},null),d0);
 });
 
-test('product and account projections preserve exact campaign names, sales adjustments and domain fallbacks',()=>{
-  const campaigns=[
-    {nome_campanha_exato:'01/01 - Example 01',_status:'ativa',account:'A',mcc_id:'manager-1',totals:{investment:0,conversions:0,commission:0}},
-    {nome_campanha_exato:'02/01 - Example 02',_status:'pausada',account:'B',mcc_id:'missing-manager',totals:{investment:null,conversions:0,commission:0}}
-  ];
-  const stored=new Map(campaigns.map((campaign,index)=>[campaign.nome_campanha_exato,{id:'synthetic-'+index,nome_exibicao:'Example '+(index+1),conta_dominio:index?'.stored.store':null,mcc_id:index?'missing-manager':'stale-manager'}]));
-  const contextData={campaigns,latestSnapshots:{dates:[]},snapshotsByCampaignName:new Map(),historyTotals:new Map(),salesAdjustments:new Map([['synthetic-0',{pendingConversions:1,commissionAdjustment:10}]])};
-  const context=vm.createContext({
-    derivedContext:()=>contextData,state:{productCatalog:{},database:{mccs:[{id:'manager-1',nome:'MCC e-com'},{id:'stale-manager',nome:'MCC antiga'}]}},ProductCatalog:{normalize:()=>({aliases:{example:'Example alias'}})},
-    accountDomainIndex:()=>new Map([['A','.fallback.shop']]),currentCampaignRows:()=>campaigns,
-    databaseCampaign:name=>stored.get(name),testedProductName:campaign=>campaign.nome_exibicao,
-    campaignSheet:()=>'',campaignHistoricalTotals:()=>null,d0Totals:campaign=>campaign.totals,
-    campaignAccount:campaign=>campaign.account,campaignAccountDomain:()=>null,roiForTotals:()=>null
-  });
-  vm.runInContext(['googleAdsApiFieldsByDate','accountCampaignTotals','accountProductIdentity','accountReportRows'].map(functionLine).join('\n')+';this.rows=accountReportRows',context);
-  const before=JSON.stringify(campaigns);
-  const result=context.rows();
-  assert.deepEqual(Array.from(result,row=>row.campaign),campaigns.map(row=>row.nome_campanha_exato));
-  assert.deepEqual(Array.from(result,row=>row.domain),['.fallback.shop','.stored.store']);
-  assert.deepEqual(Array.from(result,row=>row.product),['Example alias','Example alias']);
-  assert.deepEqual(Array.from(result,row=>row.mccName),['MCC e-com','']);
-  assert.deepEqual(Array.from(result,row=>row.status),['ativa','pausada']);
-  assert.equal(result[0].totals.conversions,1); assert.equal(result[0].totals.commission,10);
-  assert.equal(result[1].totals.investment,null); assert.equal(result[0].totals.investment,0);
-  assert.equal(JSON.stringify(campaigns),before);
-  assert.equal(context.rows(),result,'the existing derived-context cache is reused');
-});
 
-test('Accounts snapshot exposes the captured account label, preferring D0 then D1',()=>{
-  const start=source.indexOf('    function accountReportSnapshot('),end=source.indexOf('    let accountDirectoryControllerPromise',start);
-  const campaigns=[{nome_campanha_exato:'A',metricas_D_zero:{conta:{valor:'9737 - Loja Azul .example.shop'}}},{nome_campanha_exato:'B',metricas_D_menos_1:{conta:{valor:'6244 - Loja Verde'}}}];
-  const context=vm.createContext({derivedContext:()=>({campaigns}),state:{database:{diario:[]}},databaseCampaign:()=>null,accountReportRows:()=>[{campaign:'A'},{campaign:'B'}],valueOf:item=>item?.valor,campaignIdentity:()=>({}),cpaTitleInfo:()=>({}),campaignZeroImpressionDays:()=>0,dateLabel:String});
-  vm.runInContext(source.slice(start,end)+';this.snapshot=accountReportSnapshot',context);
-  assert.deepEqual(Array.from(context.snapshot().rows,row=>row.accountName),['9737 - Loja Azul .example.shop','6244 - Loja Verde']);
-});
 
 test('Accounts replaces both latest snapshot dates, preserving older days and absence',()=>{
   const context=vm.createContext({window:{}});

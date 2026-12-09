@@ -9,6 +9,7 @@ const viewSource=await readFile(new URL('../src/tested-products/view.js',import.
 vm.runInContext(domainSource,ctx);vm.runInContext(viewSource,ctx);
 const domain=ctx.window.TestedProductsDomain;
 const product=(key,active,billed,salesCount=0,profit=billed)=>({key,name:key,label:key,campaigns:[key+' 01'],startDate:'2026-09-01',first:'2026-09-01',last:'2026-09-02',active,totalBilled:billed,totalProfit:profit,salesCount});
+test('situação usa estados da Visão Geral e não considera ausência como pausa',()=>{const p={...product('Produto',true,0),campaigns:['Produto 01','Produto 02']},rows=[{c:{nome_campanha_exato:'Produto 01'},status:'pausada'},{c:{nome_campanha_exato:'Produto 02'},status:'ativa'}],evaluate=items=>domain.productOverviewStatuses([p],items,row=>row.status)[0];assert.equal(evaluate(rows).overviewStatus,'ativa');rows[1].status='pausada';assert.equal(evaluate(rows).overviewStatus,'pausada');assert.equal(evaluate(rows.slice(0,1)).overviewStatus,'indisponivel');rows[1].status='ativa';assert.equal(evaluate(rows).overviewStatus,'ativa');assert.equal(p.active,true)});
 function harness(products,removed=0){
   const h=createRoot(),saved=new Map(),calls=[],messages=[];
   h.setList('[data-tested-sort]',['product','campaigns','status','revenue','profit','sales','margin'].map(testedSort=>({testedSort})));
@@ -48,6 +49,40 @@ test('Tested view preserves counts, states, currency and escaping',()=>{
   assert.equal(h.get('#restoreProducts').classList.contains('hidden'),false);
   assert.deepEqual(h.calls,[],'rendering must not invoke catalog writes');
 });
+test('click alternates the highlighted product without affecting actions',()=>{
+  const h=harness([product('Alpha',true,0),product('Beta',true,0)]);
+  h.setList('#testedProductsBody tr[data-tested-product]',[{testedProduct:'Alpha'},{testedProduct:'Beta'}]);
+  h.controller.render();
+  const rows=h.root.querySelectorAll('#testedProductsBody tr[data-tested-product]'),plain={target:{closest:()=>null}},button={target:{closest:()=>({})}};
+  rows[0].onclick(plain);assert.equal(rows[0].classList.contains('selected'),true);
+  rows[0].onclick(button);assert.equal(rows[0].classList.contains('selected'),true);
+  rows[1].onclick(plain);assert.equal(rows[0].classList.contains('selected'),false);assert.equal(rows[1].classList.contains('selected'),true);
+  rows[1].onclick(plain);assert.equal(rows[1].classList.contains('selected'),false);assert.deepEqual(h.calls,[]);
+});
+test('aplica limite, recalcula e informa sucesso; valores inválidos não são salvos',()=>{
+  const h=harness([product('Teste',true,0)]);h.controller.render();
+  h.get('#testedSimulationLimit').value='8';h.get('#testedSimulationApply').onclick();
+  assert.equal(h.saved.get('hub:tested-products:simulation-limit:v1'),'8');
+  assert.equal(h.get('#testedSimulationFeedback').textContent,'Simulação atualizada: 8 cliques.');
+  h.get('#testedSimulationLimit').value='0';h.get('#testedSimulationApply').onclick();
+  assert.equal(h.saved.get('hub:tested-products:simulation-limit:v1'),'8');
+  assert.equal(h.get('#testedSimulationFeedback').textContent,'Informe um número entre 1 e 99.');
+});
+test('atualização de lote espera editor fechar e preserva rascunho, busca e ordenação',async()=>{
+  const rows=[product('Alpha',true,100),product('Beta',true,20)],h=harness(rows);h.controller.render();
+  h.get('#testedSearch').value='a';h.get('#testedSearch').oninput();
+  const sort=h.root.querySelectorAll('[data-tested-sort]').find(item=>item.dataset.testedSort==='revenue');sort.onclick();
+  const before=h.get('#testedProductsBody').innerHTML;await h.root.querySelectorAll('.catalog-edit')[0].onclick();
+  h.get('#tested-edit-label').value='Rascunho que não pode sumir';rows.push(product('Gamma',true,40));
+  h.controller.refreshAfterBatch();h.controller.refreshAfterBatch();
+  assert.equal(h.get('#testedEditDialog').open,true);assert.equal(h.get('#tested-edit-label').value,'Rascunho que não pode sumir');
+  assert.equal(h.get('#testedProductsBody').innerHTML,before);assert.deepEqual(h.calls,[]);
+  h.get('#testedEditCancel').onclick();h.get('#testedEditDialog').onclose();
+  const after=h.get('#testedProductsBody').innerHTML;
+  assert.equal(h.get('#testedSearch').value,'a');assert.match(after,/>Gamma</);
+  assert.ok(after.indexOf('>Beta<')<after.indexOf('>Gamma<'));assert.ok(after.indexOf('>Gamma<')<after.indexOf('>Alpha<'));
+  assert.deepEqual(h.calls,[]);
+});
 test('negative total profit is red without bold and other profit states stay unchanged',()=>{
   const h=harness([product('Loss',true,100,0,-25),product('Profit',true,100,0,25),product('Unknown',false,null,null,null)]);h.controller.render();
   const html=h.get('#testedProductsBody').innerHTML;
@@ -66,7 +101,7 @@ test('margin renders between profit and period, with negative, zero and unavaila
   assert.match(html,/data-tested-col="margin" class="num">0\.00%<\/td>/);
   assert.equal((html.match(/data-tested-col="margin" class="num">—<\/td>/g)||[]).length,2);
   for(const tr of html.matchAll(/<tr>(.*?)<\/tr>/g)){
-    assert.equal((tr[1].match(/<td\b/g)||[]).length,14);
+    assert.equal((tr[1].match(/<td\b/g)||[]).length,18);
     assert.ok(tr[1].indexOf('data-tested-col="profit"')<tr[1].indexOf('data-tested-col="margin"'));
     assert.ok(tr[1].indexOf('data-tested-col="margin"')<tr[1].indexOf('data-tested-col="period"'));
   }
@@ -94,9 +129,9 @@ test('margin reflects manual values and does not add an editor input; empty tabl
   assert.match(h.get('#testedProductsBody').innerHTML,/<td data-manual="true" title="Ajuste manual somente em Produtos Testados" data-tested-col="margin" class="num">20\.00%<\/td>/);
   assert.equal(domain.EDIT_FIELDS.some(field=>field.key==='margin'),false);
   h.get('#testedSearch').value='missing';h.get('#testedSearch').oninput();
-  assert.match(h.get('#testedProductsBody').innerHTML,/colspan="14"/);
+  assert.match(h.get('#testedProductsBody').innerHTML,/colspan="18"/);
   const empty=harness([]);empty.controller.render();
-  assert.match(empty.get('#testedProductsBody').innerHTML,/colspan="14"/);
+  assert.match(empty.get('#testedProductsBody').innerHTML,/colspan="18"/);
   assert.deepEqual(h.calls,[]);
 });
 test('Tested product search filters product and related campaign names without changing totals or source data',()=>{
@@ -188,10 +223,12 @@ test('failed persistence leaves draft intact; duplicate submissions and closing 
   second.setList('.catalog-edit',[{key:'Synthetic'}]);controller.render();await second.root.querySelectorAll('.catalog-edit')[0].onclick();
   second.get('#tested-edit-salesCount').value='7';
   const saving=second.get('#testedEditForm').onsubmit({preventDefault(){}});await second.get('#testedEditForm').onsubmit({preventDefault(){}});
+  const beforeRefresh=second.get('#testedProductsBody').innerHTML;controller.refreshAfterBatch();assert.equal(second.get('#testedProductsBody').innerHTML,beforeRefresh);
   second.get('#testedEditCancel').onclick();let cancelled=false;second.get('#testedEditDialog').oncancel({preventDefault(){cancelled=true}});
   assert.equal(calls,1);assert.equal(cancelled,true);assert.equal(second.get('#testedEditDialog').open,true);assert.equal(second.get('#testedEditSave').disabled,true);
   rejectSave(new Error('Synthetic catalog failure'));await saving;
   assert.match(second.get('#testedEditError').textContent,/catalog failure/);assert.equal(second.get('#tested-edit-salesCount').value,'7');assert.equal(second.get('#testedEditSave').disabled,false);assert.equal(second.get('#testedEditDialog').open,true);
+  second.get('#testedEditCancel').onclick();second.get('#testedEditDialog').onclose();assert.equal(second.get('#testedEditDialog').open,false);
 });
 
 test('manual values keep their tooltip without a secondary product label or pencil icons, preserving missing versus zero',()=>{

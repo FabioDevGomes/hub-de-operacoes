@@ -1,3 +1,4 @@
+import {hubTestUrl} from '../tracking/presell-test-url.mjs?v=1';
 import {createAccountState, buildAccountReport, accountDomainUrl, accountMccFilterOptions, filterAccountRowsByMcc, filterAccountDirectoryByMcc, projectAccountDirectory} from './accounts-domain.mjs?v=14';
 import {attachAccountPresellUrls} from './accounts-presell-domain.mjs?v=4';
 import {createAccountVisibilityStorage} from './accounts-visibility-storage.mjs?v=1';
@@ -397,7 +398,7 @@ export function mount({root, getSnapshot, format, getTrackingDomains = () => rea
     return row.presellUrls?.length ? row.presellUrls.map(url => {
       let host = url;
       try { host = new URL(url).hostname || url; } catch {}
-      return `<a class="account-presell-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(url)}"><code>${esc(host)}</code></a>`;
+      return `<a class="account-presell-link" href="${esc(hubTestUrl(url))}" target="_blank" rel="noopener noreferrer" title="${esc(url)}"><code>${esc(host)}</code></a>`;
     }).join('') : '<span class="muted" title="Nenhum Track com produto e conta identificados sem ambiguidade.">—</span>';
   }
 

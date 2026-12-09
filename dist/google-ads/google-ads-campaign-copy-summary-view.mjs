@@ -62,6 +62,7 @@ export function renderGoogleAdsCampaignCopySummary({ document, container, snapsh
     ['Item', snapshot.promotion_target],
     ['Ocasião', promotionOccasionLabels.get(snapshot.promotion_occasion) || snapshot.promotion_occasion || 'Nenhuma'],
     ['Tipo de desconto', snapshot.discount_type === 'percent_off' ? 'Percentual' : snapshot.discount_type === 'amount_off' ? 'Valor fixo' : snapshot.discount_type],
+    ['Qualificação do desconto', snapshot.discount_modifier === 'up_to' ? 'Até' : 'Desconto fixo'],
     [snapshot.discount_type === 'percent_off' ? 'Desconto percentual' : 'Valor do desconto', snapshot.discount_value],
     ['Detalhes', snapshot.trigger_type === 'promotion_code' ? 'Código promocional' : snapshot.trigger_type === 'orders_over_amount' ? 'Pedido mínimo' : 'Nenhum'],
     ['Valor do detalhe', snapshot.trigger_type && snapshot.trigger_type !== 'none' ? snapshot.trigger_value : ''],

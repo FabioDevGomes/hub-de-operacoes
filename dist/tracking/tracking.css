@@ -653,6 +653,19 @@
 .tracking-gurumedia-results > * { min-width: 0; max-width: 100%; }
 .tracking-gurumedia-results .tracking-table-wrap { overflow-x: auto; }
 .tracking-gurumedia-results .tracking-table td { overflow-wrap: anywhere; white-space: normal; }
+.tracking-guru-sale-table { min-width: 1350px; }
+.tracking-guru-sale-table th:nth-child(1), .tracking-guru-sale-table td:nth-child(1),
+.tracking-guru-sale-table th:nth-child(2), .tracking-guru-sale-table td:nth-child(2) { min-width: 125px; }
+.tracking-guru-sale-table th:nth-child(6), .tracking-guru-sale-table td:nth-child(6) { min-width: 230px; text-align: left; }
+.tracking-guru-sale-table th:nth-child(8), .tracking-guru-sale-table td:nth-child(8) { min-width: 200px; text-align: center; }
+.tracking-guru-sale-table td { vertical-align: top; }
+.tracking-track-visibility { margin-left: 6px; padding: 3px 7px; font-size: .7rem; }
+.tracking-guru-sale-table .tracking-guru-secondary { color: var(--muted, #91a1b8); font-size: .7rem; }
+.tracking-guru-status { display: inline-block; padding: 4px 9px; border-radius: 999px; font-size: .7rem; font-weight: 700; background: #1b2b42; color: #c5d4e8; }
+.tracking-guru-status.is-progress { background: #183950; color: #9bdcff; }
+.tracking-guru-status.is-success { background: #103b30; color: #8ce5bb; }
+.tracking-guru-status.is-warning { background: #49371b; color: #ffd18a; }
+.tracking-guru-status.is-error { background: #4c2532; color: #ffb2bd; }
 .tracking-gurumedia-pagination { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--muted, #91a1b8); font-size: .75rem; }
 .tracking-gurumedia-pagination > div { display: flex; gap: 8px; }
 .tracking-gurumedia-pagination button:disabled { opacity: .45; cursor: not-allowed; }
@@ -739,3 +752,7 @@
   .tracking-tag-dialog { padding: 16px; }
   .tracking-tag-dialog-actions > * { flex: 1 1 100%; justify-content: center; }
 }
+
+.tracking-clickview-pending{display:block;color:#f2a1aa}.tracking-clickview-pending small{display:block;margin-top:4px;color:#e9949f;font-size:.72rem;line-height:1.35}
+
+.tracking-account-link{border:0;padding:0;background:none;color:#89cfff;text-decoration:underline;cursor:pointer;font:inherit}.tracking-account-link:focus-visible{outline:2px solid #89cfff;outline-offset:3px}

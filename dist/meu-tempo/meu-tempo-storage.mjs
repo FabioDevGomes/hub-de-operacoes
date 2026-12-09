@@ -1,4 +1,4 @@
-import{BOOLEAN_ITEM_IDS,DEFAULT_CATEGORIES,DEFAULT_ITEMS,makeId,normalizedName,planDurationRemoval}from'./meu-tempo-domain.mjs';
+import{BOOLEAN_ITEM_IDS,DEFAULT_CATEGORIES,DEFAULT_ITEMS,makeId,normalizedName,planDurationRemoval,localDate,snapshotFor,waterUnitsToMl}from'./meu-tempo-domain.mjs';
 
 export const DB_NAME='painel-meu-tempo';
 export const DB_VERSION=1;
@@ -105,9 +105,24 @@ export async function deleteItem(id){return withDb(['items','entries'],'readwrit
 
 function entryRow(entry){const now=new Date().toISOString(),row={...entry,id:entry.id||makeId('entry'),createdAt:entry.createdAt||now,updatedAt:now};if(!row.date||!row.itemId||!row.type)throw new Error('Registro incompleto.');return row}
 export async function saveEntry(entry){const row=entryRow(entry);await withDb(['entries'],'readwrite',tx=>{tx.objectStore('entries').put(row)});return row}
-export async function saveEntryAndSetting(entry,key,value){const row=entryRow(entry);if(!key)throw new Error('A configuração da pausa está inválida.');await withDb(['entries','settings'],'readwrite',tx=>{tx.objectStore('entries').put(row);tx.objectStore('settings').put({key,value})});return row}
+export function makeWaterReminderEntry(units,now,item,unitMl){
+  if(![0.5,1].includes(units)||!Number.isFinite(now?.getTime?.()))throw new Error('Lançamento de água inválido.');
+  if(!item||item.type!=='number'||item.inputUnit!=='water_unit')throw new Error('O item Água do Meu Tempo não está configurado para copos.');
+  return entryRow({date:localDate(now),itemId:item.id,type:item.type,value:waterUnitsToMl(units,unitMl??350).ml,source:'manual',createdAt:now.toISOString(),...snapshotFor(item)});
+}
+export async function saveWaterReminderEntry(units,now=new Date()){
+  return withDb(['items','settings','entries'],'readwrite',async tx=>{
+    const item=await requestResult(tx.objectStore('items').get('item-agua'));
+    const setting=await requestResult(tx.objectStore('settings').get('waterUnitMl'));
+    const row=makeWaterReminderEntry(units,now,item,setting?.value);
+    tx.objectStore('entries').add(row);
+    return row;
+  });
+}
 export async function deleteEntry(id){await withDb(['entries'],'readwrite',tx=>{tx.objectStore('entries').delete(id)})}
 export async function removeDuration(date,itemId,minutes){return withDb(['entries'],'readwrite',async tx=>{const store=tx.objectStore('entries'),entries=await requestResult(store.index('date_item').getAll([date,itemId])),plan=planDurationRemoval(entries,minutes),byId=new Map(entries.map(entry=>[entry.id,entry])),now=new Date().toISOString();for(const id of plan.deleteIds)store.delete(id);for(const update of plan.updates){const entry=byId.get(update.id);store.put({...entry,minutes:update.minutes,start:null,end:null,source:'manual_adjustment',updatedAt:now})}return plan})}
 export async function undoLast(date){return withDb(['entries'],'readwrite',async tx=>{const entries=await requestResult(tx.objectStore('entries').index('date').getAll(date));const last=entries.filter(x=>x.source!=='excel_import').sort((a,b)=>b.createdAt.localeCompare(a.createdAt))[0];if(!last)return null;tx.objectStore('entries').delete(last.id);return last})}
 export async function saveDay(day){const row={date:day.date,lastRecordedTime:day.lastRecordedTime||null,output:String(day.output||''),observations:String(day.observations||''),updatedAt:new Date().toISOString()};await withDb(['days'],'readwrite',tx=>{tx.objectStore('days').put(row)});return row}
 export async function saveSetting(key,value){await withDb(['settings'],'readwrite',tx=>{tx.objectStore('settings').put({key,value})})}
+
+export async function saveDayAndObservationTemplate(day,templates){const row={date:day.date,lastRecordedTime:day.lastRecordedTime||null,output:String(day.output||''),observations:String(day.observations||''),updatedAt:new Date().toISOString()};await withDb(['days','settings'],'readwrite',tx=>{tx.objectStore('days').put(row);tx.objectStore('settings').put({key:'observationFirstLines',value:templates})});return row}

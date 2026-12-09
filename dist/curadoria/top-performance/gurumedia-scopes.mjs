@@ -11,6 +11,7 @@ export const GURU_MEDIA_SCOPES=Object.freeze([
   {key:'brand-bidding-ok',label:'Brand Bidding OK',category:null},
   {key:'best-in-vertical',label:'Best in Vertical',category:null},
   {key:'offer-hub',label:'Offer Hub',category:null},
+  {key:'daily-info',label:'GuruMedia.info · lista diária',category:null},
 ]);
 const fold=value=>String(value||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 export function scopeByKey(key){return GURU_MEDIA_SCOPES.find(scope=>scope.key===key)||null}

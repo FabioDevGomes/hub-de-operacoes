@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFile} from 'node:fs/promises';
+const context=vm.createContext({window:{}});
+vm.runInContext(await readFile(new URL('../src/tested-products/simulation.js',import.meta.url),'utf8'),context);
+const simulation=context.window.TestedProductSimulation;
+const base={saleSourcesReady:true,totals:{clicks:14,investment:140,commission:200},days:[{date:'2026-12-01',clicks:5,cost:50},{date:'2026-12-02',clicks:9,cost:90}]};
+test('venda anterior ao limite mantém o resultado da campanha',()=>{const r=simulation.campaign({...base,firstSaleDate:'2026-12-01'},12);assert.equal(r.value,60)});
+test('limite antes da venda estima custo proporcional e remove receita posterior',()=>{const r=simulation.campaign({...base,days:[...base.days,{date:'2026-12-03',clicks:0,cost:0}],firstSaleDate:'2026-12-03'},12);assert.equal(r.value,-120);assert.equal(r.estimated,true)});
+test('venda e limite no mesmo dia não inventam ordem',()=>{const r=simulation.campaign({...base,firstSaleDate:'2026-12-02'},12);assert.equal(r.value,null)});
+test('ausência ou cobertura incompleta não vira zero e produto permanece parcial',()=>{const good={...base,firstSaleDate:'2026-12-01'},missing={...base,days:[{date:'2026-12-01',clicks:null,cost:50}]};const r=simulation.product([good,missing],12);assert.equal(r.value,60);assert.equal(r.covered,1);assert.equal(r.total,2);assert.equal(r.status,'parcial')});

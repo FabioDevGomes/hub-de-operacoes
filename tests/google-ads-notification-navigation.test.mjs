@@ -20,6 +20,9 @@ function harness(activeView){
   const context=vm.createContext({
     $:selector=>selector==='#notificationCenterList'?list:null,
     state:{activeView},
+    document:{}, previousPauseReferenceClicks:{},
+    readGoogleAdsAutoNotifications:()=>[{id:'pause-123',type:'automatic_pause'}],
+    HubAutoPauseNotificationDetails:{open:item=>actions.push(['details',item.id])},
     markGoogleAdsAutoNotificationRead:id=>actions.push(['read',id]),
     closeGoogleAdsNotificationCenter:()=>actions.push(['close']),
     openGoogleAdsHistorySnapshot:id=>actions.push(['same-screen',id]),
@@ -28,6 +31,13 @@ function harness(activeView){
   vm.runInContext(handlerSource,context);
   return {actions,onClick};
 }
+
+test('opening automatic pause details marks that notification read',()=>{
+  const {actions,onClick}=harness('totals');
+  const button={dataset:{notificationPauseDetailsId:'pause-123'}};
+  onClick({target:{closest:selector=>selector==='[data-notification-pause-details-id]'?button:null}});
+  assert.deepEqual(actions,[['read','pause-123'],['details','pause-123']]);
+});
 
 function clickHistory(onClick){
   const button={dataset:{notificationHistoryId:'snapshot-123',notificationId:'notice-456'}};

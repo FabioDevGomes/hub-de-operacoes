@@ -4,7 +4,7 @@ export const GOOGLE_ADS_QUOTA_TELEMETRY_STORAGE_KEY = 'hub:google-ads:quota-tele
 export const GOOGLE_ADS_QUOTA_TELEMETRY_UPDATED_EVENT = 'google-ads-quota-telemetry-updated';
 export const GOOGLE_ADS_QUOTA_REFERENCE_STORAGE_KEY = 'hub:google-ads:quota-reference:v1';
 const MAX_RECENT_EVENTS = 10000;
-const RECENT_WINDOW_MS = 48 * 60 * 60 * 1000;
+export const GOOGLE_ADS_QUOTA_RECENT_WINDOW_MS = 24 * 60 * 60 * 1000;
 const VALID_REFERENCE_IDS = new Set(['explorer', 'basic', 'standard']);
 
 function emptyState() {
@@ -53,6 +53,15 @@ function numberOrZero(value) {
   return Number.isFinite(normalized) && normalized > 0 ? normalized : 0;
 }
 
+export function retainQuotaEventsForDisplay(events, now = Date.now()) {
+  if (!Array.isArray(events) || !Number.isFinite(now)) throw new Error('Telemetria ou horário inválido.');
+  return events.filter(event => {
+    const savedAt = Date.parse(event?.atUtc || '');
+    // Unknown timestamps cannot safely be classified as expired.
+    return !Number.isFinite(savedAt) || savedAt >= now - GOOGLE_ADS_QUOTA_RECENT_WINDOW_MS;
+  });
+}
+
 export function recordGoogleAdsQuotaExecution({ operation: rawOperation, outcome: rawOutcome, atUtc = new Date().toISOString(), durationMs = 0, serverCounts: rawServerCounts = null } = {}) {
   const operation = normalizeGoogleAdsQuotaOperation(rawOperation);
   if (!operation) return false;
@@ -61,10 +70,7 @@ export function recordGoogleAdsQuotaExecution({ operation: rawOperation, outcome
   const timestamp = Number.isFinite(atMs) ? new Date(atMs).toISOString() : new Date().toISOString();
   const state = safeReadState();
   const serverCounts = normalizeGoogleAdsQuotaServerCounts(rawServerCounts);
-  const recent = state.recent.filter(event => {
-    const savedAt = Date.parse(event?.atUtc || '');
-    return Number.isFinite(savedAt) && savedAt >= Date.now() - RECENT_WINDOW_MS;
-  }).slice(-MAX_RECENT_EVENTS + 1);
+  const recent = retainQuotaEventsForDisplay(state.recent).slice(-MAX_RECENT_EVENTS + 1);
   const normalizedDuration = Math.round(Math.max(0, Math.min(600000, Number(durationMs) || 0)));
   recent.push({ operation, atUtc: timestamp, durationMs: normalizedDuration, outcome, ...(serverCounts ? { serverCounts } : {}) });
 

@@ -23,6 +23,7 @@
       bookmarks: Array.isArray(message.bookmarks) ? message.bookmarks : [],
       campaignBookmarks: Array.isArray(message.campaignBookmarks) ? message.campaignBookmarks : [],
       managerBookmarks: Array.isArray(message.managerBookmarks) ? message.managerBookmarks : [],
+      auctionBookmarks: Array.isArray(message.auctionBookmarks) ? message.auctionBookmarks : [],
     }, HUB_ORIGIN);
   });
 

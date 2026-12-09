@@ -7,6 +7,7 @@ import {
   guruMediaFirstSaleRecords,
   guruMediaSalesCount,
   projectGuruMediaSalesIntoDiary,
+  reconciledGuruMediaDates,
 } from '../src/overview/gurumedia-sales-projection.mjs';
 
 const projection = {
@@ -23,6 +24,28 @@ test('counts matched sales for consolidated and selected account-local dates', (
   assert.equal(guruMediaSalesCount(projection, 'campaign-1', { mode: 'd1', dates: { d1: '2026-11-06' } }), 1);
   assert.equal(guruMediaSalesCount(projection, 'campaign-1', { mode: 'd0', dates: { d0: '2026-11-07' } }), 1);
   assert.equal(guruMediaSalesCount(projection, 'missing'), 0);
+});
+
+test('conversões processadas e equivalentes não duplicam o Diário; divergências permanecem separadas', () => {
+  const rows=['2026-12-01','2026-12-02'].map(date=>({date,cells:{F:{value:1},P:{value:335.47}}}));
+  const sales=rows.map((row,i)=>({saleKey:`sale-${i}`,campaignDate:row.date,currency:'USD',payoutAmount:'60',googleAdsStatus:'processed'}));
+  const output=projectGuruMediaSalesIntoDiary(rows,sales,{exchangeRate:5.5912});
+  assert.deepEqual(output.map(row=>row.cells.F.value),[1,1]);
+  assert.deepEqual(output.map(row=>row.cells.P.value),[335.47,335.47]);
+  assert.equal(reconciledGuruMediaDates(sales,new Map([[rows[0].date,{conversions:1,commission:335.47}]]),5.5912).has(rows[0].date),true);
+  const pending=[{...sales[0],googleAdsStatus:'accepted'}];
+  assert.equal(projectGuruMediaSalesIntoDiary([rows[0]],pending,{exchangeRate:5.5912})[0].cells.F.value,2);
+  const different=[{...sales[0],payoutAmount:'90'}];
+  assert.equal(projectGuruMediaSalesIntoDiary([rows[0]],different,{exchangeRate:5.5912})[0].cells.F.value,2);
+});
+
+test('vínculo financeiro confirmado evita duplicação mesmo com câmbio histórico diferente',()=>{
+  const key='7d65a86a-9678-4ac2-a01b-26a0fa002343',date='2026-12-01',rows=[{date,cells:{F:{value:1},P:{value:334.12}}}],sales=[{saleKey:key,campaignDate:date,currency:'USD',payoutAmount:60,googleAdsStatus:'processed'}],billingSales=[{sale_id:'guru',source:'gurumedia_postback',source_ref:'gurumedia_postback:'+key,mcc_match_aggregate_id:'mcc',active:true},{sale_id:'mcc',source:'mcc_conversion_aggregate',campaign_id:'campaign-1',sale_date:date,active:false}];
+  const options={exchangeRate:5.6934,billingSales,campaignId:'campaign-1'};
+  const [row]=projectGuruMediaSalesIntoDiary(rows,sales,options);assert.equal(row.cells.F.value,1);assert.equal(row.cells.P.value,334.12);
+  assert.equal(reconciledGuruMediaDates(sales,new Map([[date,{conversions:1,commission:334.12}]]),5.6934,options).has(date),true);
+  assert.equal(projectGuruMediaSalesIntoDiary(rows,sales,{...options,campaignId:'other'})[0].cells.F.value,2);
+  billingSales[1].sale_date='2026-12-02';assert.equal(projectGuruMediaSalesIntoDiary(rows,sales,options)[0].cells.F.value,2);
 });
 
 test('adds matched sales to existing overview conversions without mutating source rows', () => {
@@ -94,6 +117,22 @@ test('restores a persisted historical sale to the first-sale index without addin
   });
   assert.equal(indexedSale.saleDate, '2026-11-15');
   assert.equal(indexedSale.clicks, 1);
+});
+
+test('contabiliza atribuição histórica com venda ativa única no Faturamento sem duplicar relatório', () => {
+  const campaignName='Campanha de teste', saleKey='22313904-35a6-4f96-8abf-700b1a1595ea';
+  const historic={saleKey,conversionAtUtc:'2026-11-15T14:12:37.000Z',receivedAtUtc:'2026-11-15T14:12:37.748Z',campaignAttribution:{status:'matched',campaignId:'42',campaignName}};
+  const billing={source:'gurumedia_postback',source_ref:`gurumedia_postback:${saleKey}`,active:true,value_usd:107,campaign_id:null};
+  const input={report:{saleDetails:[]},campaignActions:new Map([['internal',{campaignId:'42',campaignName,customerId:'1234567890'}]]),firstSaleSales:[historic],billingSales:[billing]};
+  const result=buildGuruMediaCampaignDisplay(input), sales=result.byCampaignId.get('internal').sales;
+  assert.equal(sales.length,1);assert.equal(sales[0].payoutAmount,107);assert.equal(sales[0].currency,'USD');
+  const projected=projectGuruMediaSalesIntoDiary([{date:'2026-11-15',cells:{F:{value:0},P:{value:0}}}],sales,{exchangeRate:5});
+  assert.equal(projected[0].cells.F.value,1);assert.equal(projected[0].cells.P.value,535);
+  const existing=projectGuruMediaSalesIntoDiary([{date:'2026-11-15',cells:{F:{value:1},P:{value:535}}}],sales,{exchangeRate:5});
+  assert.equal(existing[0].cells.F.value,1);assert.equal(existing[0].cells.P.value,535);
+  const current=buildGuruMediaCampaignDisplay({...input,report:{saleDetails:[{...historic,currency:'USD',payoutAmount:107}]}});
+  assert.equal(current.byCampaignId.get('internal').sales.length,1);
+  for(const rows of [[],[{...billing,active:false}],[billing,billing],[{...billing,campaign_id:'outra'}]]) assert.equal(buildGuruMediaCampaignDisplay({...input,billingSales:rows}).byCampaignId.size,0);
 });
 
 test('projects GuruMedia sales into standard diary conversion and commission cells without mutating source', () => {

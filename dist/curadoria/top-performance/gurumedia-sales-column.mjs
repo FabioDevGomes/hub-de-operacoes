@@ -117,7 +117,7 @@ export function mountGuruMediaSalesColumn({ document = globalThis.document, diag
       }
     }
     const periodDays = reportRange ? Math.round((Date.parse(`${reportRange.endDate}T00:00:00Z`) - Date.parse(`${reportRange.startDate}T00:00:00Z`)) / 86400000) + 1 : 0;
-    salesHeader.textContent = periodDays > 0 ? `Vendas (${periodDays} dias)` : 'Vendas';
+    salesHeader.textContent = periodDays > 0 ? `Vendas (${periodDays} ${periodDays === 1 ? 'dia' : 'dias'})` : 'Vendas';
     salesHeader.title = reportRange
       ? `Vendas GuruMedia lidas do cache atualizado em Tracking GuruMedia, de ${reportRange.startDate} a ${reportRange.endDate} UTC. Contagem por produto/Track, sem atribuição a campanha Google Ads.`
       : 'Atualize vendas na tela Tracking GuruMedia para preencher esta coluna.';
@@ -193,6 +193,7 @@ export function mountGuruMediaSalesColumn({ document = globalThis.document, diag
   try {
     if (typeof BroadcastChannel === 'function') {
       channel = new BroadcastChannel('hub-tracking-gurumedia-sales');
+      channel.unref?.();
       channel.addEventListener('message', event => {
         if (event.data?.type === 'snapshot-updated') void refreshFromCache();
       });

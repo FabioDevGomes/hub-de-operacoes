@@ -1,3 +1,5 @@
+import { verifyGoogleAdsCampaignsForAssociation } from './google-ads-campaign-duplication-service.mjs?v=1';
+import { previewGoogleAdsBatchPositiveKeywords, applyGoogleAdsBatchPositiveKeywords } from './google-ads-campaign-actions-service.mjs?v=8';
 import { fetchGoogleAdsAccounts, fetchGoogleAdsSearchTermCampaigns } from './google-ads-service.mjs?v=17';
 import { normalizeGoogleAdsAccounts } from './google-ads-domain.mjs?v=7';
 import { parseGoogleAdsCampaignName } from './google-ads-campaign-name-parser.mjs?v=6';
@@ -198,6 +200,7 @@ export function mountGoogleAdsSearchTerms({ root, campaignContext: rawCampaignCo
   }
 
   root.innerHTML = `<div class="google-ads-search-terms-page">
+    <button id="googleAdsSearchTermsReturnDiary" class="btn" type="button" hidden>Voltar para diário da campanha</button>
     <div class="google-ads-search-directory-head"><p id="googleAdsSearchTermsDirectoryStatus"></p><button id="googleAdsSearchTermsRefreshAccounts" class="btn" type="button">Atualizar MCCs e contas</button></div>
     <div class="google-ads-search-terms-controls">
       <label class="google-ads-search-field">MCC<select id="googleAdsSearchTermsManager" class="input"></select></label>
@@ -217,6 +220,15 @@ export function mountGoogleAdsSearchTerms({ root, campaignContext: rawCampaignCo
   </div>`;
 
   const $ = selector => root.querySelector(selector);
+  const returnDiaryButton = $('#googleAdsSearchTermsReturnDiary');
+  function syncReturnDiaryButton() {
+    returnDiaryButton.hidden = !(state.returnToDiary && typeof state.onReturnToDiary === 'function');
+  }
+  returnDiaryButton.addEventListener('click', () => {
+    if (!state.returnToDiary || typeof state.onReturnToDiary !== 'function') return;
+    try { state.onReturnToDiary({ ...state.returnToDiary }); }
+    catch { setMessage('Não foi possível retornar ao Diário da campanha.', true); }
+  });
   const managerSelect = $('#googleAdsSearchTermsManager');
   const accountOptions = $('#googleAdsSearchTermsAccounts');
   const directoryStatus = $('#googleAdsSearchTermsDirectoryStatus');
@@ -416,7 +428,7 @@ export function mountGoogleAdsSearchTerms({ root, campaignContext: rawCampaignCo
       const raw = globalThis.localStorage?.getItem(reviewStorageKey(datasetId));
       const parsed = raw ? JSON.parse(raw) : null;
       if (parsed?.schema_version !== 1 || parsed.dataset_id !== datasetId || !parsed.items || typeof parsed.items !== 'object') return new Map();
-      return new Map(Object.entries(parsed.items).filter(([, item]) => ['keep', 'negative', 'monitor'].includes(item?.status)
+      return new Map(Object.entries(parsed.items).filter(([, item]) => ['keep', 'negative', 'positive', 'monitor'].includes(item?.status)
         && Number.isFinite(Date.parse(item.completedAtUtc || ''))
         && (item.status !== 'monitor' || Number.isFinite(Date.parse(item.expiresAtUtc || '')))));
     } catch { return new Map(); }
@@ -451,6 +463,7 @@ export function mountGoogleAdsSearchTerms({ root, campaignContext: rawCampaignCo
 
   function reviewStatusLabel(item) {
     if (item?.status === 'keep') return 'Revisado · Mantido';
+    if (item?.status === 'positive') return item.reasonCode === 'already_present' ? 'Palavra-chave positiva já presente' : 'Palavra-chave positiva adicionada';
     if (item?.status === 'negative') return item.reasonCode === 'manual_negative' ? 'Negativado manualmente' : 'Revisado · Negativado';
     if (item?.status === 'monitor') {
       const expiresAt = new Date(item.expiresAtUtc);
@@ -979,7 +992,7 @@ export function mountGoogleAdsSearchTerms({ root, campaignContext: rawCampaignCo
       visibleCount: state.visibleCount,
       pageSize: PAGE_SIZE,
       showTitle: false,
-      showDiaryReturnButton: Boolean(state.returnToDiary && typeof state.onReturnToDiary === 'function'),
+      showDiaryReturnButton: false,
       campaignFilterName: selectedCampaign()?.campaignName || '',
       recommendations: visibleRecommendations,
       aiRecommendations: state.aiRecommendations,
@@ -1048,6 +1061,7 @@ export function mountGoogleAdsSearchTerms({ root, campaignContext: rawCampaignCo
     const context = normalizeCampaignContext(rawContext);
     if (!context) return false;
     state.returnToDiary = context.returnToDiary;
+    syncReturnDiaryButton();
     if (state.queryPending) {
       state.queuedCampaignContext = context;
       setMessage('Uma consulta anterior ainda está terminando. O filtro desta campanha será aplicado assim que ela concluir; nenhuma consulta nova foi iniciada.');
@@ -1103,11 +1117,13 @@ export function mountGoogleAdsSearchTerms({ root, campaignContext: rawCampaignCo
 
   function setReturnToDiaryContext(context) {
     state.returnToDiary = context || null;
+    syncReturnDiaryButton();
     if (state.reports !== null || state.queryPending) renderResults();
   }
 
   function setReturnToDiaryHandler(handler) {
     state.onReturnToDiary = typeof handler === 'function' ? handler : null;
+    syncReturnDiaryButton();
     if (state.reports !== null || state.queryPending) renderResults();
   }
 
@@ -1475,8 +1491,9 @@ export function mountGoogleAdsSearchTerms({ root, campaignContext: rawCampaignCo
     }, 0);
   });
   negativeDialog.addEventListener('click', event => {
-    if (event.target === negativeDialog || event.target.closest('[data-close-negative]')) negativeDialog.close();
+    if (event.target.closest?.('[data-close-negative]')) negativeDialog.close();
   });
+  negativeDialog.addEventListener('cancel', event => event.preventDefault());
   negativeScopeSummary.addEventListener('click', event => {
     const link = event.target.closest?.('[data-negative-open-campaign-list]');
     if (!link || !negativeDraft) return;
@@ -1636,6 +1653,129 @@ export function mountGoogleAdsSearchTerms({ root, campaignContext: rawCampaignCo
       openReview(reviewButton.dataset.googleAdsSearchTermsReview);
       return;
     }
+    const positiveButton = event.target.closest('[data-google-ads-search-terms-actions]');
+    if (positiveButton && !positiveButton.disabled) {
+      const source = { managerCustomerId: positiveButton.dataset.managerId, customerId: positiveButton.dataset.customerId, campaignId: positiveButton.dataset.campaignId, campaignName: positiveButton.dataset.campaignName };
+      openNegativeFlow({ ...source, searchTerm: positiveButton.dataset.term, product: positiveButton.dataset.product, suggestedMatchType: positiveButton.dataset.suggestedMatchType }, positiveButton.dataset.termId || '');
+      const panel = negativeDialog.querySelector('.google-ads-search-terms-dialog-panel');
+      const header = panel.querySelector('header');
+      const heading = header.querySelector('h2');
+      heading.textContent = 'Ações para o termo';
+      const negativeElements = [...panel.children].filter(element => element !== header);
+      const initialHidden = new Map(negativeElements.map(element => [element, element.hidden]));
+      const tabs = document.createElement('div');
+      tabs.className = 'search-term-action-tabs';
+      tabs.setAttribute('role', 'tablist');
+      tabs.setAttribute('aria-label', 'Ações para o termo');
+      tabs.innerHTML = '<button type="button" class="btn primary" role="tab" aria-selected="true" data-negative-tab>Negativar</button><button type="button" class="btn" role="tab" aria-selected="false" data-positive-tab>Adicionar palavra-chave</button>';
+      header.after(tabs);
+      const dialog = document.createElement('section');
+      dialog.className = 'search-term-positive-panel';
+      dialog.hidden = true;
+      dialog.innerHTML = '<h3>Adicionar palavra-chave</h3><p>Campanha: ' + escapeHtml(source.campaignName) + '</p><label>Termo <input class="input" name="term" maxlength="80" value="' + escapeHtml(positiveButton.dataset.term) + '"></label><label>Correspondência <select class="input" name="match"><option value="EXACT">Exata</option><option value="PHRASE">Frase</option><option value="BROAD">Ampla</option></select></label><p>A prévia consulta o Google Ads para identificar o grupo e verificar se a palavra já existe.</p><p class="search-term-positive-status" data-status role="status" aria-live="polite">Ao adicionar, a prévia será gerada antes da confirmação.</p><div class="search-term-positive-actions"><button type="button" class="btn" data-preview>Pré-visualizar</button><button type="button" class="btn primary" data-apply>Adicionar palavra-chave</button><button type="button" class="btn" value="cancel">Fechar</button></div>';
+      const scopeLabel = document.createElement('label');
+      scopeLabel.className = 'google-ads-search-terms-negative-scope-toggle';
+      scopeLabel.innerHTML = '<input type="checkbox" name="allCampaigns"><span>Incluir todas as campanhas Search ativas deste produto na MCC</span>';
+      dialog.querySelector('[data-status]').before(scopeLabel);
+      const campaignList = document.createElement('div');
+      campaignList.className = 'google-ads-search-terms-negative-preview';
+      dialog.querySelector('[data-status]').after(campaignList);
+      panel.append(dialog);
+      const term = dialog.querySelector('[name=term]'), match = dialog.querySelector('[name=match]');
+      const allCampaigns = dialog.querySelector('[name=allCampaigns]');
+      const status = dialog.querySelector('[data-status]'), previewButton = dialog.querySelector('[data-preview]'), applyButton = dialog.querySelector('[data-apply]'), closeButton = dialog.querySelector('[value=cancel]');
+      let preview = null, busy = false;
+      const invalidate = () => { preview = null; status.classList.remove('is-success', 'is-warning'); status.textContent = 'Gere a prévia para conferir as campanhas antes de confirmar a inclusão.'; campaignList.replaceChildren(); };
+      const setBusy = value => { busy = value; previewButton.disabled = value; applyButton.disabled = value; term.disabled = value; match.disabled = value; allCampaigns.disabled = value; closeButton.disabled = value; };
+      term.addEventListener('input', invalidate); match.addEventListener('change', invalidate); allCampaigns.addEventListener('change', invalidate);
+      const negativeTab = tabs.querySelector('[data-negative-tab]'), positiveTab = tabs.querySelector('[data-positive-tab]');
+      function selectTab(positive) {
+        if (busy || positive === !dialog.hidden) return;
+        if (positive) negativeElements.forEach(element => { initialHidden.set(element, element.hidden); element.hidden = true; });
+        else negativeElements.forEach(element => { element.hidden = initialHidden.get(element); });
+        dialog.hidden = !positive;
+        negativeTab.setAttribute('aria-selected', String(!positive)); positiveTab.setAttribute('aria-selected', String(positive));
+        negativeTab.classList.toggle('primary', !positive); positiveTab.classList.toggle('primary', positive);
+      }
+      negativeTab.addEventListener('click', () => selectTab(false));
+      positiveTab.addEventListener('click', () => selectTab(true));
+      closeButton.addEventListener('click', () => { if (!busy) negativeDialog.close(); });
+      const preventBusyClose = e => { if (busy) e.preventDefault(); };
+      const preventBusyClick = e => { if (busy && e.target.closest('[data-close-negative]')) { e.preventDefault(); e.stopImmediatePropagation(); } };
+      negativeDialog.addEventListener('cancel', preventBusyClose);
+      negativeDialog.addEventListener('click', preventBusyClick, true);
+      negativeDialog.addEventListener('close', () => {
+        negativeDialog.removeEventListener('cancel', preventBusyClose);
+        negativeDialog.removeEventListener('click', preventBusyClick, true);
+        if (!dialog.hidden) negativeElements.forEach(element => { element.hidden = initialHidden.get(element); });
+        heading.textContent = 'Negativar termo de pesquisa';
+        tabs.remove(); dialog.remove();
+      }, { once: true });
+      previewButton.addEventListener('click', async () => {
+        if (busy) return;
+        invalidate(); setBusy(true); previewButton.textContent = 'Consultando…'; status.textContent = 'Consultando campanhas e grupos de anúncios. Aguarde…';
+        let stage = 'identificação da campanha';
+        try {
+          let targets = [{ customerId: source.customerId, campaignId: source.campaignId, campaignName: source.campaignName }];
+          if (allCampaigns.checked) {
+            stage = 'busca das campanhas ativas do produto';
+            status.textContent = 'Buscando campanhas ativas do produto. Aguarde…';
+            const discovery = await previewGoogleAdsProductNegativeKeyword({ managerCustomerId: source.managerCustomerId, sourceCustomerId: source.customerId, sourceCampaignId: source.campaignId, sourceCampaignName: source.campaignName, term: term.value, matchType: match.value, scope: 'PRODUCT' });
+            targets = discovery.campaigns;
+            if (!targets.length) throw new Error('Nenhuma campanha Search ativa deste produto foi encontrada na MCC.');
+          }
+          const accounts = new Map();
+          targets.forEach(item => { if (!accounts.has(item.customerId)) accounts.set(item.customerId, []); accounts.get(item.customerId).push(item); });
+          const campaigns = [];
+          for (const [customerId, accountCampaigns] of accounts) {
+            stage = 'conferência dos grupos de anúncios';
+            status.textContent = 'Conferindo os grupos de anúncios. Aguarde…';
+            const verified = await verifyGoogleAdsCampaignsForAssociation({ managerCustomerId: source.managerCustomerId, customerId, campaigns: accountCampaigns });
+            for (const campaign of verified) {
+              if (campaign.adGroupCount !== 1 || !['ENABLED', 'PAUSED'].includes(campaign.adGroupStatus) || (allCampaigns.checked && campaign.status !== 'ENABLED')) throw new Error('Confira a campanha “' + campaign.campaignName + '”: ela precisa estar ativa neste escopo e ter exatamente um grupo de anúncios ativo ou pausado identificado. Nenhuma alteração foi enviada.');
+              campaigns.push({ ...campaign, customerId });
+            }
+          }
+          stage = 'verificação das palavras-chave positivas';
+          status.textContent = 'Verificando palavras-chave existentes. Aguarde…';
+          preview = await previewGoogleAdsBatchPositiveKeywords({ managerCustomerId: source.managerCustomerId, campaigns, terms: [{ text: term.value, matchType: match.value }] });
+          status.textContent = preview.toCreateCount + ' para incluir · ' + preview.alreadyPresentCount + ' já presente(s) · ' + preview.campaignCount + ' campanha(s). ' + (preview.toCreateCount ? 'Confira a lista e clique em Adicionar palavra-chave para confirmar.' : 'A palavra já está presente em todas as campanhas listadas.');
+          const list = document.createElement('ul');
+          preview.campaigns.forEach(campaign => { const item = document.createElement('li'); item.textContent = campaign.campaignName + ' · conta ' + campaign.customerId + ' · grupo ' + campaign.adGroupId; list.append(item); });
+          campaignList.append(list);
+          if (!preview.toCreateCount && preview.campaignCount && positiveButton.dataset.termId) {
+            const saved = saveReviewDecision(positiveButton.dataset.termId, { status: 'positive', reasonCode: 'already_present', completedAtUtc: new Date().toISOString(), positiveTerm: preview.terms[0].text, matchType: preview.terms[0].matchType, campaignCount: preview.campaignCount });
+            status.textContent += saved ? ' Revisão registrada: palavra já presente.' : ' Não foi possível salvar a revisão neste navegador.';
+          }
+        } catch (error) {
+          const failure = error?.safeFailure;
+          const details = failure ? ' Diagnóstico: ' + failure.type + ' em ' + failure.file + ':' + failure.line + (failure.missingFunction ? ' · função ausente: ' + failure.missingFunction : '') + '.' : '';
+          status.textContent = 'Falha na etapa de ' + stage + ': ' + (error?.message || 'não foi possível preparar a inclusão.') + details + ' Nenhuma palavra-chave foi adicionada.';
+        }
+        finally { previewButton.textContent = 'Pré-visualizar'; setBusy(false); }
+      });
+      applyButton.addEventListener('click', async () => {
+        if (busy) return;
+        if (!preview) { previewButton.click(); return; }
+        if (!preview.toCreateCount) { status.textContent = 'A palavra já está presente em todas as campanhas listadas. Nenhuma inclusão é necessária.'; return; }
+        const current = preview;
+        if (!await globalThis.HubDialogs.confirm('Adicionar “' + current.terms[0].text + '” (' + current.terms[0].matchType + ') em ' + current.toCreateCount + ' grupo(s) das ' + current.campaignCount + ' campanha(s) listadas na prévia? ' + current.alreadyPresentCount + ' já possuem a palavra. Ela poderá começar a acionar anúncios.')) return;
+        if (preview !== current || busy) return;
+        setBusy(true); preview = null; applyButton.textContent = 'Adicionando…'; status.classList.add('is-processing'); status.textContent = 'Inclusão em andamento. O Hub está enviando e conferindo as campanhas no Google Ads. Aguarde sem fechar esta janela.'; status.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        const slowTimer = globalThis.setTimeout(() => { status.textContent = 'Inclusão ainda em andamento. O Google Ads pode levar alguns minutos para responder. Aguarde sem fechar esta janela.'; }, 30000);
+        try {
+          const result = await applyGoogleAdsBatchPositiveKeywords({ managerCustomerId: source.managerCustomerId, preview: current, confirm: true }, { timeoutMs: 180000 });
+          status.textContent = (result.complete ? 'Inclusão concluída. ' : 'Inclusão com resultado parcial ou não confirmado. ') + result.createdCount + ' inclusão(ões) confirmada(s) · ' + result.alreadyPresentCount + ' já presente(s) · ' + result.unverifiedCount + ' sem confirmação · ' + result.failedCount + ' falha(s).' + (result.complete ? '' : ' Confira no Google Ads antes de tentar novamente.');
+          if (result.complete && positiveButton.dataset.termId) {
+            const saved = saveReviewDecision(positiveButton.dataset.termId, { status: 'positive', reasonCode: result.createdCount ? 'verified' : 'already_present', completedAtUtc: new Date().toISOString(), positiveTerm: current.terms[0].text, matchType: current.terms[0].matchType, campaignCount: result.campaignCount });
+            status.textContent += saved ? ' Revisão registrada.' : ' Não foi possível salvar a revisão neste navegador; não repita a inclusão.';
+          }
+          status.classList.add(result.complete ? 'is-success' : 'is-warning');
+        } catch (error) { status.classList.add('is-warning'); status.textContent = 'Não foi possível confirmar o resultado da inclusão. Ela pode ter sido aplicada. Confira as palavras-chave no Google Ads antes de tentar novamente.'; }
+        finally { globalThis.clearTimeout(slowTimer); status.classList.remove('is-processing'); status.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); applyButton.textContent = 'Adicionar palavra-chave'; setBusy(false); }
+      });
+      return;
+    }
     const negativeButton = event.target.closest('[data-google-ads-search-terms-negative]');
     if (negativeButton && !negativeButton.disabled) {
       openNegativeFlow({
@@ -1770,6 +1910,7 @@ export function mountGoogleAdsSearchTerms({ root, campaignContext: rawCampaignCo
     }
   }
 
+  syncReturnDiaryButton();
   updateManagers();
   syncControls();
   renderResults();

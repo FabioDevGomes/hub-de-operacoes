@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {syncCampaignConfirmations, progressWithCentralConfirmations} from '../src/google-ads/campanha-confirmacoes-central.mjs';
+import {syncCampaignConfirmations, progressWithCentralConfirmations, resolveDeliveryCampaignSnapshot} from '../src/google-ads/campanha-confirmacoes-central.mjs';
 import {campaignSetSignature, sharedStepFingerprint} from '../src/campaign-delivery/progress-domain.mjs';
 
 test('sincroniza somente lote vinculado ao mesmo conjunto e projeta confirmações', async () => {
@@ -22,3 +22,27 @@ test('sincroniza somente lote vinculado ao mesmo conjunto e projeta confirmaçõ
   assert.equal(progressWithCentralConfirmations({batch:null},different).batch,null);
   assert.equal(await syncCampaignConfirmations(client,different,[batch]),false);
 });
+
+test('prévia antiga sem tentativas não torna ambíguo o único lote criado',()=>{
+  const preview={data:{preview:{entries:[{state:'previewed',creationAttempts:[]}]}}};
+  const batch={data:{createdCampaigns:[{customerId:'1234567890',campaignId:'123'}]}};
+  assert.deepEqual(resolveDeliveryCampaignSnapshot([preview,batch]),{snapshot:batch,ambiguous:false});
+  const uncertain={data:{preview:{entries:[{state:'in_flight',creationAttempts:[{state:'in_flight'}]}]}}};
+  assert.equal(resolveDeliveryCampaignSnapshot([uncertain,batch]).ambiguous,true);
+  assert.equal(resolveDeliveryCampaignSnapshot([batch,{...batch}]).ambiguous,true);
+  assert.equal(resolveDeliveryCampaignSnapshot([{data:{}},batch]).ambiguous,true);
+});
+
+test('sincroniza imagens pelo resultado quadrado confirmado sem inventar sitelinks ou públicos',async()=>{
+ const campaign={customerId:'1234567890',campaignId:'123'};
+ const batch={id:'batch',draftId:'draft',updatedAt:'2026-12-08T00:00:00Z',formSnapshot:{__hub_campaign_delivery_source:{deliveryId:'delivery'}},campaigns:[campaign]};
+ let snapshot={batchId:'draft',data:{deliveryId:'delivery',createdCampaigns:[campaign]}};
+ const client={read:async()=>({snapshot}),save:async(id,data)=>{snapshot={batchId:id,data}}};
+ await syncCampaignConfirmations(client,snapshot,[batch],{isExpansionBlocked:()=>false,isSquareImageReady:()=>true});
+ assert.equal(snapshot.data.workflowStatus.squareImages,true);
+ assert.equal(snapshot.data.workflowStatus.shared.images,true);
+ assert.equal(snapshot.data.workflowStatus.shared.sitelinks,false);
+ assert.equal(snapshot.data.workflowStatus.shared.targeting,false);
+ assert.equal(snapshot.data.workflowStatus.shared.exclusions,false);
+});
+

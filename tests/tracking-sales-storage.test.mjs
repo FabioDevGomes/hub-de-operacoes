@@ -27,6 +27,7 @@ function fakeIndexedDB() {
     transaction(names, mode) {
       const storeNames = Array.isArray(names) ? names : [names];
       const transaction = {};
+      transaction.abort = () => { queueMicrotask(() => transaction.onabort?.()); };
       transaction.objectStore = name => {
         assert.ok(storeNames.includes(name));
         const store = stores.get(name);
@@ -85,6 +86,15 @@ const sales = [
   { transactionId: '10', transactionTimeUtc: '2026-10-20T12:00:00.123Z', attributionStatus: 'matched', presellHost: 'buy.example.com', productKey: 'product-a' },
   { transactionId: '11', transactionTimeUtc: null, attributionStatus: 'unmatched', presellHost: null, productKey: null },
 ];
+
+test('fotografia antiga concluída depois não substitui o cache mais recente', async () => {
+  const indexedDBImpl = fakeIndexedDB();
+  await replaceTrackingSalesSnapshot(sales, { snapshotMaxId:'20', generatedAtUtc:'2026-10-20T12:02:00Z' }, { indexedDBImpl });
+  await assert.rejects(replaceTrackingSalesSnapshot([sales[0]], { snapshotMaxId:'10', generatedAtUtc:'2026-10-20T12:01:00Z' }, { indexedDBImpl }));
+  const restored = await readTrackingSalesSnapshot({ indexedDBImpl });
+  assert.equal(restored.metadata.snapshotMaxId, '20');
+  assert.equal(restored.sales.length, 2);
+});
 
 test('persiste e restaura vendas e horário em uma base IndexedDB dedicada, sem token ou extclid', async () => {
   const indexedDBImpl = fakeIndexedDB();

@@ -65,7 +65,7 @@ export function formatGuruMediaTimestamp(timestamp, timeZone = '') {
   }
 }
 
-export function buildGuruMediaCampaignDisplay({ report, savedAtUtc = '', campaignActions, accountDirectory, firstSaleSales = [] } = {}) {
+export function buildGuruMediaCampaignDisplay({ report, savedAtUtc = '', campaignActions, accountDirectory, firstSaleSales = [], billingSales = [] } = {}) {
   if (!report || typeof report !== 'object') return null;
   const candidatesByIdentity = new Map();
   for (const [internalId, action] of campaignActions instanceof Map ? campaignActions : []) {
@@ -118,6 +118,8 @@ export function buildGuruMediaCampaignDisplay({ report, savedAtUtc = '', campaig
       offerName: sale.offerName || '',
       currency: sale.currency || '',
       payoutAmount: sale.payoutAmount || '0',
+      googleAdsStatus: sale.googleAdsStatus || 'not_sent',
+      historicalBillingMatch: sale.historicalBillingMatch === true,
     };
     entry.payoutDisplay = formatGuruMediaPayouts([entry]);
     const current = target.get(candidate.internalCampaignId) || { sales: [], byDate: new Map() };
@@ -135,10 +137,24 @@ export function buildGuruMediaCampaignDisplay({ report, savedAtUtc = '', campaig
     projectSale(sale, firstSaleByCampaignId);
   }
   const firstSaleKeys = new Set(visibleSales.map(sale => String(sale?.saleKey || '').toLowerCase()).filter(Boolean));
+  const billingByKey = new Map();
+  for (const billing of Array.isArray(billingSales) ? billingSales : []) {
+    if (billing?.source !== 'gurumedia_postback') continue;
+    const key = [billing.source_ref, billing.external_id, billing.sale_id].map(value => String(value || '').toLowerCase().match(/^(?:external:)?gurumedia_postback:([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/)?.[1]).find(Boolean);
+    if (!key) continue;
+    const rows = billingByKey.get(key) || []; rows.push(billing); billingByKey.set(key, rows);
+  }
   for (const sale of Array.isArray(firstSaleSales) ? firstSaleSales : []) {
     const saleKey = String(sale?.saleKey || '').toLowerCase();
     if (saleKey && firstSaleKeys.has(saleKey)) continue;
     projectSale(sale, firstSaleByCampaignId);
+    const matches = billingByKey.get(saleKey) || [], billing = matches.length === 1 ? matches[0] : null;
+    if (!billing || billing.active === false || billing.cancelled_at || billing.campaign_id || billing.mcc_match_aggregate_id) continue;
+    const usd = billing.value_usd == null || billing.value_usd === '' ? null : amountNumber(billing.value_usd);
+    const brl = billing.value_brl == null || billing.value_brl === '' ? null : amountNumber(billing.value_brl);
+    if (usd === null && brl === null) continue;
+    firstSaleKeys.add(saleKey);
+    projectSale({...sale, currency: brl !== null ? 'BRL' : 'USD', payoutAmount: brl !== null ? brl : usd, historicalBillingMatch:true}, byCampaignId);
   }
   for (const current of byCampaignId.values()) current.sales.sort((left, right) => String(right.conversionAtUtc || right.receivedAtUtc).localeCompare(String(left.conversionAtUtc || left.receivedAtUtc)));
   for (const current of firstSaleByCampaignId.values()) current.sales.sort((left, right) => String(right.conversionAtUtc || right.receivedAtUtc).localeCompare(String(left.conversionAtUtc || left.receivedAtUtc)));
@@ -148,6 +164,8 @@ export function buildGuruMediaCampaignDisplay({ report, savedAtUtc = '', campaig
     endDate: String(report.endDate || ''),
     generatedAtUtc: String(report.generatedAtUtc || ''),
     savedAtUtc: String(savedAtUtc || ''),
+    hasSaleDetails: Array.isArray(report.saleDetails),
+    unresolvedCallbacks: Number(report.summary?.unmatchedCallbacks || 0) + Number(report.summary?.ambiguousCallbacks || 0),
     saleDetailsTruncated: report.saleDetailsTruncated === true,
     unattributedSales: (Array.isArray(report.saleDetails) ? report.saleDetails : []).filter(sale => sale?.campaignAttribution?.status !== 'matched').length,
     matchedSales: [...byCampaignId.values()].reduce((sum, item) => sum + item.sales.length, 0),

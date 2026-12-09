@@ -1,5 +1,7 @@
 # Staging — script único para pre-sell
 
+> **Pacote desatualizado — não instalar.** Arquivos deste pacote diferem das fontes atuais e podem substituir funcionalidades mais recentes. Preserve este material como referência; antes de qualquer publicação, prepare e valide um pacote incremental atualizado.
+
 **Estado:** implementação local pronta para revisão e upload manual. Ainda não publicada. Este pacote simplifica a instalação da pre-sell, preserva o `extclid` existente da integração externa de tracking e também funciona sem ela.
 
 ## Arquivos e destinos

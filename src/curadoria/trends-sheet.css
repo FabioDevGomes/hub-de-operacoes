@@ -139,6 +139,14 @@ body:has(nav[data-hub-sidebar-active="manager"]) #rows td,body:has(nav[data-hub-
 
 /* Google Trends: pico pontual é um sinal isolado, não uma tendência sustentada. */
 .trends-result-actions{grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+#offerSheet #topTrendsResults.trends-result-actions{grid-template-columns:repeat(8,minmax(0,1fr))}
+.trends-result-action.very_low_volume,.trends-badge.very_low_volume{border-color:#775039;background:#302015;color:#ffd0a0}
+.trends-result-action.affiliate_traffic,.trends-badge.affiliate_traffic{border-color:#596185;background:#20263b;color:#d2dbff}
+.trends-result-action.qualified_traffic,.trends-badge.qualified_traffic{border-color:#28715e;background:#10372f;color:#a5f1cf}
+html body button.trends-badge.qualified_traffic{--curation-badge-bg:#10372f;--curation-badge-text:#a5f1cf}
+html body button.trends-badge.affiliate_traffic{--curation-badge-bg:#20263b;--curation-badge-text:#d2dbff}
+html body button.trends-badge.very_low_volume{--curation-badge-bg:#302015;--curation-badge-text:#ffd0a0}
+@media(max-width:700px){#offerSheet #topTrendsResults.trends-result-actions{grid-template-columns:repeat(8,minmax(104px,1fr))}}
 .trends-result-action{min-width:0;padding:6px 5px;font-size:.74rem;white-space:nowrap}
 .trends-result-action.point_peak,.trends-badge.point_peak{border-color:#65538f;background:#211b38;color:#d4c4ff}
 @media(max-width:700px){.trends-result-actions{grid-template-columns:repeat(7,minmax(104px,1fr));overflow-x:auto;padding:2px 3px 8px}}

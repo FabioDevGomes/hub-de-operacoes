@@ -33,6 +33,9 @@ function trendsComponent(record) {
     down: ['Em queda', 'caution'],
     point_peak: ['Pico pontual', 'caution'],
     low_volume: ['Algum volume', 'caution'],
+    very_low_volume: ['Baixo volume', 'caution'],
+    affiliate_traffic: ['Tráfego de afiliado', 'caution'],
+    qualified_traffic: ['Tráfego qualificado', 'caution'],
     no_data: ['Sem dados', 'insufficient'],
     inconclusive: ['Inconclusivo', 'insufficient'],
   };

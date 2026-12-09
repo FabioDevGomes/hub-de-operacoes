@@ -1,6 +1,10 @@
 // Prova isolada: banco em memória por padrão ou conexão de teste fornecida pelo chamador.
 import { DatabaseSync } from 'node:sqlite';
-import { createCampaignDelivery, listCampaignDeliveries, getCampaignDelivery, getCampaignDeliveriesForOffer, updateCampaignDeliveryCountriesForOffer, updateCampaignDeliveryPositiveKeywordsForOffer, updateCampaignDeliveryNegativeKeywordsForOffer, updateCampaignDeliveryImageSearchTermForOffer, updateCampaignDeliveryCommissionForOffer, updateCampaignDeliveryProductNameForOffer, updateCampaignDeliveryAffiliateUrlForOffer, updateCampaignDeliveryAssetStudioWork, updateCampaignDeliveryAssetStudioRoute, markCampaignDeliveryOpened, CAMPAIGN_DELIVERY_STORAGE_KEY } from '../../src/campaign-delivery/delivery-store.mjs';
+import { deliveryProgress } from '../../src/campaign-delivery/progress-domain.mjs';
+import { loadGoogleAdsCampaignBatches } from '../../src/google-ads/google-ads-campaign-batches-storage.mjs';
+import { loadGoogleAdsCampaignDrafts } from '../../src/google-ads/google-ads-campaign-drafts-storage.mjs';
+import { removeCurationDelivery } from '../../src/campaign-delivery/delivery-store.mjs';
+import { createCampaignDelivery, listCampaignDeliveries, getCampaignDelivery, getCampaignDeliveriesForOffer, updateCampaignDeliveryCountriesForOffer, updateCampaignDeliveryPositiveKeywordsForOffer, updateCampaignDeliveryNegativeKeywordsForOffer, updateCampaignDeliveryImageSearchTermForOffer, updateCampaignDeliveryBrandBiddingForOffer, updateCampaignDeliveryCommissionForOffer, updateCampaignDeliveryProductNameForOffer, updateCampaignDeliveryAffiliateUrlForOffer, updateCampaignDeliveryAssetStudioWork, updateCampaignDeliveryAssetStudioRoute, markCampaignDeliveryOpened, selectCampaignDeliveryPresellType, CAMPAIGN_DELIVERY_STORAGE_KEY } from '../../src/campaign-delivery/delivery-store.mjs';
 
 export class VersionConflict extends Error {
   constructor() { super('A lista de entregas foi alterada; atualize antes de salvar.'); this.code = 'VERSION_CONFLICT'; }
@@ -58,6 +62,7 @@ export function createExperimentalRepository({ database = new DatabaseSync(':mem
     async updatePositiveKeywords(version, offerKey, values, platform) { return transact(version, storage => updateCampaignDeliveryPositiveKeywordsForOffer(offerKey, values, storage, platform)); },
     async updateNegativeKeywords(version, offerKey, values, countries, platform) { return transact(version, storage => updateCampaignDeliveryNegativeKeywordsForOffer(offerKey, values, countries, storage, platform)); },
     async updateImageSearchTerm(version, offerKey, value, platform) { return transact(version, storage => updateCampaignDeliveryImageSearchTermForOffer(offerKey, value, storage, platform)); },
+    async updateBrandBidding(version, offerKey, value, platform) { return transact(version, storage => updateCampaignDeliveryBrandBiddingForOffer(offerKey, value, storage, platform)); },
     async updateCommission(version, offerKey, value, platform) { return transact(version, storage => updateCampaignDeliveryCommissionForOffer(offerKey, value, storage, platform)); },
     async updateProductName(version, offerKey, value, platform) { return transact(version, storage => updateCampaignDeliveryProductNameForOffer(offerKey, value, storage, platform)); },
     async updateAffiliateUrl(version, offerKey, value, platform) { return transact(version, storage => updateCampaignDeliveryAffiliateUrlForOffer(offerKey, value, storage, platform)); },
@@ -68,18 +73,38 @@ export function createExperimentalRepository({ database = new DatabaseSync(':mem
     },
     deliveryInTransaction(version,operation,args){
       if(!Array.isArray(args))throw Error('Argumentos inválidos');
+      const safeRemoval = storage => {
+        const delivery = getCampaignDelivery(args[0], storage);
+        const localTable = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='local_storage'").get();
+        if (!delivery || !localTable) throw Error('Fontes de andamento indisponíveis.');
+        const sourceTable = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='source_info'").get();
+        if (sourceTable && db.prepare('SELECT status FROM source_info WHERE source=?').get('localStorage')?.status !== 'presente') throw Error('Fonte de andamento indisponível.');
+        const statement = db.prepare('SELECT value FROM local_storage WHERE key=?');
+        const sources = {getItem:key=>statement.get(key)?.value??null};
+        const jobs = JSON.parse(sources.getItem('hub:presell-deploy-jobs:v1') || '[]');
+        if (!Array.isArray(jobs)) throw Error('Fontes de andamento inválidas.');
+        const batches = loadGoogleAdsCampaignBatches({storage:sources}).batches;
+        const drafts = loadGoogleAdsCampaignDrafts({storage:sources}).drafts;
+        const progress = deliveryProgress({delivery,jobs,batches,drafts});
+        progress.hasLinkedDraft = drafts.some(draft=>draft?.values?.__hub_campaign_delivery_source?.deliveryId===delivery.id);
+        progress.hasLinkedJob = jobs.some(job=>job?.campaignDeliveryId===delivery.id);
+        return removeCurationDelivery(delivery.id,progress,storage);
+      };
       const actions={
         create:storage=>createCampaignDelivery(args[0],storage),
         updateCountries:storage=>updateCampaignDeliveryCountriesForOffer(args[0],args[1],storage,args[2],args[3]),
         updatePositiveKeywords:storage=>updateCampaignDeliveryPositiveKeywordsForOffer(args[0],args[1],storage,args[2]),
         updateNegativeKeywords:storage=>updateCampaignDeliveryNegativeKeywordsForOffer(args[0],args[1],args[2],storage,args[3]),
         updateImageSearchTerm:storage=>updateCampaignDeliveryImageSearchTermForOffer(args[0],args[1],storage,args[2]),
+        updateBrandBidding:storage=>updateCampaignDeliveryBrandBiddingForOffer(args[0],args[1],storage,args[2]),
         updateCommission:storage=>updateCampaignDeliveryCommissionForOffer(args[0],args[1],storage,args[2]),
         updateProductName:storage=>updateCampaignDeliveryProductNameForOffer(args[0],args[1],storage,args[2]),
         updateAffiliateUrl:storage=>updateCampaignDeliveryAffiliateUrlForOffer(args[0],args[1],storage,args[2]),
         updateAssetWork:storage=>updateCampaignDeliveryAssetStudioWork(args[0],args[1],storage),
         updateAssetRoute:storage=>updateCampaignDeliveryAssetStudioRoute(args[0],args[1],storage),
-        markOpened:storage=>markCampaignDeliveryOpened(args[0],args[1],storage)
+        markOpened:storage=>markCampaignDeliveryOpened(args[0],args[1],storage),
+        selectPresellType:storage=>selectCampaignDeliveryPresellType(args[0],args[1],storage),
+        removeCuration:safeRemoval
       };
       if(!Object.hasOwn(actions,operation)||(operation==='updateAssetRoute'&&typeof args[1]!=='boolean'))throw Error('Operação inválida');
       return transact(version,actions[operation],operation==='updateAssetRoute'?routeChange(args[0]):undefined,true);

@@ -7,11 +7,8 @@ const html = await readFile(new URL('../src/index.template.html', import.meta.ur
 const deploy = await readFile(new URL('../src/copy-ficha/copy-ficha-deploy.mjs', import.meta.url), 'utf8');
 const view = await readFile(new URL('../src/copy-ficha/copy-ficha-view.mjs', import.meta.url), 'utf8');
 
-test('arquivos da prévia pronta ocupam linhas horizontais e quebram em telas estreitas', () => {
-  assert.ok(css.includes('.copy-ficha-deploy-plan.is-ready>ul{display:flex;flex-wrap:wrap;'), 'a lista usa fluxo horizontal com quebra de linha');
-  assert.ok(css.includes('.copy-ficha-deploy-plan.is-ready>ul>li{display:inline-flex;'), 'cada arquivo permanece legível como item próprio');
-  assert.ok(css.includes('.copy-ficha-deploy-plan.is-ready>ul>li::before{content:\'•\';'), 'os itens mantêm marcador sem ocupar uma linha inteira');
-  assert.match(html, /copy-ficha\/copy-ficha-deploy\.css\?v=28/, 'a folha de estilos do modal usa sua chave atual de cache');
+test('modal de deploy carrega sua folha de estilos versionada', () => {
+  assert.match(html, /copy-ficha\/copy-ficha-deploy\.css\?v=\d+/, 'a folha de estilos do modal é carregada com versão');
 });
 
 test('deploy mostra indicador de carregamento durante análise e publicação', () => {

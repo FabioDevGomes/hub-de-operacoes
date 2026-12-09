@@ -1,4 +1,4 @@
-import { normalizeTrackingSale } from './tracking-sales-domain.mjs?v=4';
+import { normalizeTrackingSale } from './tracking-sales-domain.mjs?v=5';
 
 export const TRACKING_SALES_DB_NAME = 'hub-tracking-sales';
 export const TRACKING_SALES_DB_VERSION = 1;
@@ -159,6 +159,7 @@ export async function replaceTrackingSalesSnapshot(salesInput, metadataInput, {
     generatedAtUtc: generatedAtUtc || '',
     snapshotMaxId,
     totalCount: sales.length,
+    ...(metadataInput?.campaignAttributionComplete === true ? { campaignAttributionComplete: true } : {}),
   };
   const db = await openDatabase(indexedDBImpl);
   return new Promise((resolve, reject) => {
@@ -172,15 +173,27 @@ export async function replaceTrackingSalesSnapshot(salesInput, metadataInput, {
     };
     try {
       const transaction = db.transaction([TRACKING_SALES_STORE, TRACKING_SALES_META_STORE], 'readwrite');
-      const saleStore = transaction.objectStore(TRACKING_SALES_STORE);
-      const clearRequest = saleStore.clear();
-      clearRequest.onerror = () => fail(clearRequest.error);
-      for (const sale of sales) saleStore.put(sale);
-      transaction.objectStore(TRACKING_SALES_META_STORE).put(metadata);
+      const saleStore = transaction.objectStore(TRACKING_SALES_STORE), metaStore = transaction.objectStore(TRACKING_SALES_META_STORE);
+      const previousRequest = metaStore.get(TRACKING_SALES_META_KEY);
+      previousRequest.onerror = () => fail(previousRequest.error);
+      previousRequest.onsuccess = () => {
+        const previous = previousRequest.result;
+        if (previous && typeof previous.snapshotMaxId === 'string' && (compareIds(previous.snapshotMaxId, snapshotMaxId) > 0 || (previous.snapshotMaxId === snapshotMaxId && previous.generatedAtUtc && generatedAtUtc && previous.generatedAtUtc > generatedAtUtc))) {
+          transaction.abort();
+          fail(new Error('A leitura terminou depois de uma fotografia mais recente; o cache foi preservado.'));
+          return;
+        }
+        const clearRequest = saleStore.clear();
+        clearRequest.onerror = () => fail(clearRequest.error);
+        for (const sale of sales) saleStore.put(sale);
+        metaStore.put(metadata);
+      };
       transaction.oncomplete = () => {
         if (settled) return;
         settled = true;
         close();
+        try { globalThis.dispatchEvent?.(new Event('hub:clickbank-sales-snapshot-updated')); } catch {}
+        try { const channel = new BroadcastChannel('hub-tracking-clickbank-sales'); channel.postMessage({ type: 'snapshot-updated' }); channel.close(); } catch {}
         resolve({ sales, metadata });
       };
       transaction.onerror = () => fail(transaction.error);

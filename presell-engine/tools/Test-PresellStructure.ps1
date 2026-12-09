@@ -15,6 +15,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot '..\modules\Presell.Clarity.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot '..\modules\Presell.Analytics.psm1') -Force
 if ([string]::IsNullOrWhiteSpace($RulesPath)) {
     $RulesPath = Join-Path -Path $PSScriptRoot -ChildPath '..\config\presell-rules.json'
 }
@@ -118,9 +120,15 @@ if ($null -ne $resolvedDestination -and $null -ne $rules) {
 
     $indexPath = Join-Path $resolvedDestination 'index.html'
     $indexText = Read-TextFile $indexPath
+    $safeClarityIndex = $indexText
+    if ($null -ne $indexText) {
+        try { $safeClarityIndex = Get-PresellClaritySafeScanText $indexText; $safeClarityIndex = Get-PresellAnalyticsSafeScanText $safeClarityIndex }
+        catch { $checks.Add((New-Check 'clarity-integration' 'BLOCK' $_.Exception.Message @())) }
+    }
     $allText = @(
         foreach ($relativePath in $requiredFiles) {
             $text = Read-TextFile (Join-Path $resolvedDestination $relativePath)
+            if ($relativePath -eq 'index.html' -and $null -ne $safeClarityIndex) { $text = $safeClarityIndex }
             if ($null -ne $text) { $text }
         }
     ) -join "`n"

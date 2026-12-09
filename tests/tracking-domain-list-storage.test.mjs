@@ -21,6 +21,8 @@ const domainRows = [
     origin: 'https://metabo.zinvero.shop',
     productKey: 'metabo-zinvero',
     productLabel: 'Metabo Drops - Zinvero',
+    platform: 'unclassified',
+    offerId: null,
     createdAtUtc: '2026-10-21T18:48:56Z',
   },
 ];

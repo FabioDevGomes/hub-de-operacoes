@@ -144,7 +144,7 @@ function publicDailyRow(campaign, row) {
   return output;
 }
 
-export function searchCampaigns(base, { query, max_results: maxResults = 25 } = {}) {
+export function searchCampaigns(base, { query, max_results: maxResults = 25, include_diagnostics: includeDiagnostics = false } = {}) {
   const text = String(query || '').trim();
   if (!text) throw new Error('Informe um trecho do nome da campanha para pesquisar.');
   const limit = Math.max(1, Math.min(50, Math.floor(Number(maxResults) || 25)));
@@ -154,7 +154,12 @@ export function searchCampaigns(base, { query, max_results: maxResults = 25 } = 
   matches.sort((a, b) => String(a?.nome_mcc || '').localeCompare(String(b?.nome_mcc || ''), 'pt-BR', { numeric: true, sensitivity: 'base' }));
   const results = matches.slice(0, limit).map(campaign => {
     const rows = [...(rowsById.get(String(campaign.id)) || [])].sort((a, b) => String(a.data).localeCompare(String(b.data)));
-    return publicCampaign(base, campaign, rows);
+    const result = publicCampaign(base, campaign, rows);
+    if (includeDiagnostics === true) {
+      const sources = (base.manifesto_atual?.campanhas || []).filter(item => String(item?.nome_campanha_exato || '').trim() === String(campaign.nome_mcc || '').trim());
+      result.diagnostic = { snapshot_only: campaign.apiSnapshotOnly === true, source_count: sources.length, source_snapshot_only: sources.map(source => source.apiSnapshotOnly === true), source_status: sources.map(source => String(source._status || '')), source_api_status: sources.map(source => String(source.google_ads_current_configuration?.campaignStatus || '')) };
+    }
+    return result;
   });
   return { query: text, total_matches: matches.length, truncated: matches.length > limit, campaigns: results };
 }
@@ -236,4 +241,15 @@ export function getCampaignDailyHistory(base, {
   };
 }
 
-export const CampaignAnalysisDomain = Object.freeze({ searchCampaigns, getCampaignDailyHistory });
+export function listCampaignsByPeriod(base, {start_date: startInput, end_date: endInput, offset=0, limit=50} = {}) {
+  const start=validDate(startInput,'A data inicial'), end=validDate(endInput,'A data final');
+  if (!start || !end || start>end) throw new Error('Informe um período válido com início e fim.');
+  if (!Number.isSafeInteger(offset) || offset<0 || !Number.isSafeInteger(limit) || limit<1 || limit>100) throw new Error('Paginação inválida.');
+  const {campaigns,rowsById}=campaignRows(base);
+  const selected=campaigns.filter(c=>(rowsById.get(String(c.id))||[]).some(r=>r.data>=start&&r.data<=end));
+  selected.sort((a,b)=>String(a.id).localeCompare(String(b.id),'en',{numeric:true}));
+  const items=selected.slice(offset,offset+limit).map(c=>publicCampaign(base,c,rowsById.get(String(c.id))||[]));
+  return {requested_period:{start_date:start,end_date:end},total_matches:selected.length,offset,limit,next_offset:offset+items.length<selected.length?offset+items.length:null,campaigns:items,scope:'Campanhas com ao menos um registro no Diário no período, inclusive registros zerados. A ausência de registro não prova ausência de atividade.'};
+}
+
+export const CampaignAnalysisDomain = Object.freeze({ searchCampaigns, getCampaignDailyHistory, listCampaignsByPeriod });

@@ -128,6 +128,47 @@ function eligibleCampaign(account, campaign) {
   return { managerCustomerId, customerId, campaignId, campaignInternalId, campaignName:String(campaign.campaignName || '').trim().slice(0, 240) || 'Campanha', impressions, date };
 }
 
+export function campaignImpressionNotificationMessage(alert) {
+  const [year, month, day] = String(alert.date || '').split('-');
+  const date = `${day}/${month}/${year}`;
+  const count = new Intl.NumberFormat('pt-BR').format(alert.impressions);
+  return `Em ${date} (D0 da conta), ${alert.campaignName} registrou ${count} impressões.`;
+}
+
+export function openOverviewFromImpressionNotification(documentRef, windowRef, alert = null) {
+  const id = String(alert?.campaignInternalId || '').trim();
+  if (id && id.length <= 240) {
+    const key = `internal:${id}`;
+    try { windowRef.localStorage?.setItem('hub:overview:selected-campaign:v1', key); } catch { /* Navigate even if the preference cannot be saved. */ }
+    const EventConstructor = windowRef.CustomEvent || globalThis.CustomEvent;
+    if (EventConstructor) documentRef.dispatchEvent?.(new EventConstructor('hub:overview-select-campaign', {detail:{key}}));
+  }
+  const shortcut = documentRef.querySelector('[data-hub-frequent-key="overview"]');
+  if (shortcut) { shortcut.click(); return; }
+  if (documentRef.documentElement?.dataset.hubTabsExtension !== 'ready') {
+    documentRef.querySelector('[data-hub-menu-key="overview"]')?.click();
+    return;
+  }
+  const requestId = `impression-overview-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  let settled = false;
+  const finish = response => {
+    if (settled) return;
+    settled = true;
+    windowRef.removeEventListener('message', receive);
+    windowRef.clearTimeout(timeout);
+    if (response?.currentTab) documentRef.querySelector('[data-hub-menu-key="overview"]')?.click();
+    else if (!response?.matched && !response?.opened) documentRef.querySelector('[data-hub-menu-key="overview"]')?.click();
+  };
+  const receive = event => {
+    if (event.source !== windowRef || event.origin !== windowRef.location.origin) return;
+    const data = event.data;
+    if (data?.source === 'hub-2.0-extension' && data.type === 'HUB_SCREEN_TAB_RESULT' && data.requestId === requestId) finish(data);
+  };
+  const timeout = windowRef.setTimeout(() => finish(null), 900);
+  windowRef.addEventListener('message', receive);
+  windowRef.postMessage({source:'hub-page',type:'OPEN_OR_ACTIVATE_HUB_SCREEN_TAB',requestId,targetUrl:new URL('/',windowRef.location.origin).href},windowRef.location.origin);
+}
+
 function ensureStyles(documentRef) {
   if (documentRef.getElementById('hub-campaign-impression-notification-style')) return;
   const style = documentRef.createElement('style');
@@ -170,9 +211,8 @@ export function mountGlobalCampaignImpressionNotification({ documentRef = global
     banner.className = 'hub-campaign-impression-notification';
     banner.setAttribute('role', 'status');
     banner.setAttribute('aria-live', 'polite');
-    banner.innerHTML = `<div class="hub-campaign-impression-notification__head"><span class="hub-campaign-impression-notification__icon" aria-hidden="true">▥</span><strong>Campanha em entrega</strong><button type="button" class="hub-campaign-impression-notification__close" data-impression-dismiss aria-label="Dispensar notificação">×</button></div><p data-impression-message></p><div class="hub-campaign-impression-notification__actions"><button type="button" data-impression-open>Abrir Diário de campanha</button><button type="button" data-impression-dismiss>Dispensar</button></div>`;
-    const count = new Intl.NumberFormat('pt-BR').format(alert.impressions);
-    banner.querySelector('[data-impression-message]').textContent = `Hoje, ${alert.campaignName} registrou ${count} impressões.`;
+    banner.innerHTML = `<div class="hub-campaign-impression-notification__head"><span class="hub-campaign-impression-notification__icon" aria-hidden="true">▥</span><strong>Campanha em entrega</strong><button type="button" class="hub-campaign-impression-notification__close" data-impression-dismiss aria-label="Dispensar notificação">×</button></div><p data-impression-message></p><div class="hub-campaign-impression-notification__actions"><button type="button" data-impression-overview>Abrir visão geral</button><button type="button" data-impression-open>Abrir Diário de campanha</button><button type="button" data-impression-dismiss>Dispensar</button></div>`;
+    banner.querySelector('[data-impression-message]').textContent = campaignImpressionNotificationMessage(alert);
     const resolve = openDiary => {
       const state = readNotificationState(), target = state.pending.find(item => item.id === alert.id);
       if (!target) return showPending();
@@ -188,6 +228,7 @@ export function mountGlobalCampaignImpressionNotification({ documentRef = global
       showPending();
     };
     banner.querySelector('[data-impression-open]').addEventListener('click', () => resolve(true));
+    banner.querySelector('[data-impression-overview]').addEventListener('click', () => openOverviewFromImpressionNotification(documentRef, windowRef, alert));
     banner.querySelectorAll('[data-impression-dismiss]').forEach(button => button.addEventListener('click', () => resolve(false)));
     documentRef.body.append(banner);
     const waterBanner = documentRef.querySelector('.hub-water-reminder:not([hidden])');

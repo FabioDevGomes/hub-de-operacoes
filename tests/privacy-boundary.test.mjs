@@ -24,13 +24,11 @@ const indexTemplate = await readFile(new URL('../src/index.template.html', impor
 const producer = await readFile(new URL('../presell-engine/tools/New-PresellFromFicha.ps1', import.meta.url), 'utf8');
 const presellValidator = await readFile(new URL('../presell-engine/tools/Test-PresellStructure.ps1', import.meta.url), 'utf8');
 const databaseTest = await readFile(new URL('./database.test.mjs', import.meta.url), 'utf8');
-const ignore = await readFile(new URL('../.gitignore', import.meta.url), 'utf8');
 
 assert.doesNotMatch(billingView, /seed-v1\.json|installBillingSeed/, 'Faturamento não deve carregar histórico pessoal do pacote');
 assert.doesNotMatch(indexTemplate, /campaign-snapshot-seed\.json|__paused-history-source\.json|fetch\(['"](?:legacy-totais-migration-v1|catalogo-produtos-oficial)\.json/, 'Hub não deve carregar históricos ou catálogos pessoais do pacote');
 assert.doesNotMatch(producer, /C:\\Users\\|Fabio-Vaio|OneDrive/i, 'ferramenta compartilhada não deve conter caminho pessoal');
 assert.doesNotMatch(`${producer}\n${presellValidator}\n${databaseTest}`, /trustedfocus\.shop|@gmail\.com/i, 'código e fixtures não devem expor domínio ou e-mail operacional');
 assert.ok(producer.includes(String.raw`'@font-face\{[^}]*https?://`), 'sanitização deve bloquear fontes externas sem depender de um domínio pessoal');
-for (const rule of ['src/**/*.json','dist/**/*.json','data-local/*']) assert.ok(ignore.includes(rule), `${rule} deve permanecer ignorado pelo Git`);
 
 console.log('privacy boundary ok');

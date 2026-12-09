@@ -5,7 +5,7 @@ const html=await readFile(new URL('../dist/index.html',import.meta.url),'utf8')+
 assert.equal((html.match(/id="downloadCatalog"/g)||[]).length,0,'exportação independente do catálogo não deve mais ser apresentada');
 assert.ok(html.includes('Baixar backup completo JSON'),'o botão único de backup completo está ausente');
 assert.ok(html.includes('payload.catalogo_produtos=ProductCatalog.normalize(state.productCatalog)'),'backup completo não inclui os ajustes do catálogo');
-assert.ok(html.includes('tested-products/view.js?v=17')&&html.includes('tested-products/domain.js?v=15'),'módulos de Produtos Testados não invalidam o cache das correções');
+assert.ok(html.includes('tested-products/view.js?v=18')&&html.includes('tested-products/domain.js?v=17'),'módulos de Produtos Testados não invalidam o cache das correções');
 assert.ok(html.includes("p.firstSaleClicksStatus==='no-linked-sale'")&&html.includes("p.firstSaleClicksStatus==='clicks-unavailable'")&&html.includes("p.firstSaleClicksPartial?'Menor valor observado entre campanhas"),'tooltip diferencia ausência de venda vinculada, de cliques e mínimo parcial');
 assert.ok(html.includes('tested-products/tested-products.css?v=6')&&html.includes('.catalog-edit,.catalog-remove{border:1px solid var(--line);border-radius:8px;padding:7px 10px;font-weight:500}')&&html.includes('.catalog-table tbody td{padding-block:5px}'),'ações devem usar peso normal e as linhas devem ficar cerca de 20% mais compactas');
 assert.ok(html.includes('id="testedEditDialog"')&&html.includes('id="testedEditForm"')&&html.includes('Restaurar todos os calculados'),'formulário do sistema e restauração de valores ausentes');
@@ -38,7 +38,7 @@ assert.ok(html.includes("['sales','Vendas']")&&html.includes("key==='sales'?prod
 assert.ok(html.includes("legacyMetric?.state==='observed'")&&html.includes("metrics?.commission_brl")&&html.includes('addBilled(group,legacyCommission,campaignProfitEvidence)'),'comissão observada do resumo histórico não entra no total faturado');
 assert.ok(html.includes('date>legacyEndDate')&&html.includes("String(row.data||'')>legacyEndDate")&&html.includes('if(afterLegacy&&!isAuthoritative)addBilled(group,rawBilled,campaignProfitEvidence)'),'diário e ajustes não são limitados ao período posterior ao resumo histórico');
 assert.ok(html.includes('else addBilled(group,adjustment?.commissionAdjustment,campaignProfitEvidence)'),'vendas provisórias sem resumo histórico não são incluídas no total faturado');
-assert.ok(html.includes("title=\"Usa a comissão observada na planilha histórica por campanha; acrescenta somente os dados diários e vendas provisórias posteriores à data final desse resumo."),'a regra de consolidação não está explicada no cabeçalho');
+assert.ok(html.includes('Usa comissão histórica e diária conforme a proteção de sobreposição')&&html.includes('payout GuruMedia conciliado pela Visão geral, sem duplicar MCC ou Faturamento'),'a regra de consolidação não está explicada no cabeçalho');
 assert.ok(html.includes('totalBilled=x.billedObserved?x.totalBilled:null'),'produto sem faturamento registrado não é distinguido de faturamento zero');
 assert.ok(html.includes('totalInvestment=x.investmentObserved?x.totalInvestment:null')&&html.includes('totalProfit:!x.profitComplete||totalBilled==null||totalInvestment==null?null:totalBilled-totalInvestment'),'lucro não preserva ausência de dados ou não é derivado dos totais agregados');
 assert.ok(html.includes('fmtMoney(p.totalBilled)'),'total faturado não é exibido como moeda');

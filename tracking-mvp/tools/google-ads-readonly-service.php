@@ -801,8 +801,10 @@ function hub_google_ads_validate_geographic_detail_request(array $payload): arra
     $keys = array_keys($payload); sort($keys, SORT_STRING);
     $expected = ['campaign_id', 'customer_id', 'date_from', 'date_to', 'manager_customer_id', 'operation']; sort($expected, SORT_STRING);
     if ($keys !== $expected || ($payload['operation'] ?? '') !== 'geographic_detail_test' || !is_string($payload['campaign_id']) || preg_match('/^[1-9][0-9]{0,19}$/D', $payload['campaign_id']) !== 1) throw new HubGoogleAdsApiException('invalid_payload', 400);
-    $base = $payload; unset($base['campaign_id']); $base['operation'] = 'geographic_report';
-    return [...hub_google_ads_validate_geographic_report_request($base), $payload['campaign_id']];
+    [$managerId, $customerId, $dateFrom, $dateTo] = hub_google_ads_validate_report_request($payload);
+    $from = hub_google_ads_parse_date($dateFrom); $to = hub_google_ads_parse_date($dateTo);
+    if ($from === null || $to === null || (int)$from->diff($to)->days + 1 > 63) throw new HubGoogleAdsApiException('geographic_date_range_too_large', 400);
+    return [$managerId, $customerId, $dateFrom, $dateTo, $payload['campaign_id']];
 }
 
 function hub_google_ads_geographic_detail_test(string $token, ?string $manager, string $customer, string $from, string $to, string $campaignId): array
@@ -810,9 +812,10 @@ function hub_google_ads_geographic_detail_test(string $token, ?string $manager, 
     $filter = " FROM user_location_view WHERE segments.date BETWEEN '{$from}' AND '{$to}' AND campaign.id = {$campaignId} AND metrics.clicks > 0 LIMIT " . (HUB_GOOGLE_ADS_GEOGRAPHIC_MAX_ROWS + 1);
     $fields = 'SELECT segments.date, campaign.id, user_location_view.country_criterion_id, metrics.clicks, metrics.impressions, metrics.cost_micros';
     $base = hub_google_ads_search($customer, $fields . $filter, $token, $manager);
+    $regions = hub_google_ads_search($customer, $fields . ', segments.geo_target_region' . $filter, $token, $manager);
     $detail = hub_google_ads_search($customer, $fields . ', segments.geo_target_region, segments.geo_target_city' . $filter, $token, $manager);
-    if (count($base) > HUB_GOOGLE_ADS_GEOGRAPHIC_MAX_ROWS || count($detail) > HUB_GOOGLE_ADS_GEOGRAPHIC_MAX_ROWS) throw new HubGoogleAdsApiException('geographic_report_limit_exceeded', 413);
-    foreach ([$base, $detail] as $rows) foreach ($rows as $row) {
+    if (count($base) > HUB_GOOGLE_ADS_GEOGRAPHIC_MAX_ROWS || count($regions) > HUB_GOOGLE_ADS_GEOGRAPHIC_MAX_ROWS || count($detail) > HUB_GOOGLE_ADS_GEOGRAPHIC_MAX_ROWS) throw new HubGoogleAdsApiException('geographic_report_limit_exceeded', 413);
+    foreach ([$base, $regions, $detail] as $rows) foreach ($rows as $row) {
         $date = $row['segments']['date'] ?? null;
         $country = (string)($row['userLocationView']['countryCriterionId'] ?? '');
         $metrics = $row['metrics'] ?? [];
@@ -820,7 +823,7 @@ function hub_google_ads_geographic_detail_test(string $token, ?string $manager, 
         foreach (['clicks', 'impressions', 'costMicros'] as $key) if (!isset($metrics[$key]) || preg_match('/^(0|[1-9][0-9]{0,15})$/D', (string)$metrics[$key]) !== 1) throw new HubGoogleAdsApiException('google_ads_report_incomplete', 502);
     }
     $ids = [];
-    foreach ($detail as $row) {
+    foreach (array_merge($base, $regions, $detail) as $row) {
         $ids[(string)$row['userLocationView']['countryCriterionId']] = true;
         foreach (['geoTargetRegion', 'geoTargetCity'] as $field) {
             $resource = $row['segments'][$field] ?? null;
@@ -841,7 +844,23 @@ function hub_google_ads_geographic_detail_test(string $token, ?string $manager, 
         }
         if (count($names) !== count($ids)) throw new HubGoogleAdsApiException('geographic_country_lookup_incomplete', 502);
     }
-    return ['ok'=>true, 'schema_version'=>1, 'operation'=>'geographic_detail_test', 'customer_id'=>$customer, 'manager_customer_id'=>$manager, 'campaign_id'=>$campaignId, 'date_from'=>$from, 'date_to'=>$to, 'generated_at_utc'=>gmdate('Y-m-d\\TH:i:s\\Z'), 'query_complete'=>true, 'baseline'=>$base, 'details'=>$detail, 'location_names'=>$names, 'google_ads_search_operations'=>2 + (int)ceil(count($ids)/500)];
+    return ['ok'=>true, 'schema_version'=>1, 'operation'=>'geographic_detail_test', 'customer_id'=>$customer, 'manager_customer_id'=>$manager, 'campaign_id'=>$campaignId, 'date_from'=>$from, 'date_to'=>$to, 'generated_at_utc'=>gmdate('Y-m-d\\TH:i:s\\Z'), 'query_complete'=>true, 'baseline'=>$base, 'regions'=>$regions, 'details'=>$detail, 'location_names'=>$names, 'google_ads_search_operations'=>3 + (int)ceil(count($ids)/500)];
+}
+
+function hub_google_ads_device_report(string $token, ?string $manager, string $customer, string $from, string $to, string $campaignId): array
+{
+    $query = "SELECT campaign.id, segments.date, segments.device, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions FROM campaign WHERE campaign.id = {$campaignId} AND segments.date BETWEEN '{$from}' AND '{$to}' LIMIT " . (HUB_GOOGLE_ADS_GEOGRAPHIC_MAX_ROWS + 1);
+    $source = hub_google_ads_search($customer, $query, $token, $manager);
+    if (count($source) > HUB_GOOGLE_ADS_GEOGRAPHIC_MAX_ROWS) throw new HubGoogleAdsApiException('report_limit_exceeded', 413);
+    $rows = [];
+    foreach ($source as $row) {
+        $date = $row['segments']['date'] ?? null; $device = $row['segments']['device'] ?? null; $metrics = $row['metrics'] ?? [];
+        if (!is_string($date) || hub_google_ads_parse_date($date) === null || $date < $from || $date > $to || (string)($row['campaign']['id'] ?? '') !== $campaignId || !is_string($device) || preg_match('/^[A-Z_]{1,40}$/D', $device) !== 1 || !is_array($metrics)) throw new HubGoogleAdsApiException('google_ads_report_incomplete', 502);
+        $impressions = (string)($metrics['impressions'] ?? '0'); $clicks = (string)($metrics['clicks'] ?? '0'); $cost = (string)($metrics['costMicros'] ?? '0'); $conversions = (string)($metrics['conversions'] ?? '0');
+        if (preg_match('/^(0|[1-9][0-9]{0,15})$/D', $impressions) !== 1 || preg_match('/^(0|[1-9][0-9]{0,15})$/D', $clicks) !== 1 || preg_match('/^(0|[1-9][0-9]{0,15})$/D', $cost) !== 1 || !is_numeric($conversions) || !is_finite((float)$conversions) || (float)$conversions < 0) throw new HubGoogleAdsApiException('google_ads_report_incomplete', 502);
+        $rows[] = ['date'=>$date, 'device'=>$device, 'impressions'=>$impressions, 'clicks'=>$clicks, 'cost_micros'=>$cost, 'conversions'=>$conversions];
+    }
+    return ['ok'=>true,'schema_version'=>1,'operation'=>'device_report','manager_customer_id'=>$manager,'customer_id'=>$customer,'campaign_id'=>$campaignId,'date_from'=>$from,'date_to'=>$to,'generated_at_utc'=>gmdate('Y-m-d\\TH:i:s\\Z'),'query_complete'=>true,'rows'=>$rows,'google_ads_search_operations'=>1];
 }
 
 function hub_google_ads_validate_search_terms_request(array $payload): array
@@ -2117,6 +2136,33 @@ function hub_google_ads_dispatch(): never
             $accessToken = hub_google_ads_access_token($credentials);
             $report = hub_google_ads_daily_report($accessToken, $managerId, $customerId, $dateFrom, $dateTo, $contextDate, $contextToken, (string)($credentials['private_key'] ?? ''));
             hub_google_ads_json(200, $report);
+        }
+        if ($operation === 'recommendations') {
+            $keys = array_keys($payload); sort($keys, SORT_STRING);
+            if ($keys !== ['customer_id', 'manager_customer_id', 'operation']) throw new HubGoogleAdsApiException('invalid_payload', 400);
+            $customerId = hub_google_ads_valid_customer_id($payload['customer_id']);
+            $managerId = $payload['manager_customer_id'] === null ? null : hub_google_ads_valid_customer_id($payload['manager_customer_id']);
+            if ($customerId === null || ($payload['manager_customer_id'] !== null && $managerId === null)) throw new HubGoogleAdsApiException('invalid_payload', 400);
+            $accessToken = hub_google_ads_access_token(hub_google_ads_credentials());
+            $query = 'SELECT recommendation.resource_name, recommendation.type, recommendation.campaign, recommendation.dismissed, campaign.name FROM recommendation WHERE recommendation.dismissed = FALSE';
+            $chunks = hub_google_ads_api_request('POST', 'customers/' . $customerId . '/googleAds:searchStream', $accessToken, json_encode(['query' => $query], JSON_UNESCAPED_SLASHES), $managerId);
+            if (!array_is_list($chunks)) throw new HubGoogleAdsApiException('google_ads_report_incomplete', 502);
+            $rows = [];
+            foreach ($chunks as $chunk) {
+                if (!is_array($chunk) || (isset($chunk['results']) && !is_array($chunk['results']))) throw new HubGoogleAdsApiException('google_ads_report_incomplete', 502);
+                foreach (($chunk['results'] ?? []) as $row) {
+                    if (!is_array($row)) throw new HubGoogleAdsApiException('google_ads_report_incomplete', 502);
+                    $rows[] = $row;
+                }
+            }
+            if (count($rows) > 10000) throw new HubGoogleAdsApiException('google_ads_report_incomplete', 502);
+            hub_google_ads_json(200, ['ok' => true, 'operation' => 'recommendations', 'complete' => true, 'customer_id' => $customerId, 'manager_customer_id' => $managerId, 'rows' => $rows]);
+        }
+        if ($operation === 'device_report') {
+            $validationPayload = $payload; $validationPayload['operation'] = 'geographic_detail_test';
+            [$managerId, $customerId, $dateFrom, $dateTo, $campaignId] = hub_google_ads_validate_geographic_detail_request($validationPayload);
+            $accessToken = hub_google_ads_access_token(hub_google_ads_credentials());
+            hub_google_ads_json(200, hub_google_ads_device_report($accessToken, $managerId, $customerId, $dateFrom, $dateTo, $campaignId));
         }
         if ($operation === 'geographic_detail_test') {
             [$managerId, $customerId, $dateFrom, $dateTo, $campaignId] = hub_google_ads_validate_geographic_detail_request($payload);

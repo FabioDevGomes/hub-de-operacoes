@@ -308,6 +308,11 @@ async function refresh(root) {
   const visibleSales = sales.filter(sale => visibleSaleIds.has(sale.sale_id) && (filters.recordState === 'all' || (filters.recordState === 'cancelled' ? sale.active === false : sale.active !== false)));
   const visibleMovements = mode === 'competence' ? movements.filter(move => visibleSaleIds.has(move.sale_id)) : visibleRows;
   root.__billing = { mode, range, rows: visibleRows, sales: visibleSales, movements: visibleMovements, salesMap, allMovements: movements, allSales, manualMccMatchCandidates, guruMediaMccMatchCandidates };
+  let reviewAlert=root.querySelector('#billingGuruMatchAlert');
+  if(!reviewAlert){reviewAlert=document.createElement('section');reviewAlert.id='billingGuruMatchAlert';reviewAlert.className='billing-guru-match-alert';root.querySelector('#billingKpis').after(reviewAlert)}
+  const reviewIds=[...new Set(guruMediaMccMatchCandidates.map(item=>item.sale_id))];
+  reviewAlert.hidden=!reviewIds.length;
+  reviewAlert.innerHTML=reviewIds.length?'<strong>Possíveis vendas duplicadas · revisar Google Ads</strong><p>Estas vendas podem estar somadas também como conversões do Google Ads. Confira antes de vincular.</p>'+reviewIds.map(id=>{const sale=allSales.find(row=>row.sale_id===id);return sale?`<button type="button" class="billing-guru-match-button" data-billing-action="gurumedia-mcc-match" data-sale-id="${esc(id)}">Revisar MCC · ${esc(sale.product)}</button>`:''}).join(''):'';
   populateFilters(root, sales);
   renderKpis(root);
   renderAggregate(root);

@@ -1,5 +1,7 @@
 # Staging — identificação de Track por pre-sell
 
+> **Pacote desatualizado — não instalar.** Arquivos deste pacote diferem das fontes atuais e podem substituir funcionalidades mais recentes. Preserve este material como referência; antes de qualquer publicação, prepare e valide um pacote incremental atualizado.
+
 **Estado:** implementação local pronta; ainda não publicada. Este pacote complementa o script único da fase 2. A tag copiada pelo Hub não usa `crossorigin` e fica vinculada a um código técnico estável, ao nome legível da Track e ao hostname exato da pre-sell; o coletor valida e salva identidade técnica/hostname em cada evento e a API privada guarda também o rótulo legível na allowlist. O rastreador preserva `extclid` existente ou gera um UUID próprio quando não há um.
 
 ## Antes de instalar

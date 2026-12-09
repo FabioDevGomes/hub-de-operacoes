@@ -2,7 +2,7 @@
   const STORAGE_KEY = 'painel-sidebar-grupo-aberto-v1';
   const COLLAPSED_STORAGE_KEY = 'painel-sidebar-recolhido-v1';
   const FREQUENT_VIEWS_STORAGE_KEY = 'hub:sidebar:frequent-views:v1';
-  const FREQUENT_VIEW_SLOT_COUNT = 6;
+  const FREQUENT_VIEW_SLOT_COUNT = 8;
   const groups = [
     { id: 'operation', label: 'Operação', items: [
       { key: 'overview', label: 'Visão geral', view: 'totals', href: '/' },
@@ -34,6 +34,7 @@
       { key: 'radar', label: 'Radar SpyHero', href: '/curadoria/' },
       { key: 'manager', label: 'Lista de Gerente GM', href: '/curadoria/gerentes/' },
       { key: 'ecommerce', label: 'Plataforma Guru Media', href: '/curadoria/top-performance/' },
+      { key: 'spy-codex', label: 'Spy Codex', href: '/curadoria/spy-codex/' },
       { key: 'clickbank-top-offers', label: 'Top Offers CB', href: '/curadoria/clickbank-top-offers/' },
       { key: 'smartadv-offers', label: 'Ofertas SmartAdv', href: '/curadoria/smartadv-offers/' },
       { key: 'hot-offers-ms', label: 'Hot Offers MS', href: '/curadoria/hot-offers-ms/' },
@@ -42,7 +43,7 @@
     { id: 'creation', label: 'Criação de ofertas', items: [
       { key: 'campaign-delivery', label: 'Entrega de campanha', href: '/campaign-delivery/' },
       { key: 'asset-studio', label: 'Asset Studio', href: '/asset-studio/' },
-      { key: 'copy', label: 'Ficha e Presell', view: 'copy', href: '/?view=copy' },
+      { key: 'copy', label: 'Pré-sell', view: 'copy', href: '/?view=copy' },
       { key: 'google-ads-create', label: 'Criar campanha', view: 'google-ads-create', href: '/?view=google-ads-create', requiresGoogleAdsApi: true },
       { key: 'google-ads-duplicate', label: 'Duplicar campanha', view: 'google-ads-duplicate', href: '/?view=google-ads-duplicate', requiresGoogleAdsApi: true },
       { key: 'review', label: 'Review', view: 'review', href: '/?view=review' },
@@ -606,8 +607,22 @@
     const delay = milliseconds => new Promise(resolve => window.setTimeout(resolve, milliseconds));
 
     button.addEventListener('click', async () => {
-      if (!window.confirm('O servidor do Hub será reiniciado e esta aba recarregada. Salve alterações em andamento antes de continuar.')) return;
       button.disabled = true;
+      try {
+        if (!document.querySelector('link[href^="/hub-dialogs.css"]')) {
+          const stylesheet = document.createElement('link');
+          stylesheet.rel = 'stylesheet';
+          stylesheet.href = '/hub-dialogs.css?v=1';
+          document.head.append(stylesheet);
+        }
+        if (!window.HubDialogs) await import('/hub-dialogs.js?v=1');
+        const confirmed = await window.HubDialogs.confirm('O servidor do Hub será reiniciado e esta aba recarregada. Salve alterações em andamento antes de continuar.');
+        if (!confirmed) { button.disabled = false; return; }
+      } catch {
+        showStatus('Não foi possível abrir a confirmação de reinício.', 'error');
+        button.disabled = false;
+        return;
+      }
       showStatus('Conferindo o servidor local…');
       try {
         const initialHealth = await readHealth();
@@ -654,15 +669,16 @@
 
   window.HubSidebar = Object.freeze({ setOpenGroup, initialize, refreshApiRequirements, openMenuDestination: key => clickSidebarMenuItem(key) });
   initialize();
+  import('/gpt-quota-reference.mjs?v=2').then(module => module.mountQuotaReference()).catch(() => {});
   if (!window.__hubWaterReminderStarted) {
     window.__hubWaterReminderStarted = true;
-    import('/meu-tempo/water-reminder.mjs?v=8')
+    import('/meu-tempo/water-reminder.mjs?v=11')
       .then(module => module.mountGlobalWaterReminder())
       .catch(() => { window.__hubWaterReminderStarted = false; });
   }
   if (!window.__hubCampaignImpressionNotificationStarted) {
     window.__hubCampaignImpressionNotificationStarted = true;
-    import('/google-ads/campaign-impression-notification.mjs?v=3')
+    import('/google-ads/campaign-impression-notification.mjs?v=5')
       .then(module => module.mountGlobalCampaignImpressionNotification())
       .catch(() => { window.__hubCampaignImpressionNotificationStarted = false; });
   }

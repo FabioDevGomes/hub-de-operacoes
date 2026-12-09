@@ -14,11 +14,11 @@ const [top,manager] = await Promise.all([
 ]);
 const ui = await readFile(new URL('../src/curadoria/gurumedia-offer-links-ui.mjs',import.meta.url),'utf8');
 const sharedCss = await readFile(new URL('../src/curadoria/trends-sheet.css',import.meta.url),'utf8');
-assert.ok(top.includes('gurumedia-offer-links-ui.mjs?view=top&v=20261020-offer-link-text'),'link de oferta GuruMedia não está conectado com cache atualizado ao E-commerce GM');
+assert.ok(top.includes('gurumedia-offer-links-ui.mjs?view=top&v=20261203-alignment'),'link de oferta GuruMedia não está conectado com cache atualizado ao E-commerce GM');
 assert.ok(manager.includes('gurumedia-offer-links-ui.mjs?view=manager'),'botão de oferta GuruMedia não está conectado à Lista de Gerente');
 assert.ok(top.includes('id="topProductAgeActions"')&&manager.includes('id="managerProductAgeActions"'),'ponto de inserção abaixo de Produto novo/Produto antigo não está presente');
 assert.ok(ui.includes('function ensureTopOfferActionTarget()')&&ui.includes("sheet?.querySelector('.trends-country-card')")&&ui.includes("headingRow.append(target)"),'o link não é movido para o canto direito do cabeçalho de países da ficha GuruMedia');
-assert.ok(ui.includes('Oferta(s) específica(s) na GuruMedia</span>${target ? \'\' : linksHtml}')&&ui.includes('const targetHtml = ids.length && target ? linksHtml : \'\';'),'somente o botão muda de posição: o rótulo permanece no grupo abaixo de Momento do produto');
+assert.ok(ui.indexOf("if (view === 'top') {") < ui.indexOf('let group = ageRow.nextElementSibling') && ui.includes('if (target && target.innerHTML !== html) target.innerHTML = html;\n    return;'),'a ficha principal deve manter o link no cabeçalho sem criar o grupo de ofertas');
 assert.ok(ui.includes('style[data-gurumedia-offer-action]')&&ui.includes('#offerSheet .trends-country-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}'),'o alinhamento do novo destino é limitado à ficha GuruMedia e mantém a ação à direita');
 assert.ok(ui.includes("document.querySelector('#sheetTitle')")&&ui.includes("document.querySelectorAll('#variantRows tr td:first-child')"),'IDs das ofertas não são lidos do contexto correto em cada tela');
 assert.ok(ui.includes('target="_blank" rel="noopener noreferrer"')&&ui.includes('guruMediaOfferUrl(id)'),'atalho não abre a oferta correta em nova aba com proteção de navegação');

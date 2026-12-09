@@ -1,0 +1,6 @@
+<!doctype html><meta charset="utf-8"><title>Conferência do plano TrackVita</title><h1>Conferência somente de leitura</h1><pre id="r">Carregando</pre><script type="module">
+import {listGoogleAdsCampaignPreviews} from './google-ads/google-ads-campaign-preview-storage.mjs';
+import {loadGoogleAdsCampaignBatches} from './google-ads/google-ads-campaign-batches-storage.mjs';
+import {findHistoricalPendingPlan} from './google-ads/google-ads-historical-pending-plan.mjs';
+try { const previews=listGoogleAdsCampaignPreviews().filter(p=>p.entries.some(e=>/trackvita/i.test(e.campaignName))); const store=loadGoogleAdsCampaignBatches(); const batches=store.batches.filter(b=>b.campaigns.some(c=>/trackvita/i.test(c.campaignName))); document.querySelector('#r').textContent=JSON.stringify({batches:batches.map(b=>({id:b.id,campaigns:b.campaigns.map(c=>({managerCustomerId:c.managerCustomerId,customerId:c.customerId,campaignName:c.campaignName})),result:findHistoricalPendingPlan(previews,b.campaigns)})),previews:previews.map(p=>({entries:p.entries.map(e=>({managerCustomerId:e.managerCustomerId,customerId:e.customerId,campaignName:e.campaignName,percent:e.percent}))}))},null,2); } catch(e){document.querySelector('#r').textContent=e.stack;}
+</script>

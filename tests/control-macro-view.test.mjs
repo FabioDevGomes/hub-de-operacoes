@@ -7,7 +7,7 @@ import {createRoot,format} from './helpers/view-dom.mjs';
 const domain=createRequire(import.meta.url)('../src/control-macro/domain.js');
 const source=await readFile(new URL('../src/control-macro/view.js',import.meta.url),'utf8');
 const template=await readFile(new URL('../src/control-macro/template.html',import.meta.url),'utf8');
-const ctx=vm.createContext({window:{}});vm.runInContext(source,ctx);
+const ctx=vm.createContext({window:{},document:{addEventListener(){}}});vm.runInContext(source,ctx);
 function harness(rows=[],{beforeRender}={}){
   const h=createRoot(),state=ctx.window.ControlMacroView.createState();
   h.setList('[data-macro-trend-metric]',['finance','performance','roi','clicks','sales'].map(macroTrendMetric=>({macroTrendMetric})));

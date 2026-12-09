@@ -2,7 +2,7 @@
 (function(root){
   'use strict';
   function needsRecovery(base,cards,database){
-    if(!base||base.schema!==database.SCHEMA||cards.read(base)===base.overview_cards)return false;
+    if(!base||base.schema!==database.SCHEMA||cards.isValid(base))return false;
     // A newer producer must not be downgraded by an older Hub tab.
     if(Number(base.overview_cards?.version)>cards.VERSION)return false;
     return Array.isArray(base.manifesto_atual?.campanhas)&&
@@ -10,7 +10,7 @@
       Number.isFinite(new Date(base.atualizado_em||base.manifesto_atual.gerado_em_utc||'').getTime());
   }
   async function ensure({base,openDatabase,cards=root.OverviewCardsDomain,database=root.CampaignDatabase}){
-    const diagnostics=root.HubOverviewPerformanceDiagnostics,measuring=diagnostics?.requested===true,clock=()=>measuring?(root.performance?.now?.()??null):null,record=(stage,startPerfMs,endPerfMs)=>{if(startPerfMs!=null&&endPerfMs!=null)diagnostics?.recordBaseLoadDetail?.({stage,startPerfMs,endPerfMs})},totalStartedAt=clock();
+    const diagnostics=root.HubOverviewPerformanceDiagnostics,measuring=diagnostics?.requested===true,clock=()=>measuring?(root.performance?.now?.()??null):null,record=(stage,startPerfMs,endPerfMs)=>{if(startPerfMs!=null&&endPerfMs!=null){diagnostics?.recordBaseLoadDetail?.({stage,startPerfMs,endPerfMs});const data=root.hubGoogleAdsLoadingDiagnostics||(root.hubGoogleAdsLoadingDiagnostics={});(data.cardsRecoveryDetails||(data.cardsRecoveryDetails=[])).push({stage,startMs:Math.round(startPerfMs),durationMs:Math.round(endPerfMs-startPerfMs)})}},totalStartedAt=clock();
     try{
       let stageStartedAt=clock(),required=needsRecovery(base,cards,database);record('recovery-eligibility-check',stageStartedAt,clock());
       if(!required)return{base,recovered:false};

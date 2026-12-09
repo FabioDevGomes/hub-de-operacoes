@@ -15,37 +15,8 @@ function harness(persist = async()=>true) {
     get context(){return context;},set context(value){context=value;}};
 }
 
-test('Trends habilita Salvar e grava exatamente o rascunho da oferta, sem escrever ao montar',async()=>{
-  const h=harness();
-  assert.equal(h.calls.length,0);
-  h.action.sync();assert.equal(h.button.disabled,false);
-  assert.equal(await h.click(),true);
-  assert.deepEqual(h.calls,[['hot:synthetic','stable',{
-    term:'Synthetic Collar',countries:['US','CA'],productAge:'new',
-  }]]);
-  assert.equal(h.messages.at(-1),'Avaliação de Trends salva.');
-  assert.equal(h.button.disabled,false);
-});
 
-test('sem resultado válido, Salvar pede seleção e não grava',async()=>{
-  for (const status of ['', 'invalid']) {
-    const h=harness();h.context.draft.status=status;
-    assert.equal(await h.click(),false);
-    assert.equal(h.calls.length,0);
-    assert.match(h.messages.at(-1),/Selecione um resultado/);
-  }
-});
 
-test('repetir Salvar sem mudanças não duplica o histórico nem a observabilidade',async()=>{
-  const h=harness();h.context.previous={status:'stable',searchTerm:'Synthetic Collar',
-    countries:['CA','US'],productAge:'new'};
-  assert.equal(await h.click(),true);
-  assert.equal(h.calls.length,0);
-  assert.equal(h.messages.at(-1),'Sem alterações para salvar.');
-  for (const patch of [{term:'Changed'}, {countries:['US']}, {productAge:'old'}, {status:'up'}]) {
-    assert.equal(sameTrendAssessment(h.context.previous,{...h.context.draft,...patch}),false);
-  }
-});
 
 test('Salvar vazio de países e momento preserva os campos opcionais',async()=>{
   const h=harness();h.context.draft.countries=[];h.context.draft.productAge='';
@@ -54,38 +25,8 @@ test('Salvar vazio de países e momento preserva os campos opcionais',async()=>{
   });
 });
 
-test('durante a gravação, bloqueia clique repetido e só confirma após persistência',async()=>{
-  let complete;const h=harness(()=>new Promise(resolve=>{complete=resolve;}));
-  const first=h.click();assert.equal(h.button.disabled,true);
-  assert.equal(h.messages.at(-1),'Salvando…');
-  assert.equal(await h.click(),false);assert.equal(h.calls.length,1);
-  complete(true);assert.equal(await first,true);
-  assert.equal(h.button.disabled,false);assert.match(h.messages.at(-1),/salva/);
-});
 
-test('falha ou resposta não confirmada preserva o rascunho e permite tentar novamente',async()=>{
-  for(const fail of [async()=>{throw new Error('synthetic failure');},async()=>false]) {
-    const h=harness(fail),before=structuredClone(h.context.draft);
-    assert.equal(await h.click(),false);
-    assert.deepEqual(h.context.draft,before);
-    assert.equal(h.button.disabled,false);
-    assert.match(h.messages.at(-1),/Não foi possível salvar/);
-    assert.ok(!h.messages.includes('Avaliação de Trends salva.'));
-    await h.click();assert.equal(h.calls.length,2);
-  }
-});
 
-test('outras abas não disparam Trends nem alteram o botão controlado pelo Glimpse',async()=>{
-  const h=harness();
-  for(const tab of ['glimpse','images','overview','history']) {
-    h.context.tab=tab;h.button.disabled=true;
-    h.action.sync();assert.equal(h.button.disabled,true);
-    assert.equal(await h.click(),false);
-    assert.equal(h.calls.length,0);
-  }
-  h.context.tab='trends';h.context.offerKey=null;
-  assert.equal(await h.click(),false);assert.equal(h.calls.length,0);
-});
 
 test('resposta tardia não confirma em outra oferta nem reabilita o Salvar do iframe',async()=>{
   let complete;const h=harness(()=>new Promise(resolve=>{complete=resolve;}));

@@ -80,6 +80,30 @@ function payoutInBrl(sale, exchangeRate) {
   return null;
 }
 
+function reconciledGuruMediaDates(sales, valuesByDate, exchangeRate, {billingSales=[],campaignId=null}={}) {
+  const billingByKey=new Map(),aggregateById=new Map((billingSales||[]).filter(s=>s?.source==='mcc_conversion_aggregate').map(s=>[String(s.sale_id),s]));
+  for(const item of billingSales||[]){if(item?.source!=='gurumedia_postback'||item.active===false||!item.mcc_match_aggregate_id)continue;const key=String(item.source_ref||item.external_id||item.sale_id||'').toLowerCase().match(/^(?:external:)?gurumedia_postback:([0-9a-f-]{36})$/)?.[1];const aggregate=aggregateById.get(String(item.mcc_match_aggregate_id));if(key&&aggregate&&String(aggregate.campaign_id||'')===String(campaignId||''))billingByKey.set(key,aggregate)}
+  const groups = new Map(), matched = new Set();
+  for (const sale of Array.isArray(sales) ? sales : []) {
+    const date = validDate(sale?.campaignDate);
+    if (!date) continue;
+    const group = groups.get(date) || [];
+    group.push(sale); groups.set(date, group);
+  }
+  for (const [date, group] of groups) {
+    const original = valuesByDate.get(date);
+    if (original && Number(original.conversions) > 0 && group.some(sale => sale.historicalBillingMatch === true)) { matched.add(date); continue; }
+    if(original&&Number.isFinite(Number(original.conversions))&&Number(original.conversions)>=group.length&&group.every(sale=>{const aggregate=billingByKey.get(String(sale.saleKey||'').toLowerCase());return aggregate&&String(aggregate.sale_date||'')===date})) {matched.add(date);continue}
+    if (!original || group.some(sale => sale.googleAdsStatus !== 'processed' || !sale.saleKey)) continue;
+    if (new Set(group.map(sale => sale.saleKey)).size !== group.length || original.conversions !== group.length) continue;
+    const values = group.map(sale => payoutInBrl(sale, exchangeRate));
+    if (values.some(value => value == null) || !Number.isFinite(original.commission) || original.commission <= 0) continue;
+    const amount = values.reduce((sum, value) => sum + value, 0);
+    if (Math.abs(amount - original.commission) <= Math.max(0.01, Math.max(amount, original.commission) * 0.005)) matched.add(date);
+  }
+  return matched;
+}
+
 function summarizeGuruMediaSalesByCampaignDate(projection, exchangeRate) {
   const result = new Map();
   for (const [campaignId, group] of projection?.byCampaignId || []) {
@@ -106,7 +130,7 @@ function summarizeGuruMediaSalesByCampaignDate(projection, exchangeRate) {
   return result;
 }
 
-function projectGuruMediaSalesIntoDiary(rows, sales, { exchangeRate, getRowDate = rowDate } = {}) {
+function projectGuruMediaSalesIntoDiary(rows, sales, { exchangeRate, getRowDate = rowDate, billingSales=[], campaignId=null } = {}) {
   const grouped = new Map();
   for (const sale of Array.isArray(sales) ? sales : []) {
     const date = validDate(sale?.campaignDate);
@@ -128,7 +152,10 @@ function projectGuruMediaSalesIntoDiary(rows, sales, { exchangeRate, getRowDate 
     const date = getRowDate(row);
     if (date && !rowByDate.has(date)) rowByDate.set(date, index);
   });
+  const originals = new Map(result.map(row => [getRowDate(row), { conversions: row?.cells?.F?.value, commission: row?.cells?.P?.value }]));
+  const reconciled = reconciledGuruMediaDates(sales, originals, exchangeRate, {billingSales,campaignId});
   for (const [date, addition] of grouped) {
+    if (reconciled.has(date)) continue;
     let index = rowByDate.get(date);
     if (index == null) {
       const [year, month, day] = date.split('-');
@@ -161,6 +188,7 @@ export {
   guruMediaSalesCount,
   payoutInBrl,
   projectGuruMediaSalesIntoDiary,
+  reconciledGuruMediaDates,
   summarizeGuruMediaSalesByCampaignDate,
   salesForCampaign,
 };

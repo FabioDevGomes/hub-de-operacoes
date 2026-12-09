@@ -1,7 +1,9 @@
 import * as Domain from './clickbank-top-offers-domain.mjs?v=6';
+import {clickBankPendingSteps} from './clickbank-curation-progress.mjs?v=1';
 import {termosNegativosParaEntrega} from './entrega-termos-lab.mjs';
-import * as Storage from './clickbank-top-offers-storage.mjs?v=17';
-import {mountClickBankTopOffersView} from './clickbank-top-offers-view.mjs?v=71';
+import * as Storage from './clickbank-top-offers-storage.mjs?v=19';
+import {mountClickBankTopOffersView} from './clickbank-top-offers-view.mjs?v=74';
+import {setCandidateReason} from '../top-performance/guru-keyword-reasons.mjs?v=2';
 import {mountExtensionCapture} from './extension-capture.mjs?v=7';
 import {mergeDtcCountries,removeManualCountry as removeManualCountryMetadata} from './dtc-country-capture.mjs?v=6';
 import {withSalesPageType} from './sales-page-type.mjs?v=3';
@@ -15,12 +17,12 @@ import * as GlimpseStorage from '../glimpse-storage.mjs';
 import * as TopOffersDecision from './clickbank-top-offers-decision.mjs?v=decision-row-request-highlight-1';
 import {mountGlimpseHeaderAction} from '../glimpse-embed-controls.mjs?v=5';
 import {mountCurationListFocus} from '../list-focus.mjs?v=3';
-import {createCampaignDelivery,getCampaignDeliveriesForOffer,updateCampaignDeliveryCountriesForOffer,updateCampaignDeliveryPositiveKeywordsForOffer,updateCampaignDeliveryNegativeKeywordsForOffer,updateCampaignDeliveryImageSearchTermForOffer,listCampaignDeliveries,CAMPAIGN_DELIVERY_STORAGE_KEY} from '../../campaign-delivery/delivery-store.mjs?v=18';
+import {createCampaignDelivery,getCampaignDeliveriesForOffer,updateCampaignDeliveryCountriesForOffer,updateCampaignDeliveryPositiveKeywordsForOffer,updateCampaignDeliveryNegativeKeywordsForOffer,updateCampaignDeliveryImageSearchTermForOffer,listCampaignDeliveries,CAMPAIGN_DELIVERY_STORAGE_KEY} from '../../campaign-delivery/delivery-store.mjs?v=21';
 import {listClickBankKeywordSources} from '../../google-ads/google-ads-clickbank-keyword-bridge.mjs?v=3';
 import {productNameFromOfferTitle} from './product-name.mjs?v=1';
 import {isClickBankCommissionUsd,parseClickBankCommissionUsd} from '../../campaign-delivery/commission-domain.mjs?v=1';
 import {curationBridges} from '../central-bridge-slot.mjs';
-import {createCurationCentralClients} from '../guru-central-client.mjs';
+import {createCurationCentralClients} from '../guru-central-client.mjs?v=3';
 
 const root = document.querySelector('#clickbankTopOffersRoot');
 const storageNotice = document.querySelector('#clickbankStorageNotice');
@@ -43,7 +45,7 @@ try {
 }
 let captures = [], offerMetadata = [], trends = [], images = [], decisions = [], glimpse = [], pending = null, saving = false, deliverySnapshot = null;
 async function refreshDeliveries(){if(curationBridges.delivery)deliverySnapshot=await curationBridges.delivery.list();}
-function displayedDeliveries(){if(!curationBridges.delivery)return listCampaignDeliveries();if(!deliverySnapshot)throw Error('Entregas centrais indisponíveis');return deliverySnapshot.deliveries;}
+function displayedDeliveries(){if(!curationBridges.delivery)return listCampaignDeliveries().filter(row=>!row.removedAtUtc);if(!deliverySnapshot)throw Error('Entregas centrais indisponíveis');return deliverySnapshot.deliveries.filter(row=>!row.removedAtUtc);}
 function linkedDeliveries(key){return curationBridges.delivery?curationBridges.delivery.forOffer(deliverySnapshot,key,'CB'):getCampaignDeliveriesForOffer(key);}
 async function updateDelivery(item,changes,localUpdate){
   if(!curationBridges.delivery)return localUpdate();
@@ -54,7 +56,8 @@ async function updateDelivery(item,changes,localUpdate){
 const listFocus=mountCurationListFocus('clickbank-top-offers',{blockingSelector:'#offerSheet:not(.hidden), #sharedDecisionDialog[open]',highlightOnCapture:false,restoreOnWindowReturn:false,suppressPulseOnPageHide:true});
 const view = mountClickBankTopOffersView({root, actions:{
   validateImport,confirmImport,exportBackup,restoreBackup,openTrends,saveTrend,saveDecision,
-  addTrendCandidate,addTrendCandidates,editTrendCandidate,removeTrendCandidate,addManualCountry,removeManualCountry,saveSalesPageType,saveBrandBidding,saveAffiliateLink,saveCanonicalProductName,saveImage,editImageCandidate,removeImageCandidate,saveImageSearchTerm,
+  saveProgressConfirmation,addTrendCandidate,addTrendCandidates,editTrendCandidate,removeTrendCandidate,addManualCountry,removeManualCountry,saveSalesPageType,saveBrandBidding,saveAffiliateLink,saveCanonicalProductName,saveImage,editImageCandidate,removeImageCandidate,saveImageSearchTerm,
+  addTableCandidates,editTableCandidate,removeTableCandidate,saveCandidateReason,confirmEmptyNegative,saveTrendChart,
   openImages,openImagesExcluding,openGlimpse,startCampaignDelivery,saveCommissionUsd,restoreListFocus:()=>listFocus.restore(),
 }});
 mountGlimpseHeaderAction({frame:root.querySelector('#glimpseFrame'),panel:root.querySelector('[data-panel="glimpse"]'),backButton:root.querySelector('#closeSheet'),actionButton:root.querySelector('#saveSheetButton'),finishLabel:'Salvar',showSavedFeedback:true,disableUntilSaveRetry:true});
@@ -175,6 +178,9 @@ async function startCampaignDelivery(item) {
   }
   const metadata = metadataFor(item);
   const trendRecord = trendsFor(item);
+  const decision=decisions.find(record=>record.offerKey===item.offerKey)||{};
+  const pending=clickBankPendingSteps(item,metadata,trendRecord,imagesFor(item),decision);
+  if(pending.length){view.openOffer(item.offerKey,'trends');view.showMessage('Conclua as etapas pendentes da curadoria antes de iniciar a entrega: '+pending.map(step=>step.nome).join(', ')+'.',{error:true});return false}
   const latestAssessment = Trends.latestAssessment(trendRecord.assessments);
   const selectedCountries = Array.isArray(trendRecord.pageDraft?.countries)
     ? trendRecord.pageDraft.countries
@@ -343,6 +349,27 @@ async function saveTrend(offerKey,status,draft={}) {
   catch(error) { console.error('A avaliação foi salva, mas a ficha ClickBank não pôde ser atualizada.',error); }
   return true;
 }
+async function saveTrendChart(offerKey,field,image){const item=currentOffer(offerKey);if(!item)throw Error('Oferta indisponível.');const saved=await Storage.saveClickBankTrendChart(baseRecord(item),field,image);offerMetadata=replaceRecord(offerMetadata,saved);show();return {...saved,offerId:offerKey}}
+async function addTableCandidates(type,offerKey,value) {
+ const item=currentOffer(offerKey);if(!item)return {ok:false,message:'Oferta indisponível.'};
+ const terms=String(value||'').split(/\r?\n/u).map(x=>x.trim()).filter(Boolean);
+ if(type==='positive')return addTrendCandidates(offerKey,terms);
+ const current=clickBankImageCandidates(imagesFor(item)),seen=new Set(current.map(x=>x.toLocaleLowerCase('pt-BR'))),added=[];
+ for(const term of terms){if(Array.from(term).length>500)return {ok:false,message:'Cada candidata pode ter até 500 caracteres.'};const key=term.toLocaleLowerCase('pt-BR');if(!seen.has(key)){seen.add(key);added.push(term)}}
+ if(!added.length)return {ok:false,message:'Nenhuma candidata nova.'};if(current.length+added.length>100)return {ok:false,message:'Limite de 100 candidatas negativas.'};
+ try{const ok=await saveImageKeywordCandidates(offerKey,[...current,...added],added.length+' candidata(s) negativa(s) adicionada(s).');return {ok,message:ok?'Candidatas adicionadas.':'Não foi possível salvar.'}}catch{return {ok:false,message:'Não foi possível salvar as candidatas.'}}
+}
+async function editTableCandidate(type,id,index,value){const ok=await (type==='positive'?editTrendCandidate(id,index,value):editImageCandidate(id,index,value));return {ok,changed:ok,message:ok?'Candidata atualizada.':'Não foi possível atualizar.'}}
+async function removeTableCandidate(type,id,index){const ok=await (type==='positive'?removeTrendCandidate(id,index):removeImageCandidate(id,index));return {ok,message:ok?'Candidata removida.':'Não foi possível remover.'}}
+async function saveProgressConfirmation(id,field,value){
+ const item=currentOffer(id);if(!item)throw Error('Oferta indisponível.');
+ if(!['keywords','imageSearch'].includes(field))throw Error('Confirmação inválida.');
+ const saved=await Storage.saveKeywordCandidateReason(baseRecord(item),'','', '',previous=>({...previous,curationProgressConfirmations:{...(previous.curationProgressConfirmations||{}),[field]:value}}));
+ offerMetadata=replaceRecord(offerMetadata,saved);show();return saved;
+}
+async function saveCandidateReason(id,type,term,reason){const item=currentOffer(id);if(!item)throw Error('Oferta indisponível.');const saved=await Storage.saveKeywordCandidateReason(baseRecord(item),type,term,reason,setCandidateReason);offerMetadata=replaceRecord(offerMetadata,saved);show();return saved}
+async function confirmEmptyNegative(id){const item=currentOffer(id);if(!item)return {ok:false,message:'Oferta indisponível.'};const old=imagesFor(item);if(clickBankImageCandidates(old).length)return {ok:false,message:'Existem candidatas negativas.'};const saved=await Storage.putOfferRecord(Storage.STORES.images,{...old,...baseRecord(item),negativeKeywordCandidates:[],negativeKeywordCandidatesReviewedAt:new Date().toISOString()});images=replaceRecord(images,saved);show();return {ok:true,message:'Ausência de candidatas negativas confirmada.'}}
+
 async function addTrendCandidate(offerKey,value) {
   const item=currentOffer(offerKey),term=String(value||'').trim(); if(!item||!term)return false;
   const old=trendsFor(item),candidates=[...(old.keywordCandidates||[])];
@@ -519,7 +546,7 @@ async function addImageKeywordCandidates(input,button=null) {
 }
 async function saveImageKeywordCandidates(offerKey,candidates,message='Candidatas negativas salvas.') {
   const item=currentOffer(offerKey);if(!item)return false;
-  const old=imagesFor(item),stored={...old,...baseRecord(item),negativeKeywordCandidates:uniqueClickBankImageCandidates(candidates)};
+  const old=imagesFor(item),stored={...old,...baseRecord(item),negativeKeywordCandidates:uniqueClickBankImageCandidates(candidates),negativeKeywordCandidatesReviewedAt:null};
   await Storage.putOfferRecord(Storage.STORES.images,stored);images=replaceRecord(images,stored);show();
   const synced=await syncDeliveryNegativeKeywords(item);
   view.showMessage(synced?message:message+' A entrega vinculada não foi atualizada; reabra o fluxo para tentar novamente.',{error:!synced});
@@ -562,7 +589,7 @@ function openImages(term,country) {
   const item=currentOffer(view.getActiveOfferKey?.()),candidates=item?clickBankImageCandidates(imagesFor(item)):[];
   const url=candidates.length?Images.imageSearchUrlExcluding(term,country,candidates):Images.imageSearchUrl(term,country);
   const tab=window.open(url,'google-images-clickbank-top-offers');
-  if(tab)tab.focus();else view.showMessage('O navegador bloqueou a aba. Libere pop-ups para este endereço local.',{error:true});
+  if(tab){tab.focus();if(item)void saveProgressConfirmation(item.offerKey,'imageSearch',true).catch(console.error)}else view.showMessage('O navegador bloqueou a aba. Libere pop-ups para este endereço local.',{error:true});
 }
 function openImagesExcluding(term,country,candidates) {
   const tab=window.open(Images.imageSearchUrlExcluding(term,country,candidates),'google-images-clickbank-top-offers');

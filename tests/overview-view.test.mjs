@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
-import {test} from 'node:test';
+import {test,after} from 'node:test';
 import {createRoot,format} from './helpers/view-dom.mjs';
-const context=vm.createContext({window:{},setTimeout,clearTimeout,setInterval,clearInterval});
+const timers=new Set();
+const testSetTimeout=(callback,delay,...args)=>{const timer=setTimeout(()=>{timers.delete(timer);callback(...args)},delay);timer.unref();timers.add(timer);return timer};
+const testClearTimeout=timer=>{timers.delete(timer);clearTimeout(timer)};
+const testSetInterval=(callback,delay,...args)=>{const timer=setInterval(callback,delay,...args);timer.unref();timers.add(timer);return timer};
+const testClearInterval=timer=>{timers.delete(timer);clearInterval(timer)};
+after(()=>{for(const timer of timers){clearTimeout(timer);clearInterval(timer)}timers.clear()});
+const context=vm.createContext({window:{},setTimeout:testSetTimeout,clearTimeout:testClearTimeout,setInterval:testSetInterval,clearInterval:testClearInterval});
 vm.runInContext(await readFile(new URL('../src/overview/campaign-status-domain.js',import.meta.url),'utf8'),context);
 context.window.CampaignStatusDomain=context.CampaignStatusDomain;
 vm.runInContext(await readFile(new URL('../src/overview-domain.js',import.meta.url),'utf8'),context);
@@ -29,10 +35,34 @@ function setup(rows,preferences,actionOverrides={},viewToUse=view,domainToUse=do
     actions:{showProduct:(...args)=>calls.push(['product',...args]),editMinimumRoi:(...args)=>calls.push(['roi',...args]),confirmFractionalValue:(...args)=>calls.push(['fractional',...args]),refreshExchangeRate:()=>calls.push(['refresh-rate']),getDuplicateCampaignGroups:()=>({groups:[],unverifiableCount:0}),...actionOverrides}});
   return {...dom,state,snapshot,calls,controller};
 }
+test('pausa manual confirmada permanece em Ativas com indicador laranja',()=>{
+  const instant=new Date(Date.now()-3600000).toISOString();
+  const action={managerCustomerId:'1234567890',customerId:'1111111111',campaignId:'987',campaignStatus:'PAUSED',observedAt:instant};
+  const campaign=row('Campanha manual','pausada',10,{googleAdsCampaignAction:action});
+  const s=setup([campaign]);
+  s.snapshot.manualPauseHistory=[{eventType:'manual_pause',status:'completed',completedAtUtc:instant,changes:[{campaignInternalId:campaign.campaignId,managerCustomerId:action.managerCustomerId,customerId:action.customerId,campaignId:action.campaignId}]}];
+  s.controller.render();
+  assert.match(s.get('#totalsBody').innerHTML,/overview-manual-pause-badge/);
+  assert.match(s.get('#totalsBody').innerHTML,/Pausa manual confirmada pelo Hub/);
+});
+test('pausa manual antiga não fica em Ativas e confirmação de outra conta não é usada',()=>{
+  const instant=new Date(Date.now()-30*3600000).toISOString();
+  const action={managerCustomerId:'1234567890',customerId:'1111111111',campaignId:'987',campaignStatus:'PAUSED',observedAt:instant};
+  const campaign=row('Campanha manual antiga','pausada',10,{googleAdsCampaignAction:action});
+  const s=setup([campaign]);
+  s.snapshot.manualPauseHistory=[{eventType:'manual_pause',status:'completed',completedAtUtc:instant,changes:[{campaignInternalId:campaign.campaignId,managerCustomerId:action.managerCustomerId,customerId:action.customerId,campaignId:action.campaignId}]}];
+  s.controller.render();
+  assert.doesNotMatch(s.get('#totalsBody').innerHTML,/overview-manual-pause-badge/);
+  const s2=setup([row('Campanha outra conta','pausada',10,{googleAdsCampaignAction:action})]);
+  s2.snapshot.manualPauseHistory=[{eventType:'manual_pause',status:'completed',completedAtUtc:new Date().toISOString(),changes:[{campaignInternalId:'id-Campanha outra conta',managerCustomerId:action.managerCustomerId,customerId:'9999999999',campaignId:action.campaignId}]}];
+  s2.controller.render();
+  assert.doesNotMatch(s2.get('#totalsBody').innerHTML,/overview-manual-pause-badge/);
+});
 test('campaign analysis check is the final marker after the existing campaign dots',()=>{
-  const rows=['Campanha A','Campanha B'].map(name=>row(name,'ativa',10,{productKey:'produto-compartilhado',totals:{investment:10,impressions:5,clicks:1,conversions:0},d0Totals:{investment:10,impressions:5,clicks:1}}));
+  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const rows=['Campanha A','Campanha B'].map(name=>row(name,'ativa',10,{productKey:'produto-compartilhado',totals:{investment:10,impressions:5,clicks:1,conversions:0},d0Totals:{investment:10,impressions:name==='Campanha A'?12:5,clicks:1,date:today}}));
   const s=setup(rows);
-  s.snapshot.campaignAnalysisIndicators=[{campaignId:'id-Campanha A',occurredAtUtc:'2026-11-06T03:20:00.000Z',action:'CPA aumentado em 2%'}];
+  s.snapshot.campaignAnalysisIndicators=[{campaignId:'id-Campanha A',occurredAtUtc:new Date().toISOString(),action:'CPA aumentado em 2%'}];
   context.__hubGetCampaignImpressionNotificationForToday=({campaignInternalId})=>campaignInternalId==='id-Campanha A'?{threshold:10,impressions:12}:null;
   try{
     s.controller.render();
@@ -40,8 +70,18 @@ test('campaign analysis check is the final marker after the existing campaign do
     const markers=['overview-campaign-impression-alert-dot','d0-product-duplicate-dot','consolidated-product-click-dot','overview-campaign-analysis-check'].map(name=>markup.indexOf(name));
     assert.ok(markers.every(index=>index>=0),'a notificação, os indicadores de produto e a análise devem estar presentes');
     assert.deepEqual(markers,[...markers].sort((a,b)=>a-b),'o check de análise fica por último, à direita dos outros indicadores');
-    assert.match(markup,/aria-label="Análise de campanha registrada: CPA aumentado em 2%/);
+    assert.match(markup,/aria-label="Última análise de campanha: CPA aumentado em 2%/);
   }finally{delete context.__hubGetCampaignImpressionNotificationForToday}
+});
+test('bolinha azul usa o limite configurado e impressões D0 de hoje, sem depender de notificação recebida',()=>{
+  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const preferences={getItem:key=>key==='hub:google-ads-impression-notification:threshold:v1'?JSON.stringify({threshold:10}):null};
+  const rows=[row('No limite','ativa',0,{d0Totals:{date:today,impressions:10}}),row('Acima','ativa',0,{d0Totals:{date:today,impressions:19}}),row('Abaixo','ativa',0,{d0Totals:{date:today,impressions:9}}),row('Antiga','ativa',0,{d0Totals:{date:'2020-01-01',impressions:19}}),row('Ausente','ativa',0,{d0Totals:{date:today,impressions:null}})];
+  const s=setup(rows,preferences);s.controller.render();
+  const html=s.get('#totalsBody').innerHTML,markup=name=>html.match(new RegExp(`<tr[^>]*data-campaign="${name}"[^>]*>(.*?)</tr>`))[1];
+  for(const name of ['No limite','Acima'])assert.match(markup(name),/overview-campaign-impression-alert-dot/);
+  for(const name of ['Abaixo','Antiga','Ausente'])assert.doesNotMatch(markup(name),/overview-campaign-impression-alert-dot/);
+  assert.match(markup('Acima'),/19 impressões em D0 · limite: 10/);
 });
 test('confirmed analysis survives a subsequent table render',()=>{
   const s=setup([row('Campanha A','ativa',10)]);s.controller.render();
@@ -58,7 +98,7 @@ test('campaign rows do not show the situation hint when the status column is hid
   assert.doesNotMatch(markup,/Situação|overview-hidden-situation-hint/);
 });
 test('campaign analysis check follows its saved hourly retention and expires without reloading',()=>{
-  let now=Date.now();const timers=[];const isolatedContext=vm.createContext({window:{},setTimeout:(callback,delay)=>{const timer={id:timers.length+1,callback,delay,cleared:false};timers.push(timer);return timer.id},clearTimeout:id=>{const timer=timers.find(item=>item.id===id);if(timer)timer.cleared=true},setInterval,clearInterval});
+  let now=Date.now();const timers=[];const isolatedContext=vm.createContext({window:{},setTimeout:(callback,delay)=>{const timer={id:timers.length+1,callback,delay,cleared:false};timers.push(timer);return timer.id},clearTimeout:id=>{const timer=timers.find(item=>item.id===id);if(timer)timer.cleared=true},setInterval:testSetInterval,clearInterval:testClearInterval});
   isolatedContext.Date=class extends Date{static now(){return now}};vm.runInContext(overviewDomainSource,isolatedContext);vm.runInContext(overviewViewSource,isolatedContext);
   const localView=isolatedContext.window.OverviewView,localDomain=isolatedContext.window.OverviewDomain,values=new Map(),preferences={getItem:key=>values.get(key)||null,setItem:(key,value)=>values.set(key,String(value))},s=setup([row('Campanha A','ativa',10)],preferences,{},localView,localDomain);
   s.snapshot.campaignAnalysisIndicators=[{campaignId:'id-Campanha A',occurredAtUtc:new Date(now-3600000+10000).toISOString(),action:'CPA aumentado em 2%'}];

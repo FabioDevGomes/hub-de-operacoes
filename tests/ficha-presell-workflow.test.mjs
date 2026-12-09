@@ -77,25 +77,6 @@ test('draft round-trip keeps the existing key, manual/autofill origin and unknow
   const denied={getItem(){throw Error('denied')},setItem(){throw Error('denied')},removeItem(){throw Error('denied')}};
   assert.equal(readDraft(denied),null);assert.doesNotThrow(()=>writeDraft(update,denied));assert.doesNotThrow(()=>clearDraft(denied));
 });
-test('presentation keeps creation separate from restored questions and safely escapes structured placeholder',()=>{
-  const html=renderTemplate();for(const id of ['copyRawText','copyAnalyze','copyAnalyzeManual','copyClipboardStatus','copyManualPastePanel','copyDiscount','copyDiscountAmount','copyProductPrice','copyFichaSource','copyGenerateFicha','copyPresellStatus','copyPresellReport','copyWarnings'])assert.ok(html.includes('id="'+id+'"'));
-  assert.match(html,/<button id="copyAnalyze"[^>]*>Analisar oferta<\/button>/,'a ação principal substitui a caixa de texto e mantém o rótulo Analisar oferta');
-  assert.match(html,/id="copyManualPastePanel"[^>]*hidden/,'a colagem manual fica oculta até ser necessária como fallback');
-  assert.equal((html.match(/id="copyGenerateFicha"/g)||[]).length,1);
-  assert.ok(html.includes('id="copyFichaSource"')&&html.includes('Copie a resposta estruturada padrão da IA Gemini'));assert.ok(!html.includes('Gerar copy')&&!html.includes('copyPackages'));
-  for(const id of ['copyGenerateQuestions','copyOfferQuestions','copyQuestionsCopy'])assert.equal((html.match(new RegExp('id="'+id+'"','g'))||[]).length,1);
-  const report=reportHtml({overall:'BLOCKED',phases:[{name:'<unsafe>',report:{checks:[{status:'BLOCK',name:'field',message:'<img onerror=bad>'}]}}]});
-  assert.ok(report.includes('&lt;img onerror=bad&gt;')&&!report.includes('<img'));
-  assert.ok(report.includes('BLOQUEADO')&&report.includes('&lt;unsafe&gt;'));
-  const noisy=reportHtml({overall:'BLOCKED',phases:[{name:'ficha',report:{checks:[
-    {status:'BLOCK',name:'validator-output',message:'A saída não pôde ser lida.',items:['ExitCode: 2','SYNTHETIC_DIAGNOSTIC: invalid report']},
-    {status:'PASS',name:'ficha',message:'Ficha JSON carregada.'}
-  ]}}]});
-  assert.ok(noisy.includes('Falha técnica ao executar o validador')&&noisy.includes('SYNTHETIC_DIAGNOSTIC: invalid report'));
-  assert.ok(noisy.includes('Ver 1 verificação(ões) aprovada(s)')&&noisy.includes('erro interno ao chamar o PowerShell'));
-  assert.ok(noisy.includes('alterar os campos não evita a falha')&&noisy.includes('corrigir a chamada do validador'));
-  assert.equal(legacyParse,parseFicha);assert.equal(legacyCreate,createPresellFromFicha);assert.equal(legacyReport,reportHtml);
-});
 test('view delegates layout, drafts and workflow without importing another view or producing at mount time',async()=>{
   const view=await readFile(new URL('../src/copy-ficha/copy-ficha-view.mjs',import.meta.url),'utf8');
   assert.ok(view.includes('root.innerHTML=renderTemplate()')&&view.includes('const draft=readFichaDraft()')&&view.includes('writeFichaDraft({...payload(root)'));

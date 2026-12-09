@@ -23,6 +23,7 @@ function publish(message, notifyCurrentTab = true) {
 try {
   if (typeof BroadcastChannel !== 'undefined') {
     channel = new BroadcastChannel(CHANNEL_NAME);
+    channel.unref?.();
     channel.addEventListener('message', event => notify(event.data || {}));
   }
 } catch {}

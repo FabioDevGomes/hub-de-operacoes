@@ -31,3 +31,17 @@ test('CPA service sends and checks the explicit 4-point step',async()=>{
   await assert.rejects(adjustGoogleAdsCampaignTargetCpa(input(3),{token:'synthetic-token',fetchImpl:async()=>{requested=true;return response({})}}),/não são válidos/);
   assert.equal(requested,false,'passos não suportados são recusados antes da rede');
 });
+
+test('novos passos são enviados e confirmados, e redução de 8 pontos é recusada',async()=>{
+  for(const [direction,step,target] of [['increase',6,'30360000'],['increase',8,'31280000'],['decrease',6,'24840000']]){
+    let body;
+    const result=await adjustGoogleAdsCampaignTargetCpa({...input(step),direction},{token:'synthetic-token',fetchImpl:async(_url,options)=>{
+      body=JSON.parse(options.body);
+      return response({ok:true,schema_version:1,operation:'adjust_campaign_target_cpa',verified:true,campaign_id:'333',previous_target_cpa_micros:'27600000',target_cpa_micros:target,currency_code:'USD',step_percentage_points:String(step)});
+    }});
+    assert.equal(body.step_percentage_points,String(step));assert.equal(body.direction,direction);assert.equal(result.targetCpaMicros,target);
+  }
+  let requested=false;
+  await assert.rejects(adjustGoogleAdsCampaignTargetCpa({...input(8),direction:'decrease'},{token:'synthetic-token',fetchImpl:async()=>{requested=true;return response({})}}));
+  assert.equal(requested,false);
+});

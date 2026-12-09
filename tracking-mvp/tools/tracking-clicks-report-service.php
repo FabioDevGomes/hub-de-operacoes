@@ -158,8 +158,13 @@ function tracking_clicks_fetch_report(PDO $pdo, array $dates, string $platform, 
 /** Aggregate sessions without exposing visitor or click identifiers. */
 function tracking_clicks_campaign_advance(PDO $pdo, array $dates, string $campaignId): array
 {
-    $stmt = $pdo->prepare("SELECT COUNT(*) AS sessions, COALESCE(SUM(advanced),0) AS advanced FROM (
+    $stmt = $pdo->prepare("SELECT COALESCE(SUM(CASE WHEN has_test=0 AND has_unknown=0 THEN 1 ELSE 0 END),0) AS sessions,
+        COALESCE(SUM(CASE WHEN has_test=0 AND has_unknown=0 THEN advanced ELSE 0 END),0) AS advanced,
+        COALESCE(SUM(CASE WHEN has_test=1 THEN 1 ELSE 0 END),0) AS excluded_tests,
+        COALESCE(SUM(CASE WHEN has_test=0 AND has_unknown=1 THEN 1 ELSE 0 END),0) AS unknown_sessions FROM (
         SELECT e.presell_host, e.visitor_id,
+            MAX(CASE WHEN e.is_test=1 THEN 1 ELSE 0 END) AS has_test,
+            MAX(CASE WHEN e.is_test IS NULL THEN 1 ELSE 0 END) AS has_unknown,
             CASE WHEN MAX(CASE WHEN e.event_type='outbound_click' THEN e.received_at_utc END)
               >= MIN(CASE WHEN e.event_type='page_view' THEN e.received_at_utc END) THEN 1 ELSE 0 END AS advanced
         FROM tracking_events e INNER JOIN tracking_allowed_domains d ON d.page_host=e.presell_host
@@ -172,7 +177,7 @@ function tracking_clicks_campaign_advance(PDO $pdo, array $dates, string $campai
     ) sessions");
     $stmt->execute([':start_at'=>$dates['start_at_utc'], ':end_at'=>$dates['end_before_utc'], ':campaign_id'=>$campaignId]);
     $row = $stmt->fetch();
-    return ['sessions'=>(int)$row['sessions'], 'advanced'=>(int)$row['advanced']];
+    return ['sessions'=>(int)$row['sessions'], 'advanced'=>(int)$row['advanced'], 'excluded_tests'=>(int)$row['excluded_tests'], 'unknown_sessions'=>(int)$row['unknown_sessions']];
 }
 
 function tracking_clicks_authorization_header(): ?string

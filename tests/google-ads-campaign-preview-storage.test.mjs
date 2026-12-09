@@ -179,3 +179,5 @@ test('linking a fresh preview does not flag its history as legacy', () => {
   assert.equal(saved.creationAuditBaseline, true);
   assert.equal(saved.creationAuditLegacyHistory, false);
 });
+
+test('preserva a configuração original de uma criação ativa para recuperação',()=>{const storage=memoryStorage();const entry=campaignEntry('pending');const original={managerCustomerId:entry.managerCustomerId,customerId:entry.customerId,campaignName:entry.campaignName,initialStatus:'ENABLED',finalUrl:'https://example.test/'};saveGoogleAdsCampaignPreview({...basePreview,entries:[{...entry,recoveryPayload:original}]},{storage});assert.deepEqual(loadGoogleAdsCampaignPreview(basePreview.id,{storage}).entries[0].recoveryPayload,original);original.campaignName='Outro';assert.notEqual(loadGoogleAdsCampaignPreview(basePreview.id,{storage}).entries[0].recoveryPayload.campaignName,'Outro');});

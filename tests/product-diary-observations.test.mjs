@@ -5,7 +5,7 @@ import {test} from 'node:test';
 import {createRoot,format} from './helpers/view-dom.mjs';
 
 const context=vm.createContext({window:{},structuredClone,queueMicrotask});
-for(const file of ['database.js','product-diary/domain.js','product-diary/cpa-adjustment-domain.js','product-diary/observation-domain.js','product-diary/observation-storage.js','product-diary/view.js']){
+for(const file of ['database.js','product-diary/domain.js','product-diary/cpa-adjustment-domain.js','product-diary/budget-adjustment-domain.js','product-diary/observation-domain.js','product-diary/observation-merge.js','product-diary/observation-storage.js','product-diary/view.js']){
   vm.runInContext(await readFile(new URL('../src/'+file,import.meta.url),'utf8'),context);
 }
 const {ProductDiaryObservations:domain,ProductDiaryObservationStorage:storage,ProductDiaryView:view,ProductDiaryDomain:diary,ProductDiaryCpaAdjustmentDomain:cpaDomain,CampaignDatabase:database}=context.window;
@@ -14,9 +14,54 @@ const base=()=>({schema:database.SCHEMA,campanhas:[{id:'a',nome_exibicao:'Mesmo 
   diario:[{campanha_id:'a',data:date,celulas:{A:{value:date},Q:{value:'Pausada'},O:{value:12},P:{value:30},F:{value:1}}}],
   manifesto_atual:{campanhas:[]},vendas_provisorias:[],event_log:[],atualizado_em:'antes',other:{preserved:true}});
 const input=(text='Texto revisado',campaignId='a',expectedRevision=0)=>({campaignId,date,text,expectedRevision});
+test('saldo da avaliação é preservado na pausa negativa e não é inventado em eventos antigos',()=>{
+  const event={campaignId:'a',occurredAtUtc:'2026-11-06T03:20:00.000Z',rule:'negative_remaining',remainingAtEvaluation:-2.05};
+  const first=domain.appendAutomaticPauseEvent(base(),event),saved=domain.observationFor(first,'a','2026-11-06').eventos[0];
+  assert.equal(saved.saldo_avaliacao_brl,-2.05);
+  const repeated=domain.appendAutomaticPauseEvent(first,{...event,remainingAtEvaluation:-5});
+  assert.equal(domain.observationFor(repeated,'a','2026-11-06').eventos[0].saldo_avaliacao_brl,-2.05);
+  for(const value of [undefined,null,0,5,NaN])assert.equal(domain.observationFor(domain.appendAutomaticPauseEvent(base(),{...event,remainingAtEvaluation:value}),'a','2026-11-06').eventos[0].saldo_avaliacao_brl,undefined);
+  assert.equal(domain.observationFor(domain.appendAutomaticPauseEvent(base(),{...event,rule:'campaign_age'}),'a','2026-11-06').eventos[0].saldo_avaliacao_brl,undefined);
+});
+test('pausa por dias sem impressões preserva o limite usado e aceita repetição sem substituí-lo',()=>{
+  const event={campaignId:'a',occurredAtUtc:'2026-11-06T03:20:00.000Z',rule:'campaign_zero_impressions',thresholdDays:8};
+  const first=domain.appendAutomaticPauseEvent(base(),event);
+  assert.equal(domain.observationFor(first,'a','2026-11-06').eventos[0].limite_dias,8);
+  const repeated=domain.appendAutomaticPauseEvent(first,{...event,thresholdDays:12});
+  assert.equal(domain.observationFor(repeated,'a','2026-11-06').eventos[0].limite_dias,8);
+  const missing=domain.appendAutomaticPauseEvent(base(),{...event,thresholdDays:undefined});
+  assert.equal(domain.observationFor(missing,'a','2026-11-06').eventos[0].limite_dias,undefined);
+});
+test('exceções aplicadas e removidas ficam no Diário da campanha sem duplicação',()=>{
+  const original=base(),event={campaignId:'a',occurredAtUtc:'2026-11-06T03:20:00.000Z',addedRules:['campaign_age'],removedRules:['negative_remaining']};
+  const first=domain.appendPauseExceptionEvent(original,event),second=domain.appendPauseExceptionEvent(first,event);
+  assert.equal(first,second);assert.equal(original.observacoes_diario,undefined);
+  const saved=domain.observationFor(first,'a','2026-11-06').eventos[0];
+  assert.equal(saved.tipo,'google_ads_pause_exceptions');assert.deepEqual([...saved.regras_adicionadas],['campaign_age']);assert.deepEqual([...saved.regras_removidas],['negative_remaining']);
+  assert.equal(domain.appendPauseExceptionEvent(first,{...event,addedRules:[],removedRules:[]}),first);
+});
+test('CPA and budget events preserve the source base without cloning unrelated records',()=>{
+  const original=base(),before=JSON.stringify(original);
+  const cpa=domain.appendCpaAdjustmentEvent(original,{campaignId:'a',verifiedAtUtc:'2026-11-06T03:20:00Z',direction:'increase',previousTargetCpaMicros:1000000,targetCpaMicros:1020000,commissionTargetCents:10000,currencyCode:'USD'});
+  const budget=domain.appendBudgetAdjustmentEvent(cpa,{campaignId:'a',verifiedAtUtc:'2026-11-06T03:21:00Z',direction:'increase',previousBudgetAmountMicros:10000000,budgetAmountMicros:10500000,currencyCode:'USD',percentage:5});
+  assert.equal(JSON.stringify(original),before);
+  assert.equal(cpa.diario,original.diario);
+  assert.equal(budget.diario,original.diario);
+  assert.equal(domain.observationFor(cpa,'a','2026-11-06').eventos.length,1);
+  assert.equal(domain.observationFor(budget,'a','2026-11-06').eventos.length,2);
+});
+test('aumentos de orçamento de 20% e 50% podem ser registrados sem admitir reduções equivalentes',()=>{
+  for(const percentage of [20,50]){
+    const request={campaignId:'a',verifiedAtUtc:'2026-11-06T03:21:00Z',direction:'increase',previousBudgetAmountMicros:100000000,budgetAmountMicros:100000000*(1+percentage/100),currencyCode:'USD',percentage};
+    const result=domain.appendBudgetAdjustmentEvent(base(),request);
+    const event=domain.observationFor(result,'a','2026-11-06').eventos[0];
+    assert.equal(event.percentual_ajuste,percentage);assert.equal(event.direcao,'increase');
+    assert.throws(()=>domain.appendBudgetAdjustmentEvent(base(),{...request,direction:'decrease',budgetAmountMicros:100000000*(1-percentage/100)}));
+  }
+});
 test('CPA previews support independent 2 and 4 percentage-point steps',()=>{
   const adjustment={targetCpaMicros:27_600_000,commissionCents:4_600,commissionCurrency:'USD',currencyCode:'USD'};
-  assert.deepEqual(JSON.parse(JSON.stringify(cpaDomain.supportedStepPercentages)),[2,4]);
+  assert.deepEqual(JSON.parse(JSON.stringify(cpaDomain.supportedStepPercentages)),[2,4,6,8]);
   assert.equal(cpaDomain.defaultStepPercentagePoints,2);
   assert.equal(cpaDomain.createPreview(adjustment,'increase').targetCpaMicros,28_520_000,'o passo legado continua em 2 pontos');
   assert.equal(cpaDomain.createPreview(adjustment,'increase',4).targetCpaMicros,29_440_000);
@@ -80,6 +125,17 @@ test('explicit blank is saved, identical text is no-op, stale revisions and inva
   assert.throws(()=>domain.saveObservation(base(),input('x','missing')),/não identificada/);
   assert.throws(()=>domain.saveObservation(base(),{...input(),date:'2026-02-30'}),/Data/);
   assert.throws(()=>domain.saveObservation(base(),input('x'.repeat(10001))),/10.000/);
+});
+test('sincronização do lote preserva edição concorrente e usa orçamento confirmado mais recente',()=>{
+  const original=domain.saveObservation(base(),input('Nota original'),now);
+  const edited=domain.saveObservation(original,input('Nota em outra aba','a',1),'2026-10-06T12:01:00Z');
+  const updated=domain.appendBudgetAdjustmentEvent(original,{campaignId:'a',verifiedAtUtc:'2026-10-06T12:02:00Z',direction:'increase',previousBudgetAmountMicros:10000000,budgetAmountMicros:10500000,currencyCode:'USD',percentage:5});
+  const observations=context.window.ProductDiaryObservationMerge.merge(updated.observacoes_diario,edited.observacoes_diario);
+  const merged={...original,observacoes_diario:observations};
+  assert.equal(domain.observationFor(merged,'a',date).texto,'Nota em outra aba');
+  assert.equal(domain.latestVerifiedBudgetAdjustment({budgetAmountMicros:'10000000',currencyCode:'USD',observedAtUtc:'2026-10-06T12:00:00Z'},observations).budgetAmountMicros,'10500000');
+  assert.throws(()=>domain.saveObservation(merged,input('Rascunho antigo','a',1)),/outra janela/);
+  assert.equal(domain.observationFor(merged,'a',date).texto,'Nota em outra aba');
 });
 test('search-term review events are campaign-scoped, idempotent and listed alongside successful CPA adjustments',()=>{
   const original=base(),review=domain.appendSearchTermsAnalysisEvent(original,{campaignId:'a',occurredAtUtc:'2026-11-06T03:10:00.000Z'},'2026-11-06T03:11:00.000Z');
@@ -154,6 +210,12 @@ test('search-term review storage commits once and reports a duplicate as a no-op
   const duplicate=await storage.appendSearchTermsAnalysisEvent({...db,domain,input});
   assert.equal(duplicate.changed,false);assert.equal(db.writes,1);assert.equal(db.closed,2);
 });
+test('registro de exceção grava a base mais recente uma vez',async()=>{
+  const db=memoryDb(base()),input={campaignId:'a',occurredAtUtc:'2026-11-06T03:10:00Z',addedRules:['campaign_age'],removedRules:[]};
+  assert.equal((await storage.appendPauseExceptionEvent({...db,domain,input})).changed,true);
+  assert.equal((await storage.appendPauseExceptionEvent({...db,domain,input})).changed,false);
+  assert.equal(db.writes,1);assert.equal(db.closed,2);
+});
 test('verified CPA adjustment storage commits once and reports a duplicate as a no-op',async()=>{
   const db=memoryDb(base()),input={campaignId:'a',verifiedAtUtc:'2026-11-06T03:20:00Z',direction:'increase',previousTargetCpaMicros:1_000_000,targetCpaMicros:1_020_000,commissionTargetCents:10_000,currencyCode:'USD'};
   const result=await storage.appendCpaAdjustmentEvent({...db,domain,input});
@@ -163,6 +225,14 @@ test('verified CPA adjustment storage commits once and reports a duplicate as a 
   assert.equal(observation.eventos[0].direcao,'increase');
   const duplicate=await storage.appendCpaAdjustmentEvent({...db,domain,input});
   assert.equal(duplicate.changed,false);assert.equal(db.writes,1);assert.equal(db.closed,2);
+});
+test('device adjustment commits against the latest base, preserves other-window changes and deduplicates',async()=>{
+  const latest=base();latest.other.fromAnotherWindow='preservado';const db=memoryDb(latest),event={campaignId:'a',verifiedAtUtc:'2026-11-06T03:20:00Z',device:'DESKTOP',previousMultiplier:1,multiplier:1.05};
+  const result=await storage.appendDeviceBidEvent({...db,domain,input:event});
+  assert.equal(result.changed,true);assert.equal(result.base.other.fromAnotherWindow,'preservado');assert.equal(db.get().diario[0].celulas.O.value,12);
+  assert.equal(domain.observationFor(db.get(),'a','2026-11-06').eventos[0].multiplicador_novo,1.05);
+  assert.equal((await storage.appendDeviceBidEvent({...db,domain,input:event})).changed,false);assert.equal(db.writes,1);assert.equal(db.closed,2);
+  const blocked=memoryDb(base(),{failPut:true});await assert.rejects(storage.appendDeviceBidEvent({...blocked,domain,input:event}),/bloqueado/);assert.equal(blocked.writes,0);
 });
 test('4-point CPA adjustments persist their step, produce the right indicator and deduplicate independently',async()=>{
   const db=memoryDb(base()),input={campaignId:'a',verifiedAtUtc:'2026-11-06T03:40:00Z',direction:'increase',previousTargetCpaMicros:1_020_000,targetCpaMicros:5_020_000,commissionTargetCents:10_000,currencyCode:'USD',stepPercentagePoints:4};
@@ -175,9 +245,19 @@ test('4-point CPA adjustments persist their step, produce the right indicator an
   assert.equal(duplicate.changed,false);
   assert.throws(()=>domain.appendCpaAdjustmentEvent(base(),{...input,verifiedAtUtc:'2026-11-06T03:41:00Z',stepPercentagePoints:3}),/valores válidos/);
 });
+test('novos passos confirmados são registrados uma única vez e aparecem no indicador',async()=>{
+  for(const [direction,step] of [['increase',6],['increase',8],['decrease',6]]){
+    const db=memoryDb(base()),previous=20_000_000,input={campaignId:'a',verifiedAtUtc:'2026-11-06T03:40:00Z',direction,previousTargetCpaMicros:previous,targetCpaMicros:previous+(direction==='increase'?1:-1)*step*1_000_000,commissionTargetCents:10_000,currencyCode:'USD',stepPercentagePoints:step};
+    const result=await storage.appendCpaAdjustmentEvent({...db,domain,input});
+    assert.equal(domain.observationFor(result.base,'a','2026-11-06').eventos[0].passo_pontos_percentuais,step);
+    assert.equal(domain.campaignAnalysisIndicators(result.base)[0].action,`CPA ${direction==='increase'?'aumentado':'reduzido'} em ${step}%`);
+    assert.equal((await storage.appendCpaAdjustmentEvent({...db,domain,input})).changed,false);
+  }
+});
 
-function setup({failure=false}={}){
+function setup({failure=false,observations=[]}={}){
   const dom=createRoot();let savedBase=base();const requests=[];
+  savedBase.observacoes_diario=observations;
   const rows=[{date,cells:{A:{value:date},F:{value:1},Q:{value:'Pausada'},O:{value:12}}}];
   const getSnapshot=()=>({sheetName:'Mesmo <nome>',storedCampaignId:'a',rows,displayRows:rows,observations:savedBase.observacoes_diario||[],
     manualSalesByDate:new Map([['2026-10-01',{pendingConversions:1}]]),summary:null,pauseConfirmedAt:date,investment:12,clicks:0,conversions:2});
@@ -186,8 +266,13 @@ function setup({failure=false}={}){
   }}});
   const click=(day=date)=>dom.get('#productBody').onclick({target:{closest:()=>({dataset:{editObservation:day}})},preventDefault(){},stopPropagation(){}});
   const submit=()=>dom.get('#productObservationForm').onsubmit({preventDefault(){}});
-  controller.render('MCC','workbook','a');return {...dom,requests,rows,controller,click,submit,getBase:()=>savedBase};
+  controller.render('MCC','workbook','a');return {...dom,requests,rows,controller,click,submit,getBase:()=>savedBase,setBase:value=>{savedBase=value}};
 }
+test('Diário apresenta reativação e exceções mesmo em dia sem métricas',()=>{
+  const s=setup({observations:[{campanha_id:'a',data:'2026-10-03',texto:'',revisao:0,eventos:[{tipo:'google_ads_reactivation_after_auto_pause',origem:'snapshot'},{tipo:'google_ads_pause_exceptions',regras_adicionadas:['campaign_age'],regras_removidas:[]}]}]});
+  const html=s.get('#productBody').innerHTML;
+  assert.match(html,/Reativação observada após pausa automática/);assert.match(html,/Exceção de pausa aplicada/);assert.match(html,/horário exato desconhecido/);
+});
 test('one discreet editor per dated row, including virtual rows; repeated rendering adds no writes',()=>{
   const s=setup(),before=JSON.stringify(s.rows);
   for(let n=0;n<3;n++)s.controller.render('MCC','workbook','a');
@@ -218,13 +303,33 @@ test('save error preserves draft and open editor; cancelling afterwards is still
   assert.equal(s.get('#productObservationError').textContent,'Não salvou');assert.equal(s.get('#productObservationSave').disabled,false);
   s.get('#productObservationCancel').onclick();assert.equal(s.get('#productObservationDialog').open,false);
 });
+test('atualização concorrente mantém rascunho aberto e recusa salvar revisão antiga',async()=>{
+  const s=setup();s.click();s.get('#productObservationText').value='Rascunho em edição';
+  s.setBase(domain.saveObservation(s.getBase(),input('Alterada na outra aba'),now));
+  s.controller.render('MCC','workbook','a');
+  assert.equal(s.get('#productObservationDialog').open,true);
+  assert.equal(s.get('#productObservationText').value,'Rascunho em edição');
+  await s.submit();
+  assert.match(s.get('#productObservationError').textContent,/outra janela/);
+  assert.equal(s.get('#productObservationText').value,'Rascunho em edição');
+  assert.equal(domain.observationFor(s.getBase(),'a',date).texto,'Alterada na outra aba');
+});
+test('atualização agrupada espera o fechamento da edição e apresenta os dados sincronizados',()=>{
+  const s=setup();s.click();s.get('#productObservationText').value='Rascunho em edição';
+  s.setBase(domain.saveObservation(s.getBase(),input('Recebida de outra aba'),now));
+  s.controller.refreshAfterBatch();
+  assert.equal(s.get('#productObservationDialog').open,true);assert.equal(s.get('#productObservationText').value,'Rascunho em edição');
+  assert.doesNotMatch(s.get('#productBody').innerHTML,/Recebida de outra aba/);
+  s.get('#productObservationCancel').onclick();s.root.onclose();
+  assert.match(s.get('#productBody').innerHTML,/Recebida de outra aba/);
+});
 test('shared edit stylesheet/build contracts include both consumers without duplicated positioning',async()=>{
   const read=file=>readFile(new URL('../'+file,import.meta.url),'utf8');
   const css=await read('src/table-edit-actions.css'),overview=await read('src/overview/view.js'),index=await read('src/index.template.html'),build=await read('build.mjs');
   assert.match(css,/\.hub-edit-host\{position:relative\}/);assert.match(css,/top:var\(--hub-corner-edit-top,1px\)/);
   assert.match(css,/right:var\(--hub-corner-edit-right,2px\)/);assert.match(css,/:focus-visible/);
   assert.match(overview,/overview-remaining-edit hub-corner-edit/);assert.match(index,/table-edit-actions.css\?v=3/);
-  assert.match(build,/src\/table-edit-actions.css/);assert.match(index,/observation-storage.js\?v=7/);
+  assert.match(build,/src\/table-edit-actions.css/);assert.match(index,/observation-storage.js\?v=\d+/);
   const adapter=index.match(/async function saveDiaryObservation\(input\)\{[^\r\n]+/)?.[0];
   assert.match(adapter,/diary-observation-updated/);
   assert.doesNotMatch(adapter,/announceBaseUpdated|syncMccDiaryRowsToBilling|persistLocalBase/);

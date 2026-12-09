@@ -2,7 +2,7 @@ import {
   GOOGLE_ADS_PRESELL_HANDOFF_SELECTION_KEY,
   buildGoogleAdsPresellCampaignHandoff,
   validateGoogleAdsPresellCampaignHandoff,
-} from './google-ads-presell-campaign-handoff.mjs?v=4';
+} from './google-ads-presell-campaign-handoff.mjs?v=6';
 
 export const GOOGLE_ADS_PRESELL_DEPLOY_JOBS_STORAGE_KEY = 'hub:presell-deploy-jobs:v1';
 
@@ -58,7 +58,7 @@ export function readSelectedGoogleAdsPresellCampaignHandoff({ storage = globalTh
   return readGoogleAdsPresellCampaignHandoffForJob(selectedJobId, { storage });
 }
 
-function productMatch(handoff, campaignProduct, offerName) {
+function productMatch(handoff, campaignProduct, offerName, identity) {
   const product = String(handoff?.product || '').trim();
   const campaign = String(campaignProduct || '').trim();
   const offer = String(offerName || '').trim();
@@ -68,15 +68,16 @@ function productMatch(handoff, campaignProduct, offerName) {
     || (normalizeProduct(campaign).startsWith(normalizeProduct(product) + ' ')
       && /^[a-z]{2}\d{2}$/i.test(normalizeProduct(campaign).slice(normalizeProduct(product).length + 1)));
   if (!campaignMatches) return { matched: false, reason: 'product-mismatch', product, targets: [] };
-  if (offer && !matchesGoogleAdsProductPhrase(offer, product)) return { matched: false, reason: 'offer-mismatch', product, targets: [] };
+  const linked = Boolean(handoff.campaignDeliveryId && identity?.deliveryId && handoff.campaignDeliveryId === identity.deliveryId && identity.offerKey && identity.offerKey === identity.selectedOfferKey && identity.platform && identity.platform === identity.selectedPlatform);
+  if (offer && !matchesGoogleAdsProductPhrase(offer, product) && !linked) return { matched: false, reason: 'offer-mismatch', product, targets: [] };
   return { matched: true, product };
 }
 
 /** Resolve only the explicit, one-time Pre-Sell handoff accepted by campaign creation. */
-export function resolveGoogleAdsPresellUrl({ handoff, accountId, campaignProduct, offerName } = {}) {
+export function resolveGoogleAdsPresellUrl({ handoff, accountId, campaignProduct, offerName, identity } = {}) {
   const accepted = validateGoogleAdsPresellCampaignHandoff(handoff);
   if (!accepted) return { ok: false, reason: 'no-handoff' };
-  const match = productMatch(accepted, campaignProduct, offerName);
+  const match = productMatch(accepted, campaignProduct, offerName, identity);
   if (!match.matched) return { ok: false, reason: match.reason, product: match.product };
   const id = String(accountId || '').replace(/\D/g, '');
   if (!id) return { ok: false, reason: 'no-account', product: accepted.product };
@@ -86,10 +87,10 @@ export function resolveGoogleAdsPresellUrl({ handoff, accountId, campaignProduct
 }
 
 /** Return the explicit handoff targets for the product, including any invalid directory mapping. */
-export function resolveGoogleAdsPresellTargets({ handoff, campaignProduct, offerName } = {}) {
+export function resolveGoogleAdsPresellTargets({ handoff, campaignProduct, offerName, identity } = {}) {
   const accepted = validateGoogleAdsPresellCampaignHandoff(handoff);
   if (!accepted) return { matched: false, reason: 'no-handoff', targets: [] };
-  const match = productMatch(accepted, campaignProduct, offerName);
+  const match = productMatch(accepted, campaignProduct, offerName, identity);
   if (!match.matched) return { ...match, targets: [] };
   return {
     matched: true,
@@ -97,7 +98,7 @@ export function resolveGoogleAdsPresellTargets({ handoff, campaignProduct, offer
     targets: accepted.targets.map(target => ({
       accountId: target.accountId,
       accountName: target.accountName,
-      ...resolveGoogleAdsPresellUrl({ handoff: accepted, accountId: target.accountId, campaignProduct, offerName }),
+      ...resolveGoogleAdsPresellUrl({ handoff: accepted, accountId: target.accountId, campaignProduct, offerName, identity }),
     })),
   };
 }

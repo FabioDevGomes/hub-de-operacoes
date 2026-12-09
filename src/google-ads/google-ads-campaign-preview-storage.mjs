@@ -1,3 +1,4 @@
+import { normalizeRecoveryResolution } from './google-ads-recovery-resolution.mjs?v=1';
 export const GOOGLE_ADS_CAMPAIGN_PREVIEWS_STORAGE_KEY = 'hub.google-ads.campaign-creation.previews:v1';
 
 const idPattern = /^[\w-]{1,120}$/;
@@ -89,6 +90,8 @@ function normalizePreviewEntry(value) {
   const creationAttempts = creationAttemptsValue.map(normalizeCampaignCreationAttempt);
   if (creationAttempts.some(attempt => attempt === null)
       || new Set(creationAttempts.map(attempt => attempt.attemptId)).size !== creationAttempts.length) return null;
+  const creationResolution = normalizeRecoveryResolution(value.creationResolution, creationAttempts);
+  if (creationResolution === undefined) return null;
   if ((state === 'pending' || state === 'preview_failed') && previewResult) return null;
   if (state === 'preview_stale' && (!previewResult || !errorMessage)) return null;
   if (state === 'preview_failed' && !errorMessage) return null;
@@ -114,10 +117,16 @@ function normalizePreviewEntry(value) {
           || (adGroupCount !== 1 && (adGroupId !== '' || adGroupStatus !== ''))) return null;
       if (!['previewing', 'preview_stale'].includes(state)) state = 'existing';
   } else if (previewResult || ['existing', 'previewed'].includes(state)) return null;
+  const recoveryPayload = value.recoveryPayload == null ? null : value.recoveryPayload;
+  if (recoveryPayload !== null && (typeof recoveryPayload !== 'object' || Array.isArray(recoveryPayload)
+      || recoveryPayload.initialStatus !== 'ENABLED' || recoveryPayload.managerCustomerId !== managerCustomerId
+      || recoveryPayload.customerId !== customerId || recoveryPayload.campaignName !== campaignName
+      || JSON.stringify(recoveryPayload).length > 65536)) return null;
   return {
     managerCustomerId,
     customerId,
     campaignName,
+    ...(recoveryPayload ? {recoveryPayload: structuredClone(recoveryPayload)} : {}),
     accountName: safeText(value.accountName, 240),
     percent: safeText(value.percent, 12),
     payloadFingerprint: payloadFingerprint.toLowerCase(),
@@ -126,6 +135,7 @@ function normalizePreviewEntry(value) {
     errorMessage,
     diagnostic: normalizePreviewDiagnostic(value.diagnostic),
     creationAttempts,
+    creationResolution,
     previewResult: previewResult ? {
       resultType,
       campaignName: safeText(previewResult.campaignName, 240),
@@ -308,6 +318,22 @@ export function saveGoogleAdsCampaignCreationAttempt(previewId, { managerCustome
     entries[index] = { ...previous, creationAttempts: attempts.slice(-20) };
     return { ...preview, creationAuditVersion: 2, entries };
   }, { storage });
+}
+
+export function saveGoogleAdsCampaignCreationResolution(previewId, { managerCustomerId, customerId, campaignName, resolution } = {}, { storage = null } = {}) {
+  return updatePreview(previewId, preview => {
+    if (!preview.batchId || preview.invalidatedAt || preview.creationAuditVersion !== 2) throw new Error('Trilha original indisponível.');
+    const matches = preview.entries.map((entry,index)=>({entry,index})).filter(({entry})=>entry.managerCustomerId===String(managerCustomerId||'') && entry.customerId===String(customerId||'') && entry.campaignName===String(campaignName||''));
+    if (matches.length !== 1) throw new Error('Identidade da campanha não é única.');
+    const {entry,index}=matches[0], normalized=normalizeRecoveryResolution(resolution,entry.creationAttempts);
+    if (!normalized) throw new Error('A conferência não corresponde à tentativa incerta.');
+    if (entry.creationResolution) {
+      if (JSON.stringify(entry.creationResolution)!==JSON.stringify(normalized)) throw new Error('Uma conferência diferente já está registrada.');
+      return preview;
+    }
+    const entries=[...preview.entries]; entries[index]={...entry,creationResolution:normalized};
+    return {...preview,entries};
+  }, {storage});
 }
 
 export function releaseGoogleAdsCampaignPreviewFromBatch(previewId, batchId, { storage = null } = {}) {

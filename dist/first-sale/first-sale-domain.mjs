@@ -118,4 +118,29 @@ function firstSaleRows(snapshot = {}) {
     || left.campaignName.localeCompare(right.campaignName, 'pt-BR'));
 }
 
-export { firstSaleRows, mergeFirstSaleSales };
+// Aggregate daily Google Ads counts and individual sale records as alternative
+// evidence for the same day; do not add them together.
+function secondSaleRows(snapshot = {}) {
+  const campaigns = new Set((snapshot.campaigns || []).map(item => String(item?.id || '')).filter(Boolean));
+  const groups = new Map(), apiRows = apiClickRows(snapshot.apiCaptures);
+  for (const sale of snapshot.sales || []) {
+    const id = String(sale?.campaign_id || ''), date = String(sale?.sale_date || '');
+    if (!campaigns.has(id) || sale?.active === false || sale?.cancelled_at || sale?.confirmation_status === 'represented_by_manual' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const count = sale.source === 'mcc_conversion_aggregate' ? Number(sale.conversion_count) : 1;
+    if (!Number.isSafeInteger(count) || count < 1) continue;
+    const key = `${id}|${date}`, group = groups.get(key) || {id,date,aggregate:0,sources:new Map()};
+    if (sale.source === 'mcc_conversion_aggregate') group.aggregate = Math.max(group.aggregate,count);
+    else { const source=String(sale.source || 'billing'); group.sources.set(source,(group.sources.get(source)||0)+1); }
+    groups.set(key,group);
+  }
+  const perCampaign = new Map();
+  for (const group of [...groups.values()].sort((a,b)=>a.date.localeCompare(b.date))) {
+    const state=perCampaign.get(group.id) || {count:0,date:null};
+    state.count += Math.max(group.aggregate,...group.sources.values(),0);
+    if (!state.date && state.count >= 2) state.date=group.date;
+    perCampaign.set(group.id,state);
+  }
+  return [...perCampaign].filter(([,value])=>value.date).map(([campaignId,value])=>({campaignId,saleDate:value.date,clicks:totalDailyMetricThroughDate(snapshot.diary || [],apiRows,campaignId,value.date,'C','clicks')}));
+}
+
+export { firstSaleRows, secondSaleRows, mergeFirstSaleSales };

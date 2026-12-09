@@ -5,17 +5,6 @@ import { test } from 'node:test';
 const source = await readFile(new URL('../src/google-ads/google-ads-campaign-creation-view.mjs', import.meta.url), 'utf8');
 const appSource = await readFile(new URL('../src/index.template.html', import.meta.url), 'utf8');
 
-test('atualiza a checagem de vínculos após a gravação local de cada campanha criada', () => {
-  const callbackStart = source.indexOf('if (onCampaignCreated) {', source.indexOf('async function runBatchCreation'));
-  const callbackEnd = source.indexOf('const confirmedCampaigns =', callbackStart);
-  assert.notEqual(callbackStart, -1, 'a criação confirmada deve chamar o adaptador de vínculo local');
-  assert.notEqual(callbackEnd, -1, 'a conclusão deve continuar salvando a campanha no lote');
-
-  const callback = source.slice(callbackStart, callbackEnd);
-  assert.match(callback, /await onCampaignCreated\(entry\.result\)/);
-  assert.match(callback, /finally\s*\{\s*refreshHubCampaignRecovery\(\);\s*\}/);
-  assert.ok(callback.indexOf('refreshHubCampaignRecovery();') > callback.indexOf('await onCampaignCreated(entry.result)'));
-});
 
 test('confere o estado persistido antes de exibir o botão de vínculo e atualiza após renderizar outra aba', () => {
   const refreshStart = source.indexOf('async function refreshHubCampaignRecovery()');

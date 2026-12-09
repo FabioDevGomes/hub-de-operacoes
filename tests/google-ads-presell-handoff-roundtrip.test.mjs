@@ -34,3 +34,12 @@ test('variante DE02 da campanha aceita a Pre-Sell do produto-base quando a ofert
   const wrongOffer=resolveGoogleAdsPresellTargets({handoff,campaignProduct:'Power Heat Pro DE02',offerName:'Outro produto'});
   assert.equal(wrongOffer.matched,false);
 });
+test('nomes diferentes aceitos apenas com entrega, oferta e plataforma vinculadas',()=>{
+  const handoff={...buildGoogleAdsPresellCampaignHandoff({...job,product:'HomePro Portable Vacuum',campaignDeliveryId:'delivery-homepro'}).payload,id:'presell-job-12345678'};
+  const identity={deliveryId:'delivery-homepro',offerKey:'34866',selectedOfferKey:'34866',platform:'GM',selectedPlatform:'GM'};
+  const args={handoff,campaignProduct:'HomePro Portable Vacuum',offerName:'HomePro Essentials Portable Handheld Vaccum',identity};
+  assert.equal(resolveGoogleAdsPresellTargets(args).targets.length,3);
+  for(const bad of [{deliveryId:'delivery-other'},{offerKey:'other'},{selectedOfferKey:'other'},{selectedPlatform:'CB'},{deliveryId:''}]) assert.equal(resolveGoogleAdsPresellTargets({...args,identity:{...identity,...bad}}).matched,false);
+  assert.equal(resolveGoogleAdsPresellTargets({...args,campaignProduct:'Outro produto'}).matched,false);
+  assert.equal(resolveGoogleAdsPresellTargets({...args,handoff:{...handoff,campaignDeliveryId:''}}).matched,false);
+});

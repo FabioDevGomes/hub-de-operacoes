@@ -512,14 +512,23 @@ export async function unlinkGuruMediaSaleFromMcc(saleId, { now = new Date().toIS
   });
 }
 
-export function upsertMccConversionSalesToTransaction(transaction, mccSales, { now = new Date().toISOString(), onlyIfMissing = false, preserveExistingPlatform = false, sourceMode = readGoogleAdsSourceMode(), onChanged = null } = {}) {
+function sameMccField(left, right) {
+  if (Array.isArray(left) && Array.isArray(right)) {
+    return left.length === right.length && left.every((value, index) => Object.is(value, right[index]));
+  }
+  return Object.is(left ?? null, right ?? null);
+}
+
+export function upsertMccConversionSalesToTransaction(transaction, mccSales, { now = new Date().toISOString(), onlyIfMissing = false, preserveExistingPlatform = false, sourceMode = readGoogleAdsSourceMode(), onChanged = null, onQueued = null } = {}) {
   const entries = (mccSales || []).map(item => normalizeSale({ ...item, updated_at:now }, { now }));
-  if (!entries.length) return 0;
+  if (!entries.length) { if (typeof onQueued === 'function') onQueued(); return 0; }
   const sales = transaction.objectStore(BILLING_STORES.sales);
   const audit = transaction.objectStore(BILLING_STORES.audit);
+  let pending = entries.length;
   for (const incoming of entries) {
     const request = sales.get(incoming.sale_id);
     request.onsuccess = () => {
+      try {
       const existing = request.result;
       if (incoming.data_source === 'google_ads_api' && sourceMode !== 'api') return;
       if (sourceMode === 'api' && existing?.data_source === 'google_ads_api' && incoming.data_source !== 'google_ads_api' && incoming.source_period !== 'd1') return;
@@ -563,7 +572,7 @@ export function upsertMccConversionSalesToTransaction(transaction, mccSales, { n
       }) : { ...existing, ...incoming, ...paymentFields, ...manualValueOverride, ...manualPlatformOverride, ...preservedPlatform, updated_at:now };
       const updated = normalizeSale({ ...updatedInput, updated_at:now }, { now });
       const fields = existing
-        ? Object.keys(updated).filter(field => !['sale_id', 'created_at', 'updated_at'].includes(field) && !Object.is(existing[field] ?? null, updated[field] ?? null))
+        ? Object.keys(updated).filter(field => !['sale_id', 'created_at', 'updated_at'].includes(field) && !sameMccField(existing[field], updated[field]))
         : Object.keys(updated).filter(field => !['sale_id', 'created_at', 'updated_at'].includes(field));
       if (!fields.length) return;
       if (existing) sales.put(updated); else sales.add(updated);
@@ -577,6 +586,7 @@ export function upsertMccConversionSalesToTransaction(transaction, mccSales, { n
             : 'mcc_conversion_not_confirmed';
       audit.add(makeAudit(incoming.data_source === 'google_ads_api' ? action.replace(/^mcc_/, 'google_ads_api_') : action, 'sale', incoming.sale_id,
         fields.map(field => ({ field, old_value:existing?.[field] ?? null, new_value:updated[field] ?? null })), { now }));
+      } finally { if (--pending === 0 && typeof onQueued === 'function') onQueued(); }
     };
     request.onerror = () => transaction.abort();
   }

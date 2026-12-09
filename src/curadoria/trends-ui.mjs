@@ -22,8 +22,10 @@ export function renderProductAgeButtons(container, selectedValue, onSelect) {
   });
 }
 
-export function renderResultButtons(container, selectedValue, onSelect) {
-  container.innerHTML = RESULT_OPTIONS.map(({ value, label }) =>
+export function renderResultButtons(container, selectedValue, onSelect, { includeLowVolume = false } = {}) {
+  const options = includeLowVolume ? RESULT_OPTIONS.flatMap(option => option.value === 'low_volume' ? [option, { value: 'very_low_volume', label: 'Baixo volume' }] : [option]) : RESULT_OPTIONS;
+  if (includeLowVolume) options.push({ value: 'affiliate_traffic', label: 'Tráfego de afiliado' }, { value: 'qualified_traffic', label: 'Tráfego qualificado' });
+  container.innerHTML = options.map(({ value, label }) =>
     `<button class="btn trends-result-action ${value} ${selectedValue === value ? 'selected' : ''}" data-trends-result="${value}" type="button" aria-pressed="${selectedValue === value}">${label}</button>`
   ).join('');
   container.querySelectorAll('[data-trends-result]').forEach(button => {

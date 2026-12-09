@@ -7,7 +7,7 @@ function loadStyles() {
   if (document.querySelector('[data-guru-media-negative-candidates-style]')) return;
   const link = document.createElement('link');
   link.rel = 'stylesheet';
-  link.href = '/curadoria/top-performance/guru-media-negative-candidates.css?v=3';
+  link.href = '/curadoria/top-performance/guru-media-negative-candidates.css?v=4';
   link.dataset.guruMediaNegativeCandidatesStyle = 'true';
   document.head.append(link);
 }
@@ -22,11 +22,12 @@ export function mountGuruMediaNegativeCandidatesView({
   onSearch = () => {},
 } = {}) {
   const countries = root?.querySelector('#imageCountries');
-  if (!countries) throw new Error('A ficha Guru Media não tem a área de pesquisas do Google Imagens.');
+  const positiveEditor = root?.querySelector('#topTrendsKeywordEditor');
+  if (!countries || !positiveEditor) throw new Error('A ficha Guru Media não tem as áreas de Trends e Google Imagens.');
   loadStyles();
 
   const panel = document.createElement('section');
-  panel.className = 'card gm-negative-candidate-panel';
+  panel.className = 'gm-negative-candidate-panel';
   panel.setAttribute('aria-labelledby', 'gmNegativeCandidateHeading');
   panel.innerHTML = `
     <header class="gm-negative-candidate-heading">
@@ -48,7 +49,7 @@ export function mountGuruMediaNegativeCandidatesView({
       </section>
     </div>
     <p class="gm-negative-candidate-feedback" data-gm-negative-candidate-feedback role="status" aria-live="polite"></p>`;
-  countries.before(panel);
+  positiveEditor.after(panel);
 
   const dialog = document.createElement('dialog');
   dialog.className = 'gm-negative-candidate-edit-dialog';
@@ -75,6 +76,8 @@ export function mountGuruMediaNegativeCandidatesView({
   let editing = null;
   let editTrigger = null;
   let busy = false;
+  let draftOwner = null;
+  const drafts = new Map();
 
   function snapshot() {
     const value = getSnapshot() || {};
@@ -96,6 +99,12 @@ export function mountGuruMediaNegativeCandidatesView({
 
   function render() {
     const current = snapshot();
+    const owner = String(current.offerId || '');
+    if (owner !== draftOwner) {
+      if (draftOwner) drafts.set(draftOwner, input.value);
+      input.value = drafts.get(owner) || '';
+      draftOwner = owner;
+    }
     const candidates = current.candidates;
     const label = `${candidates.length} ${candidates.length === 1 ? 'termo' : 'termos'}`;
     count.textContent = `${label} nesta oferta · ${candidates.length}/${MAX_CANDIDATES}`;

@@ -1,4 +1,4 @@
-#offerSheet .gm-negative-candidate-panel{display:grid;gap:12px;margin:0}
+#offerSheet .gm-negative-candidate-panel{display:grid;gap:12px;margin:20px 0 0}
 #offerSheet .gm-negative-candidate-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
 #offerSheet .gm-negative-candidate-heading-copy{display:grid;gap:5px;min-width:0}
 #offerSheet .gm-negative-candidate-heading b{color:#ffb5c3;font-size:.9rem}

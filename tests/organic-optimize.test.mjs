@@ -1,0 +1,8 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {optimizeCardImage,inspectImageHeader} from '../src/campaign-delivery/organico-optimize.mjs';
+const file={type:'image/png',size:1000};
+test('redimensiona sem ampliar e preserva limite em bytes',async()=>{let closed=false;const calls=[];const out=await optimizeCardImage(file,{decode:async()=>({width:1200,height:600,close(){closed=true}}),encode:async(_i,w,h,q)=>{calls.push([w,h,q]);return {type:'image/webp',size:180000}}});assert.deepEqual(calls[0].slice(0,2),[800,400]);assert.equal(out.aboveTarget,false);assert.equal(closed,true)});
+test('avisa quando meta é excedida e bloqueia limite',async()=>{const decode=async()=>({width:20,height:30});const encode=size=>async()=>({type:'image/webp',size});assert.equal((await optimizeCardImage(file,{decode,encode:encode(200001)})).aboveTarget,true);await assert.rejects(optimizeCardImage(file,{decode,encode:encode(500001)}));});
+test('rejeita entrada inválida e imagens grandes demais',async()=>{const encode=async()=>({type:'image/webp',size:1});await assert.rejects(optimizeCardImage({...file,type:'text/html'},{decode:async()=>({}),encode}));await assert.rejects(optimizeCardImage(file,{decode:async()=>({width:10000,height:10000}),encode}));});
+test('inspeciona dimensões antes de decodificar',()=>{const bytes=new Uint8Array(24);bytes.set([137,80,78,71,13,10,26,10]);bytes.set([73,72,68,82],12);const v=new DataView(bytes.buffer);v.setUint32(16,800);v.setUint32(20,400);assert.deepEqual(inspectImageHeader(bytes.buffer,'image/png'),{width:800,height:400});v.setUint32(16,100000);assert.throws(()=>inspectImageHeader(bytes.buffer,'image/png'));assert.throws(()=>inspectImageHeader(bytes.buffer,'image/jpeg'));});

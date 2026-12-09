@@ -5,7 +5,7 @@ export function createCurationDeliveryClient(bridge){
  const platforms=new Set(['GM','CB']);
  function forOffer(snapshot,offerKey,platform){
   if(!Array.isArray(snapshot?.deliveries)||!Number.isSafeInteger(snapshot?.revision)||typeof offerKey!=='string'||!offerKey||!platforms.has(platform))throw Error('Consulta de entrega inválida');
-  return snapshot.deliveries.filter(row=>row?.offerKey===offerKey&&(row.platformCode||'CB')===platform);
+  return snapshot.deliveries.filter(row=>!row?.removedAtUtc&&row?.offerKey===offerKey&&(row.platformCode||'CB')===platform);
  }
  async function update(snapshot,offerKey,platform,changes){
   const linked=forOffer(snapshot,offerKey,platform);
@@ -18,6 +18,7 @@ export function createCurationDeliveryClient(bridge){
   if(Object.hasOwn(changes,'positiveKeywords'))operations.push({operation:'updatePositiveKeywords',args:[offerKey,changes.positiveKeywords,platform]});
   if(Object.hasOwn(changes,'negativeKeywords'))operations.push({operation:'updateNegativeKeywords',args:[offerKey,changes.negativeKeywords,changes.negativeKeywordCountries||[],platform]});
   if(Object.hasOwn(changes,'imageSearchTerm'))operations.push({operation:'updateImageSearchTerm',args:[offerKey,changes.imageSearchTerm,platform]});
+  if(Object.hasOwn(changes,'brandBidding'))operations.push({operation:'updateBrandBidding',args:[offerKey,changes.brandBidding,platform]});
   if(Object.hasOwn(changes,'commissionAmountUsd'))operations.push({operation:'updateCommission',args:[offerKey,changes.commissionAmountUsd,platform]});
   if(Object.hasOwn(changes,'productName'))operations.push({operation:'updateProductName',args:[offerKey,changes.productName,platform]});
   if(Object.hasOwn(changes,'affiliateUrl'))operations.push({operation:'updateAffiliateUrl',args:[offerKey,changes.affiliateUrl,platform]});

@@ -108,7 +108,7 @@ class NoCacheHandler(SimpleHTTPRequestHandler):
         try:
             payload = self._mcp_read_json(100_000)
             tool = str(payload.get('tool') or '')
-            if tool not in ('find_campaigns', 'get_campaign_daily_history') or not isinstance(payload.get('arguments', {}), dict):
+            if tool not in ('find_campaigns', 'get_campaign_daily_history', 'diagnosticar_previas_campanhas', 'simular_retencao_previas_campanhas') or not isinstance(payload.get('arguments', {}), dict):
                 raise ValueError('Ferramenta ou parâmetros MCP inválidos.')
         except ValueError as error:
             self._json(400, {'error': str(error)})

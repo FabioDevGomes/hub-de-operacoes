@@ -1,20 +1,26 @@
 import { formatCommissionUsd, isCommissionUsd } from '../../campaign-delivery/commission-domain.mjs?v=2';
 import { normalizeAffiliateUrl } from '../../campaign-delivery/affiliate-url-domain.mjs?v=1';
 import { guruMediaCommission } from './guru-media-delivery-domain.mjs?v=5';
-import { getCampaignDeliveriesForOffer } from '../../campaign-delivery/delivery-store.mjs?v=17';
-import { saveGuruMediaAffiliateUrl, saveGuruMediaCanonicalProductName, saveGuruMediaCommission, startGuruMediaCampaignDelivery, watchGuruMediaCampaignDeliverySources } from './guru-media-campaign-delivery.mjs?v=8';
+import { getCampaignDeliveriesForOffer } from '../../campaign-delivery/delivery-store.mjs?v=21';
+import { saveGuruMediaBrandBidding, saveGuruMediaAffiliateUrl, saveGuruMediaCanonicalProductName, saveGuruMediaCommission, startGuruMediaCampaignDelivery, watchGuruMediaCampaignDeliverySources } from './guru-media-campaign-delivery.mjs?v=12';
 import { curationBridges } from '../central-bridge-slot.mjs';
 
 function loadStyles() {
   if (document.querySelector('[data-guru-media-delivery-style]')) return;
   const link = document.createElement('link');
   link.rel = 'stylesheet';
-  link.href = '/curadoria/top-performance/guru-media-campaign-delivery.css?v=6';
+  link.href = '/curadoria/top-performance/guru-media-campaign-delivery.css?v=bar-wrap-1';
   link.dataset.guruMediaDeliveryStyle = 'true';
   document.head.append(link);
 }
 
-export function mountGuruMediaCampaignDeliveryView({ root, getContext, beforeStart = async () => true, onCommissionSaved = () => {}, onProductNameSaved = () => {}, onAffiliateLinkSaved = () => {} }) {
+export function reconcileAffiliateEditor({draft,editing,previousSaved,saved}) {
+  if(saved===previousSaved)return {draft,editing};
+  if(!editing||String(draft||'').trim()===previousSaved)return {draft:saved,editing:!saved};
+  return {draft,editing};
+}
+
+export function mountGuruMediaCampaignDeliveryView({ root, getContext, getPendingSteps = () => [], beforeStart = async () => true, onCommissionSaved = () => {}, onProductNameSaved = () => {}, onAffiliateLinkSaved = () => {} }) {
   if (!root) return { render() {}, dispose() {} };
   loadStyles();
   const header = root.querySelector('.sheet-top');
@@ -72,6 +78,24 @@ export function mountGuruMediaCampaignDeliveryView({ root, getContext, beforeSta
   affiliateLinkSection.setAttribute('aria-label', 'Link de afiliado');
   if (productNameStatus.parentElement) productNameStatus.insertAdjacentElement('afterend', affiliateLinkSection);
 
+  const brandSection = document.createElement('section');
+  brandSection.className = 'guru-media-affiliate-link';
+  brandSection.innerHTML = '<label for="guruMediaBrandBidding">Brand bidding da oferta</label> <select class="control" id="guruMediaBrandBidding"><option value="brand_bidding">BB · Brand bidding</option><option value="no_brand_bidding">NBB · No brand bidding</option></select> <button class="btn" type="button" data-save-brand>Salvar classificação</button><p data-brand-status role="status">BB é o padrão para novas entregas. Confira as regras da oferta.</p>';
+  affiliateLinkSection.insertAdjacentElement('afterend', brandSection);
+  const brandSelect = brandSection.querySelector('select');
+  const brandButton = brandSection.querySelector('[data-save-brand]');
+  const brandStatus = brandSection.querySelector('[data-brand-status]');
+  brandButton.addEventListener('click', async () => {
+    const offer = currentOffer(); if (!offer || brandButton.disabled) return;
+    brandButton.disabled = true;
+    try {
+      await saveGuruMediaBrandBidding(offer.offerId, brandSelect.value);
+      brandStatus.textContent = 'Classificação salva na Curadoria e na entrega vinculada, quando houver.';
+      await loadCentralDeliveries();
+    } catch (error) { brandStatus.textContent = error?.message || 'Não foi possível salvar a classificação.'; }
+    finally { brandButton.disabled = false; }
+  });
+
   const deliveryButton = document.createElement('button');
   deliveryButton.className = 'btn';
   deliveryButton.type = 'button';
@@ -102,6 +126,7 @@ export function mountGuruMediaCampaignDeliveryView({ root, getContext, beforeSta
   let busy = false;
   let affiliateEditorOfferId = '';
   let affiliateDraft = '';
+  let lastSavedAffiliateLink = '';
   let editingAffiliateLink = false;
   let affiliateSaving = false;
   let affiliateStatus = '';
@@ -137,6 +162,15 @@ export function mountGuruMediaCampaignDeliveryView({ root, getContext, beforeSta
     }
   }
 
+  function syncReadiness() {
+    const offer=currentOffer();if(!offer)return;let deliveries;try{deliveries=linkedDeliveries(offer)}catch{return}
+    const pending=deliveries.length ? [] : getPendingSteps(offer);
+    const saved=normalizeAffiliateUrl(offer.affiliateUrl||offer.affiliateLink)||'';
+    const edited=editingAffiliateLink && normalizeAffiliateUrl(affiliateDraft)!==saved;
+    deliveryButton.dataset.curationPending=String(pending.length>0);
+    deliveryButton.disabled=busy||deliveries.length>1||!saved||edited||pending.length>0;
+    if(pending.length)deliveryButton.title='Conclua as etapas pendentes: '+pending.map(x=>x.nome).join(', ')+'.';
+  }
   function renderAffiliateLink(offer, deliveries = linkedDeliveries(offer)) {
     if (!offer) return;
     const savedLink = normalizeAffiliateUrl(offer.affiliateUrl || offer.affiliateLink) || '';
@@ -146,12 +180,16 @@ export function mountGuruMediaCampaignDeliveryView({ root, getContext, beforeSta
     if (affiliateEditorOfferId !== String(offer.offerId)) {
       affiliateEditorOfferId = String(offer.offerId);
       affiliateDraft = savedLink || legacyDeliveryLink;
+      lastSavedAffiliateLink = savedLink;
       editingAffiliateLink = !savedLink;
       affiliateSaving = false;
       affiliateStatus = legacyDeliveryLink
         ? 'Link encontrado no fluxo existente. Salve-o para vinculá-lo à oferta e liberar a continuação.'
         : '';
       affiliateStatusState = legacyDeliveryLink ? 'notice' : '';
+    } else if (savedLink !== lastSavedAffiliateLink) {
+      const next = reconcileAffiliateEditor({draft:affiliateDraft,editing:editingAffiliateLink,previousSaved:lastSavedAffiliateLink,saved:savedLink});
+      affiliateDraft = next.draft; editingAffiliateLink = next.editing; lastSavedAffiliateLink = savedLink;
     }
     affiliateLinkSection.replaceChildren();
     if (savedLink && !editingAffiliateLink) {
@@ -206,11 +244,12 @@ export function mountGuruMediaCampaignDeliveryView({ root, getContext, beforeSta
         input.removeAttribute('aria-invalid');
         const currentSavedLink = normalizeAffiliateUrl(offer.affiliateUrl || offer.affiliateLink) || '';
         const changed = normalizeAffiliateUrl(affiliateDraft) !== currentSavedLink;
-        deliveryButton.disabled = busy || deliveries.length > 1 || !currentSavedLink || changed;
+        syncReadiness();
         deliveryButton.title = deliveries.length > 1
           ? 'Há vários fluxos associados; abra Entrega de campanha para selecionar um.'
           : !currentSavedLink ? 'Informe e salve o link de afiliado para continuar.'
             : changed ? 'Salve ou cancele a edição do link de afiliado para continuar.' : '';
+        syncReadiness();
       });
       label.append(labelText, input);
       const saveLinkButton = document.createElement('button');
@@ -271,16 +310,23 @@ export function mountGuruMediaCampaignDeliveryView({ root, getContext, beforeSta
         : 'A captura não trouxe um payout em USD válido. Informe a comissão para iniciar uma nova entrega.';
     const deliveries = linkedDeliveries(offer);
     renderAffiliateLink(offer, deliveries);
+    if (renderedOfferId !== offerId) {
+      const actualBrand = deliveries.length === 1 ? deliveries[0].brandBidding : offer.brandBidding;
+      brandSelect.value = ['brand_bidding','no_brand_bidding'].includes(actualBrand) ? actualBrand : 'brand_bidding';
+      brandStatus.textContent = deliveries.length === 1 && actualBrand ? 'Classificação atual da entrega. Confira as regras da oferta.' : 'BB é o padrão para novas entregas. Confira as regras da oferta.';
+    }
     const currentDeliveryId = new URLSearchParams(location.search).get('delivery_id') || '';
     const currentDelivery = deliveries.find(item => item.id === currentDeliveryId);
     const savedAffiliateLink = normalizeAffiliateUrl(offer.affiliateUrl || offer.affiliateLink) || '';
     const editedAffiliateLink = editingAffiliateLink && normalizeAffiliateUrl(affiliateDraft) !== savedAffiliateLink;
     deliveryButton.textContent = currentDelivery ? 'Voltar à entrega' : deliveries.length ? 'Abrir fluxo da entrega' : 'Iniciar entrega';
-    deliveryButton.disabled = busy || deliveries.length > 1 || !savedAffiliateLink || editedAffiliateLink;
+    deliveryButton.dataset.deliveryStarted = String(deliveries.length > 0);
+    syncReadiness();
     deliveryButton.title = deliveries.length > 1
       ? 'Há vários fluxos associados; abra Entrega de campanha para selecionar um.'
       : !savedAffiliateLink ? 'Informe e salve o link de afiliado para continuar.'
         : editedAffiliateLink ? 'Salve ou cancele a edição do link de afiliado para continuar.' : '';
+    syncReadiness();
     const canonicalProductName = String(offer.canonicalProductName || '').trim();
     productNameStatus.dataset.state = canonicalProductName ? 'saved' : 'empty';
     productNameStatus.textContent = canonicalProductName
@@ -342,6 +388,7 @@ export function mountGuruMediaCampaignDeliveryView({ root, getContext, beforeSta
   deliveryButton.addEventListener('click', async () => {
     const offer = currentOffer();
     if (!offer || busy) return;
+    if(!linkedDeliveries(offer).length&&getPendingSteps(offer).length){message.textContent='Conclua as etapas pendentes da curadoria antes de iniciar a entrega.';return}
     const savedAffiliateLink = normalizeAffiliateUrl(offer.affiliateUrl || offer.affiliateLink);
     if (!savedAffiliateLink || (editingAffiliateLink && normalizeAffiliateUrl(affiliateDraft) !== savedAffiliateLink)) {
       message.textContent = 'Informe e salve o link de afiliado antes de iniciar ou continuar a entrega.';
@@ -352,7 +399,7 @@ export function mountGuruMediaCampaignDeliveryView({ root, getContext, beforeSta
       message.textContent = 'Há mais de uma entrega para esta oferta. Abra Entrega de campanha e selecione o fluxo correto.';
       return;
     }
-    if (!linkedDeliveries(offer).length && !isCommissionUsd(guruMediaCommission(offer).amount)) {
+    if (!linkedDeliveries(offer).length && !isCommissionUsd(guruMediaCommission(offer).amount) && !offer.infoOrigin) {
       message.textContent = 'Defina a comissão em USD antes de iniciar uma nova entrega.';
       showCommissionDialog(offer);
       return;
@@ -494,7 +541,7 @@ export function mountGuruMediaCampaignDeliveryView({ root, getContext, beforeSta
   });
 
   return {
-    render,
+    render, syncReadiness,
     dispose() {
       observer.disconnect(); stopWatchingSources(); dialog.remove(); actions.remove(); searchActions.remove(); productNameStatus.remove(); affiliateLinkSection.remove(); commissionButton.remove(); message.remove();
     },

@@ -250,6 +250,11 @@ if (!is_array($payload)) {
     respond(400, ['ok' => false, 'error' => 'invalid_payload']);
 }
 
+$rawIsTest = $payload['is_test'] ?? null;
+if ($rawIsTest !== null && $rawIsTest !== 0 && $rawIsTest !== 1) {
+    respond(400, ['ok' => false, 'error' => 'invalid_test_marker']);
+}
+$isTest = $rawIsTest;
 $eventId = $payload['event_id'] ?? null;
 $visitorId = $payload['visitor_id'] ?? null;
 $eventType = $payload['event_type'] ?? null;
@@ -346,17 +351,18 @@ try {
 
     $statement = $pdo->prepare(
         'INSERT IGNORE INTO tracking_events
-        (event_id, event_type, click_id, clickbank_extclid, product_key, presell_host, visitor_id, gclid, gbraid, wbraid,
+        (event_id, event_type, is_test, click_id, clickbank_extclid, product_key, presell_host, visitor_id, gclid, gbraid, wbraid,
          utm_source, utm_medium, utm_campaign, utm_term, utm_content,
          page_url, referrer_origin, destination_url, received_at_utc)
         VALUES
-        (:event_id, :event_type, :click_id, :clickbank_extclid, :product_key, :presell_host, :visitor_id, :gclid, :gbraid, :wbraid,
+        (:event_id, :event_type, :is_test, :click_id, :clickbank_extclid, :product_key, :presell_host, :visitor_id, :gclid, :gbraid, :wbraid,
          :utm_source, :utm_medium, :utm_campaign, :utm_term, :utm_content,
          :page_url, :referrer_origin, :destination_url, UTC_TIMESTAMP(3))'
     );
     $statement->execute([
         ':event_id' => $eventId,
         ':event_type' => $eventType,
+        ':is_test' => $isTest,
         ':click_id' => $clickId,
         ':clickbank_extclid' => $clickbankExtclid,
         ':product_key' => $eventProductKey,

@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param(
     [int]$Port = 8765,
     [string]$ProductsRoot,
@@ -79,6 +79,12 @@ namespace HubLocal {
     }
 }
 '@
+}
+$utilityModuleManifest = Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1'
+if (Test-Path -LiteralPath $utilityModuleManifest -PathType Leaf) {
+    Import-Module -Name $utilityModuleManifest -ErrorAction Stop
+} else {
+    Import-Module -Name Microsoft.PowerShell.Utility -ErrorAction Stop
 }
 $securityModuleManifest = Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Security\Microsoft.PowerShell.Security.psd1'
 if (Test-Path -LiteralPath $securityModuleManifest -PathType Leaf) {
@@ -192,7 +198,7 @@ function Read-HttpRequest {
     if ($headers.ContainsKey('Content-Length') -and -not [int]::TryParse($headers['Content-Length'], [ref]$contentLength)) {
         throw 'Content-Length inválido.'
     }
-    $maxBody = if (($CentralFictitiousProxy -or $CentralWriteProxy) -and $requestLine[1].StartsWith('/central/')) { 67108864 } else { 200000 }
+    $maxBody = if (($CentralFictitiousProxy -or $CentralWriteProxy) -and $requestLine[1].StartsWith('/central/')) { 67108864 } elseif ($requestLine[1] -eq '/api/organic/draft/save') { 750000 } elseif ($requestLine[1] -eq '/api/agent-tasks/review-image') { 3000000 } elseif ($requestLine[1] -eq '/api/presell/capture/manual') { 14500000 } elseif ($requestLine[1] -in @('/api/presell/modal-image/save','/api/presell/capture/favicon','/api/presell/faq-reference/save','/api/presell/ads-image/save')) { 7200000 } else { 200000 }
     if ($contentLength -lt 0 -or $contentLength -gt $maxBody) { throw 'O tamanho da ficha é inválido.' }
     $bodyBytes = New-Object byte[] $contentLength
     $offset = 0
@@ -261,6 +267,53 @@ function Find-ChromeExecutable {
 }
 
 . (Join-Path $PSScriptRoot 'asset-studio-capture.ps1')
+. (Join-Path $PSScriptRoot 'presell-agent-files.ps1')
+. (Join-Path $PSScriptRoot 'presell-asset-scope.ps1')
+. (Join-Path $PSScriptRoot 'presell-exchange-files.ps1')
+. (Join-Path $PSScriptRoot 'clarity-settings.ps1')
+. (Join-Path $PSScriptRoot 'analytics-settings.ps1')
+. (Join-Path $PSScriptRoot 'presell-normalization-files.ps1')
+. (Join-Path $PSScriptRoot 'analysis-fdp-request.ps1')
+. (Join-Path $PSScriptRoot 'campaign-copy-fdp.ps1')
+. (Join-Path $PSScriptRoot 'hub-agent-tasks.ps1')
+. (Join-Path $PSScriptRoot 'organic-draft-store.ps1')
+. (Join-Path $PSScriptRoot 'organic-storefront-page.ps1')
+. (Join-Path $PSScriptRoot 'organic-recovery.ps1')
+. (Join-Path $PSScriptRoot 'organic-storefront-candidate-store.ps1')
+. (Join-Path $PSScriptRoot 'organic-address-store.ps1')
+. (Join-Path $PSScriptRoot 'organic-robust-copy.ps1')
+. (Join-Path $PSScriptRoot 'organic-modal-copy.ps1')
+. (Join-Path $PSScriptRoot 'organic-modal-source.ps1')
+. (Join-Path $PSScriptRoot 'organic-manifest-inspection.ps1')
+. (Join-Path $PSScriptRoot 'organic-copy-inspection.ps1')
+Add-Type -Path (Join-Path $PSScriptRoot 'vendor/html-agility-pack-1.11.72/HtmlAgilityPack.dll')
+. (Join-Path $PSScriptRoot 'organic-metadata-store.ps1')
+. (Join-Path $PSScriptRoot 'organic-review-render.ps1')
+. (Join-Path $PSScriptRoot 'organic-review-store.ps1')
+. (Join-Path $PSScriptRoot 'organic-hostinger-site-confirmation.ps1')
+. (Join-Path $PSScriptRoot 'organic-destination-check.ps1')
+. (Join-Path $PSScriptRoot 'organic-storefront-hostinger-check.ps1')
+. (Join-Path $PSScriptRoot 'organic-storefront-upload-plan.ps1')
+. (Join-Path $PSScriptRoot 'organic-storefront-upload-transport.ps1')
+. (Join-Path $PSScriptRoot 'organic-storefront-upload-simulation.ps1')
+. (Join-Path $PSScriptRoot 'organic-storefront-upload-journal.ps1')
+. (Join-Path $PSScriptRoot 'organic-storefront-upload-executor.ps1')
+. (Join-Path $PSScriptRoot 'organic-upload-plan.ps1')
+. (Join-Path $PSScriptRoot 'organic-upload-isolated.ps1')
+. (Join-Path $PSScriptRoot 'organic-upload-events.ps1')
+. (Join-Path $PSScriptRoot 'organic-upload-transport.ps1')
+. (Join-Path $PSScriptRoot 'organic-upload-gate.ps1')
+. (Join-Path $PSScriptRoot 'organic-upload-executor.ps1')
+. (Join-Path $PSScriptRoot 'organic-upload-history.ps1')
+. (Join-Path $PSScriptRoot 'organic-upload-reconcile.ps1')
+. (Join-Path $PSScriptRoot 'organic-pending-plan.ps1')
+. (Join-Path $PSScriptRoot 'organic-pending-attempts.ps1')
+. (Join-Path $PSScriptRoot 'organic-pending-executor.ps1')
+. (Join-Path $PSScriptRoot 'organic-storefront-config.ps1')
+. (Join-Path $PSScriptRoot 'organic-storefront-identity.ps1')
+. (Join-Path $PSScriptRoot 'hub-robust-bridge.ps1')
+. (Join-Path $PSScriptRoot 'hub-agent-review-images.ps1')
+. (Join-Path $PSScriptRoot 'hub-agent-copy-approval.ps1')
 
 function Open-PresellLocalPage {
     param([string]$Destination)
@@ -270,7 +323,7 @@ function Open-PresellLocalPage {
         return @{ localFileUrl = ''; browserOpened = $false; browserOpenError = 'O arquivo index.html não foi encontrado no destino criado.' }
     }
     $indexItem = Get-Item -LiteralPath $indexPath -Force -ErrorAction Stop
-    if (($indexItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+    if (($indexItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -and -not [HubLocal.FileReparseTagReader]::IsCloudFilesReparsePoint($indexPath)) {
         return @{ localFileUrl = ''; browserOpened = $false; browserOpenError = 'O arquivo index.html é um link do sistema de arquivos e não foi aberto.' }
     }
     $localFileUrl = ([Uri]::new([IO.Path]::GetFullPath($indexPath))).AbsoluteUri
@@ -294,6 +347,9 @@ function Get-AssetStudioPageDirectory {
     $payload = $Body | ConvertFrom-Json
     $productName = ([string]$payload.productName).Trim()
     $rootName = ([string]$payload.rootName).Trim()
+    $folderName = ([string]$payload.folderName).Trim()
+    if ([string]::IsNullOrWhiteSpace($folderName)) { $folderName = $productName }
+    if ($folderName -ne $productName -and $folderName -notmatch '^[^<>:"/\\|?*\x00-\x1f]+ - GM [0-9]+$') { throw 'Pasta de oferta inválida.' }
     if ([string]::IsNullOrWhiteSpace($productName) -or $productName -in @('.', '..') -or $productName -match '[<>:"/\\|?*\x00-\x1f]' -or $productName -match '[. ]$' -or $productName -match '^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$') {
         throw 'O nome do produto não é válido para localizar a pasta da página.'
     }
@@ -301,7 +357,7 @@ function Get-AssetStudioPageDirectory {
     if (-not [string]::Equals($rootName, $configuredRootName, [StringComparison]::OrdinalIgnoreCase)) {
         throw 'A pasta raiz selecionada no Asset Studio não corresponde à pasta de produtos configurada no Hub.'
     }
-    $destination = Resolve-SafeDestination (Join-Path (Join-Path $resolvedProductsRoot $productName) 'pag01')
+    $destination = Resolve-SafeDestination (Join-Path (Join-Path $resolvedProductsRoot $folderName) 'pag01')
     if (-not (Test-Path -LiteralPath $destination -PathType Container)) {
         throw 'A pasta pag01 do produto ainda não existe na pasta local de produtos.'
     }
@@ -662,7 +718,9 @@ function Get-HostingerWebsites {
         if ($status.Length -gt 40) { $status = $status.Substring(0, 40) }
         if ($websiteType.Length -gt 40) { $websiteType = $websiteType.Substring(0, 40) }
         if ($createdAt.Length -gt 50) { $createdAt = $createdAt.Substring(0, 50) }
-        $sites.Add([PSCustomObject]@{ domain = $domain.ToLowerInvariant(); username = $username; status = $status; websiteType = $websiteType; createdAt = $createdAt })
+        $rootDirectory = [string]$item.root_directory
+        if ($rootDirectory.Length -gt 500 -or $rootDirectory -match '[\x00-\x1f\x7f]') { $rootDirectory = '' }
+        $sites.Add([PSCustomObject]@{ domain = $domain.ToLowerInvariant(); username = $username; status = $status; websiteType = $websiteType; createdAt = $createdAt; rootDirectory = $rootDirectory })
     }
     $mergedSites = @(Merge-HostingerCreatedSubdomains -Sites @($sites.ToArray()))
     return @{ sites = $mergedSites; checkedAtUtc = [DateTimeOffset]::UtcNow.ToString('o'); creationDateDiagnostics = $creationDateDiagnostics }
@@ -1698,17 +1756,27 @@ function Publish-HostingerFiles {
     catch { throw 'A confirmação de publicação não pôde ser lida.' }
     if ($payload.confirmed -ne $true) { throw 'Confirme a publicação na tela do Hub antes de enviar arquivos.' }
     $plan = Get-HostingerPublishPlan -Body $Body
-    if ($plan.conflicts.Count -gt 0) {
+    $pendingOnly = $payload.pendingOnly -eq $true
+    if ($plan.conflicts.Count -gt 0 -and -not $pendingOnly) {
         $existingPaths = @($plan.conflicts | Select-Object -First 5 | ForEach-Object { [string]$_.path }) -join ', '
         throw "O destino já contém arquivo(s) desta Pre-Sell: $existingPaths. O Hub bloqueou a sobrescrita. Remova manualmente somente esses arquivos no HPanel e gere uma nova prévia."
     }
     if ([string]$payload.fingerprint -cne [string]$plan.fingerprint) { throw 'Os arquivos locais mudaram desde a prévia. Gere uma nova prévia antes de publicar.' }
-    if (-not $plan.ready) { throw 'O destino mudou ou contém conflitos. Gere uma nova prévia e resolva os avisos antes de publicar.' }
+    if ($pendingOnly) {
+        if ($plan.missingDirectories.Count -gt 0 -or $plan.linkedDirectories.Count -gt 0 -or @($plan.conflicts | Where-Object { $_.kind -ne 'file' }).Count -gt 0) { throw 'Há caminhos ou pastas em conflito; reanalise o destino.' }
+        $occupied = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($conflict in $plan.conflicts) { $null = $occupied.Add([string]$conflict.path) }
+        $selectedFiles = @($plan.localFiles | Where-Object { -not $occupied.Contains([string]$_.remotePath) })
+        if (-not $selectedFiles.Count) { throw 'Não há arquivos pendentes para enviar.' }
+    } else {
+        if (-not $plan.ready) { throw 'O destino mudou ou contém conflitos. Gere uma nova prévia e resolva os avisos antes de publicar.' }
+        $selectedFiles = @($plan.localFiles)
+    }
 
     $results = [System.Collections.Generic.List[object]]::new()
     $failure = ''
     $token = Get-HostingerToken
-    foreach ($file in $plan.localFiles) {
+    foreach ($file in $selectedFiles) {
         try {
             $credentialsBody = @{ username = $plan.username; domain = $plan.storageDomain } | ConvertTo-Json -Compress
             Wait-HostingerRequestSlot
@@ -1733,10 +1801,12 @@ function Publish-HostingerFiles {
     }
     $uploadedCount = @($results.ToArray() | Where-Object { $_.uploaded }).Count
     return @{
-        complete = $uploadedCount -eq $plan.fileCount
+        complete = (-not $pendingOnly) -and $uploadedCount -eq $plan.fileCount
+        pendingComplete = $pendingOnly -and $uploadedCount -eq $selectedFiles.Count
+        preservedCount = if ($pendingOnly) { $plan.fileCount - $selectedFiles.Count } else { 0 }
         uploadedCount = $uploadedCount
         overwrittenCount = @($results.ToArray() | Where-Object { $_.uploaded -and $_.overwritten }).Count
-        totalCount = $plan.fileCount
+        totalCount = $selectedFiles.Count
         domain = $plan.domain
         storageDomain = $plan.storageDomain
         targetDirectory = $plan.targetDirectory
@@ -1787,12 +1857,12 @@ function Invoke-PresellApi {
         [IO.File]::WriteAllText($temporaryFicha, $fichaJson, [Text.UTF8Encoding]::new($false))
         if ($Preflight) {
             $producer = Join-Path $engineRoot 'tools\New-PresellFromFicha.ps1'
-            $null = & $producer -Destination $destination -FichaPath $temporaryFicha -TemplateRoot $templateRoot -ValidateOnly -AssetStudioValidated
+            $null = & $producer -AnalyticsMeasurementId $( $ga4ForGeneration = Read-AnalyticsSettings $resolvedProductsRoot; if ($ga4ForGeneration.enabled) { $ga4ForGeneration.measurementId } else { '' } ) -ClarityProjectId $( $clarityForGeneration = Read-ClaritySettings $resolvedProductsRoot; if ($clarityForGeneration.enabled) { $clarityForGeneration.projectId } else { '' } ) -Destination $destination -FichaPath $temporaryFicha -TemplateRoot $templateRoot -ValidateOnly -AssetStudioValidated
             return @{ ready = $true }
         }
         if ($Produce) {
             $producer = Join-Path $engineRoot 'tools\New-PresellFromFicha.ps1'
-            $null = & $producer -Destination $destination -FichaPath $temporaryFicha -TemplateRoot $templateRoot -AssetStudioValidated
+            $null = & $producer -AnalyticsMeasurementId $( $ga4ForGeneration = Read-AnalyticsSettings $resolvedProductsRoot; if ($ga4ForGeneration.enabled) { $ga4ForGeneration.measurementId } else { '' } ) -ClarityProjectId $( $clarityForGeneration = Read-ClaritySettings $resolvedProductsRoot; if ($clarityForGeneration.enabled) { $clarityForGeneration.projectId } else { '' } ) -Destination $destination -FichaPath $temporaryFicha -TemplateRoot $templateRoot -AssetStudioValidated
         }
         $reportText = (& $workflow -Destination $destination -Mode Validate -FichaPath $temporaryFicha -AssetFolder $assetFolder -AssetStudioValidated -Json | Out-String).Trim()
         $report = $reportText | ConvertFrom-Json
@@ -1862,7 +1932,7 @@ function Invoke-PresellOverwriteApi {
         [IO.File]::WriteAllText($temporaryFicha, $fichaJson, [Text.UTF8Encoding]::new($false))
         $producer = Join-Path $engineRoot 'tools\New-PresellFromFicha.ps1'
         $workflow = Join-Path $engineRoot 'tools\Invoke-PresellWorkflow.ps1'
-        $null = & $producer -Destination $stagePage -FichaPath $temporaryFicha -TemplateRoot $templateRoot -AssetStudioValidated
+        $null = & $producer -AnalyticsMeasurementId $( $ga4ForGeneration = Read-AnalyticsSettings $resolvedProductsRoot; if ($ga4ForGeneration.enabled) { $ga4ForGeneration.measurementId } else { '' } ) -ClarityProjectId $( $clarityForGeneration = Read-ClaritySettings $resolvedProductsRoot; if ($clarityForGeneration.enabled) { $clarityForGeneration.projectId } else { '' } ) -Destination $stagePage -FichaPath $temporaryFicha -TemplateRoot $templateRoot -AssetStudioValidated
         $reportText = (& $workflow -Destination $stagePage -Mode Validate -FichaPath $temporaryFicha -AssetFolder $assetFolder -AssetStudioValidated -Json | Out-String).Trim()
         $report = $reportText | ConvertFrom-Json
         if ([string]$report.overall -eq 'BLOCKED') { throw 'A nova página não passou pela validação final; os arquivos existentes foram preservados.' }
@@ -2046,7 +2116,7 @@ function Invoke-PresellBatchValidation {
                 Copy-Item -LiteralPath $plan.assetSource -Destination (Join-Path $stageDirectory $AssetFolder) -Recurse -ErrorAction Stop | Out-Null
                 Remove-AssetStudioMetadataFromCopiedPageAssets -PageDirectory $stageDirectory -AssetFolder $AssetFolder
                 if ($Produce) {
-                    $null = & $producer -Destination $stageDirectory -FichaPath $temporaryFicha -TemplateRoot $templateRoot -AssetStudioValidated
+                    $null = & $producer -AnalyticsMeasurementId $( $ga4ForGeneration = Read-AnalyticsSettings $resolvedProductsRoot; if ($ga4ForGeneration.enabled) { $ga4ForGeneration.measurementId } else { '' } ) -ClarityProjectId $( $clarityForGeneration = Read-ClaritySettings $resolvedProductsRoot; if ($clarityForGeneration.enabled) { $clarityForGeneration.projectId } else { '' } ) -Destination $stageDirectory -FichaPath $temporaryFicha -TemplateRoot $templateRoot -AssetStudioValidated
                     $reportText = (& $workflow -Destination $stageDirectory -Mode Validate -FichaPath $temporaryFicha -AssetFolder $AssetFolder -AssetStudioValidated -Json | Out-String).Trim()
                     $report = $reportText | ConvertFrom-Json
                     if ($report.PSObject.Properties['destination']) { $report.destination = [string]$plan.destination }
@@ -2066,7 +2136,7 @@ function Invoke-PresellBatchValidation {
                     $items.Add([PSCustomObject]@{pageNumber=$plan.pageNumber;hpanelDomain=$plan.hpanelDomain;destination=$plan.destination;publicUrl=$plan.publicUrl;created=$false;overwritten=$false;trackingConfigured=$trackingConfigured;report=$report})
                     if ($status -eq 'BLOCKED') { $commitErrors.Add("A validação final bloqueou a página $($plan.pageNumber) ($($plan.hpanelDomain)).") }
                 } else {
-                    $producerOutput = (& $producer -Destination $stageDirectory -FichaPath $temporaryFicha -TemplateRoot $templateRoot -ValidateOnly -AssetStudioValidated | Out-String).Trim()
+                    $producerOutput = (& $producer -AnalyticsMeasurementId $( $ga4ForGeneration = Read-AnalyticsSettings $resolvedProductsRoot; if ($ga4ForGeneration.enabled) { $ga4ForGeneration.measurementId } else { '' } ) -ClarityProjectId $( $clarityForGeneration = Read-ClaritySettings $resolvedProductsRoot; if ($clarityForGeneration.enabled) { $clarityForGeneration.projectId } else { '' } ) -Destination $stageDirectory -FichaPath $temporaryFicha -TemplateRoot $templateRoot -ValidateOnly -AssetStudioValidated | Out-String).Trim()
                     $validation = $producerOutput | ConvertFrom-Json
                     if ($validation.ready -ne $true) { throw "A prévia local da página $($plan.pageNumber) não passou." }
                     $items.Add([PSCustomObject]@{pageNumber=$plan.pageNumber;hpanelDomain=$plan.hpanelDomain;destination=$plan.destination;requestedDestination=$plan.requestedDestination;destinationLinkTarget=$plan.destinationLinkTarget;destinationRedirected=$plan.destinationRedirected;exists=$plan.overwrite;created=$false;ready=$true})
@@ -2178,16 +2248,85 @@ foreach ($required in @('tools\New-PresellFromFicha.ps1','tools\Invoke-PresellWo
 
 $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $Port)
 $serverInstanceId = [guid]::NewGuid().ToString('N')
+$mcpPending = @{}
+$mcpBridgeId = ''
+$mcpBridgeLease = [datetime]::MinValue
+$mcpBridgeVersion = 1
 $listener.Start()
 try {
     while ($true) {
         $client = $listener.AcceptTcpClient()
+        $keepMcpConnection = $false
         try {
             $client.ReceiveTimeout = 15000
             $client.SendTimeout = 15000
             $stream = $client.GetStream()
             $request = Read-HttpRequest $stream
             $path = [Uri]::UnescapeDataString(($request.Target -split '\?', 2)[0])
+            if ($path.StartsWith('/api/mcp/')) {
+                foreach ($key in @($mcpPending.Keys)) {
+                    if ($mcpPending[$key].expires -le [datetime]::UtcNow) {
+                        $expired = $mcpPending[$key]
+                        try { Write-JsonResponse $expired.stream 504 @{ error = 'O Hub não respondeu à consulta MCP dentro do prazo.' } } catch { }
+                        $expired.stream.Dispose(); $expired.client.Close(); $mcpPending.Remove($key)
+                    }
+                }
+                $origin = [string]$request.Headers['Origin']
+                $sameOrigin = $request.Headers['Host'] -ceq "127.0.0.1:$Port" -and $origin -ceq "http://127.0.0.1:$Port"
+                if ($request.Method -ne 'POST' -or [string]$request.Headers['Content-Type'] -cne 'application/json') { Write-JsonResponse $stream 400 @{ error = 'Solicitação MCP inválida.' }; continue }
+                if (($path -eq '/api/mcp/query' -and (-not [string]::IsNullOrWhiteSpace($origin) -or $request.Headers['Host'] -cne "127.0.0.1:$Port")) -or ($path -ne '/api/mcp/query' -and -not $sameOrigin)) { Write-JsonResponse $stream 403 @{ error = 'Origem MCP não autorizada.' }; continue }
+                try { $payload = $request.Body | ConvertFrom-Json -ErrorAction Stop } catch { Write-JsonResponse $stream 400 @{ error = 'JSON MCP inválido.' }; continue }
+                if ($path -eq '/api/mcp/query') {
+                    if ([string]$payload.tool -notin @('diagnosticar_previas_campanhas','simular_retencao_previas_campanhas','list_gurumedia_tracks','find_campaigns','get_campaign_daily_history','get_sales_reconciliation','list_campaigns_by_period','get_billing_audit','get_auto_pause_diagnostics','recover_interrupted_pause') -or $null -eq $payload.arguments -or $payload.arguments -isnot [pscustomobject]) { Write-JsonResponse $stream 400 @{ error = 'Ferramenta ou parâmetros MCP inválidos.' }; continue }
+                    if ([string]$payload.tool -in @('diagnosticar_previas_campanhas','simular_retencao_previas_campanhas') -and $mcpBridgeVersion -lt 9) { Write-JsonResponse $stream 503 @{ error = 'A consulta de prévias exige uma aba com a ponte MCP atualizada.' }; continue }
+                    if ([string]$payload.tool -eq 'list_gurumedia_tracks' -and $mcpBridgeVersion -lt 8) { Write-JsonResponse $stream 503 @{ error = 'A consulta de Tracks exige uma aba com a ponte MCP atualizada.' }; continue }
+                    if ([string]$payload.tool -eq 'get_auto_pause_diagnostics' -and $mcpBridgeVersion -lt 5) { Write-JsonResponse $stream 503 @{ error = 'O diagnóstico exige uma aba com a ponte MCP atualizada.' }; continue }
+                    if ([string]$payload.tool -eq 'recover_interrupted_pause' -and $mcpBridgeVersion -lt 4) { Write-JsonResponse $stream 503 @{ error = 'A operação exige uma aba com a ponte MCP atualizada.' }; continue }
+                    if ([string]$payload.tool -eq 'recover_interrupted_pause' -and $payload.arguments.retire_unknown -eq $true -and $mcpBridgeVersion -lt 6) { Write-JsonResponse $stream 503 @{ error = 'O encerramento exige uma aba com a ponte MCP atualizada.' }; continue }
+                    if ([string]$payload.tool -eq 'recover_interrupted_pause' -and $payload.arguments.retire_unknown -eq $true -and $mcpBridgeVersion -lt 7) { Write-JsonResponse $stream 503 @{ error = 'O encerramento exige a ponte com arquivo de recuperação atualizado.' }; continue }
+                    if ([string]$payload.tool -eq 'get_billing_audit' -and $mcpBridgeVersion -lt 3) { Write-JsonResponse $stream 503 @{ error = 'A consulta de auditoria exige uma aba com a ponte MCP atualizada.' }; continue }
+                    if (-not $mcpBridgeId -or $mcpBridgeLease -le [datetime]::UtcNow) { Write-JsonResponse $stream 503 @{ error = 'Abra o Hub e mantenha a aba aberta para consultar o Diário.' }; continue }
+                    if ($mcpPending.Count -ge 4) { Write-JsonResponse $stream 503 @{ error = 'Limite de consultas MCP simultâneas atingido.' }; continue }
+                    $id = [guid]::NewGuid().ToString()
+                    $mcpPending[$id] = @{ request_id=$id; tool=[string]$payload.tool; arguments=$payload.arguments; assigned=''; client=$client; stream=$stream; expires=[datetime]::UtcNow.AddSeconds(32) }
+                    $keepMcpConnection = $true
+                    continue
+                }
+                $bridgeGuid = [guid]::Empty
+                if (-not [guid]::TryParse([string]$payload.bridge_id, [ref]$bridgeGuid)) { Write-JsonResponse $stream 400 @{ error = 'Identificador da aba MCP inválido.' }; continue }
+                $bridge = $bridgeGuid.ToString()
+                if ($path -eq '/api/mcp/bridge/poll') {
+                    if ($mcpBridgeLease -le [datetime]::UtcNow) { $mcpBridgeId = ''; $mcpBridgeVersion = 1 }
+                    $incomingVersion = 1
+                    if ([string]$payload.bridge_version -eq '2') { $incomingVersion = 2 }
+                    if ([string]$payload.bridge_version -eq '3') { $incomingVersion = 3 }
+                    if ([string]$payload.bridge_version -eq '4') { $incomingVersion = 4 }
+                    if ([string]$payload.bridge_version -eq '5') { $incomingVersion = 5 }
+                    if ([string]$payload.bridge_version -eq '6') { $incomingVersion = 6 }
+                    if ([string]$payload.bridge_version -eq '7') { $incomingVersion = 7 }
+                    if ([string]$payload.bridge_version -eq '8') { $incomingVersion = 8 }
+                    if ([string]$payload.bridge_version -eq '9') { $incomingVersion = 9 }
+                    if ($incomingVersion -gt $mcpBridgeVersion -and -not @($mcpPending.Values | Where-Object { $_.assigned }).Count) { $mcpBridgeId = $bridge; $mcpBridgeVersion = $incomingVersion }
+                    if (-not $mcpBridgeId) { $mcpBridgeId = $bridge }
+                    if ($mcpBridgeId -ne $bridge) { Write-HttpResponse $stream 204 'application/json' ([byte[]]@()); continue }
+                    $mcpBridgeLease = [datetime]::UtcNow.AddSeconds(60)
+                    $task = @($mcpPending.Values | Where-Object { -not $_.assigned } | Select-Object -First 1)
+                    if (-not $task.Count) { Write-HttpResponse $stream 204 'application/json' ([byte[]]@()); continue }
+                    $task[0].assigned = $bridge
+                    Write-JsonResponse $stream 200 @{ request = @{ request_id=$task[0].request_id; tool=$task[0].tool; arguments=$task[0].arguments } }
+                    continue
+                }
+                if ($path -eq '/api/mcp/bridge/respond') {
+                    $requestGuid = [guid]::Empty
+                    if (-not [guid]::TryParse([string]$payload.request_id, [ref]$requestGuid)) { Write-JsonResponse $stream 400 @{ error = 'Identificador da consulta MCP inválido.' }; continue }
+                    $id = $requestGuid.ToString(); $task = $mcpPending[$id]
+                    if (-not $task -or $task.assigned -ne $bridge -or $mcpBridgeId -ne $bridge) { Write-JsonResponse $stream 404 @{ error = 'Consulta MCP não está mais ativa para esta aba.' }; continue }
+                    try { Write-JsonResponse $task.stream 200 @{ result=$payload.result; error=$payload.error } } finally { $task.stream.Dispose(); $task.client.Close(); $mcpPending.Remove($id) }
+                    $mcpBridgeLease = [datetime]::UtcNow.AddSeconds(60)
+                    Write-JsonResponse $stream 200 @{ ok=$true }; continue
+                }
+                Write-JsonResponse $stream 404 @{ error = 'Rota MCP desconhecida.' }; continue
+            }
             if ($path.StartsWith('/central/', [StringComparison]::Ordinal)) {
                 if (-not $CentralReadOnlyProxy -and -not $CentralFictitiousProxy -and -not $CentralWriteProxy) { Write-JsonResponse $stream 404 @{ error = 'central_not_enabled' }; continue }
                 $origin = [string]$request.Headers['Origin']
@@ -2214,9 +2353,9 @@ try {
                 continue
             }
             if ($path -in @('/api/hostinger/publish','/api/hostinger/publish/verify','/api/presell/overwrite','/api/presell/batch-overwrite')) { $client.SendTimeout = 600000 }
-            if ($path -eq '/api/asset-studio/capture') { $client.SendTimeout = 180000 }
+            if ($path -in @('/api/asset-studio/capture', '/api/presell/capture')) { $client.SendTimeout = 180000 }
             if ($request.Method -eq 'GET' -and $path -eq '/api/presell/health') {
-                Write-JsonResponse $stream 200 @{ presellApi = 'v2'; runtime = 'powershell'; engine = 'embedded'; instanceId = $serverInstanceId; mcpBridgeApi = $false; centralReadOnlyProxy = [bool]$CentralReadOnlyProxy; centralWriteProxy = [bool]$CentralWriteProxy }
+                Write-JsonResponse $stream 200 @{ presellApi = 'v2'; runtime = 'powershell'; engine = 'embedded'; instanceId = $serverInstanceId; mcpBridgeApi = $true; centralReadOnlyProxy = [bool]$CentralReadOnlyProxy; centralWriteProxy = [bool]$CentralWriteProxy }
                 continue
             }
             if ($path -eq '/api/server/restart') {
@@ -2244,6 +2383,185 @@ try {
                     Write-JsonResponse $stream 500 @{ error = $_.Exception.Message }
                 }
                 if ($restartRequested) { break }
+                continue
+            }
+            if ($path -in @('/api/presell/modal-image/save', '/api/presell/modal-image/latest', '/api/presell/brand-logo/save', '/api/presell/brand-logo/latest', '/api/presell/faq-reference/save', '/api/presell/faq-reference/latest', '/api/presell/ads-image/save', '/api/presell/ads-image/latest')) {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{ error = 'Acesso permitido apenas pelo Hub local.' }; continue }
+                if ($request.Method -ne 'POST') { Write-JsonResponse $stream 405 @{ error = 'Método não permitido.' }; continue }
+                try {
+                    $payload = $request.Body | ConvertFrom-Json
+                    $delivery = [string]$payload.deliveryId
+                    if ($delivery -notmatch '^delivery-[A-Za-z0-9-]{1,100}$') { throw [ArgumentException]::new('Entrega inválida.') }
+                    $delivery = Get-PresellAssetScope -DeliveryId $delivery -PresellType ([string]$payload.presellType)
+                    if (-not $resolvedProductsRoot -or -not (Test-Path -LiteralPath $resolvedProductsRoot -PathType Container)) { throw 'Pasta local de produtos indisponível.' }
+                    $rootPhysical = Get-CanonicalExistingPath $resolvedProductsRoot
+                    if ($path -like '/api/presell/ads-image/*') {
+                        $slot = [string]$payload.slot
+                        if ($slot -notin @('', '1', '2')) { throw [ArgumentException]::new('Posição de imagem inválida.') }
+                        if ($slot -eq '2') { $delivery += '-slot2' }
+                    }
+                    $parentName = if ($path -like '/api/presell/ads-image/*') { 'imagens-google-ads-presell' } elseif ($path -like '/api/presell/brand-logo/*') { 'logotipos-presell' } elseif ($path -like '/api/presell/faq-reference/*') { 'referencias-faq-presell' } elseif ($path -like '/api/presell/modal-image/*' -and [string]$payload.device -eq 'mobile') { 'imagens-modal-mobile-presell' } else { 'imagens-modal-presell' }
+                    $parent = Join-Path $resolvedProductsRoot $parentName
+                    if ($path -like '*/save' -and -not (Test-Path -LiteralPath $parent)) { [IO.Directory]::CreateDirectory($parent) | Out-Null }
+                    if (-not (Test-Path -LiteralPath $parent -PathType Container)) { Write-JsonResponse $stream 200 @{found=$false}; continue }
+                    $parentPhysical = Get-CanonicalExistingPath $parent
+                    if (-not (Test-PathWithinDirectory -Path $parentPhysical -Directory $rootPhysical)) { throw 'Pasta fora da raiz de produtos.' }
+                    if ($path -like '*/save') {
+                        $bytes = [Convert]::FromBase64String([string]$payload.data)
+                        if ($bytes.Length -lt 24 -or $bytes.Length -gt 5MB -or [BitConverter]::ToString($bytes,0,8) -ne '89-50-4E-47-0D-0A-1A-0A') { throw [ArgumentException]::new('Imagem PNG inválida ou maior que 5 MB.') }
+                        $filename = $delivery + '-' + [guid]::NewGuid().ToString('N') + '.png'
+                        $out = [IO.File]::Open((Join-Path $parentPhysical $filename), [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+                        try { $out.Write($bytes, 0, $bytes.Length) } finally { $out.Dispose() }
+                    }
+                    $match = @(Get-ChildItem -LiteralPath $parentPhysical -File | Where-Object { $_.Name -match ('^' + [regex]::Escape($delivery) + '-[0-9a-f]{32}[.]png$') -and ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0 -and $_.Length -le 5MB } | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1)
+                    if (-not $match.Count) { Write-JsonResponse $stream 200 @{found=$false}; continue }
+                    Write-JsonResponse $stream 200 @{found=$true; path=$match[0].FullName; data=[Convert]::ToBase64String([IO.File]::ReadAllBytes($match[0].FullName))}
+                } catch [ArgumentException] { Write-JsonResponse $stream 400 @{error=$_.Exception.Message} }
+                catch { Write-JsonResponse $stream 500 @{error=$_.Exception.Message} }
+                continue
+            }
+            if ($path -eq '/api/presell/capture/latest') {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{ error = 'Acesso permitido apenas pelo Hub local.' }; continue }
+                if ($request.Method -ne 'POST') { Write-JsonResponse $stream 405 @{ error = 'Método não permitido.' }; continue }
+                try {
+                    $payload = $request.Body | ConvertFrom-Json
+                    $delivery = [string]$payload.deliveryId
+                    if ($delivery -notmatch '^delivery-[A-Za-z0-9-]{1,100}$') { throw [ArgumentException]::new('Entrega inválida.') }
+                    $delivery = Get-PresellAssetScope -DeliveryId $delivery -PresellType ([string]$payload.presellType)
+                    $parent = Join-Path $resolvedProductsRoot 'capturas-presell'
+                    if (-not (Test-Path -LiteralPath $parent -PathType Container)) { Write-JsonResponse $stream 200 @{ found = $false }; continue }
+                    $rootPhysical = Get-CanonicalExistingPath $resolvedProductsRoot
+                    $parentPhysical = Get-CanonicalExistingPath $parent
+                    if (-not (Test-PathWithinDirectory -Path $parentPhysical -Directory $rootPhysical)) { throw 'Pasta de capturas fora da raiz de produtos.' }
+                    $candidate = @(Get-ChildItem -LiteralPath $parentPhysical -Directory | Where-Object { $_.Name -match ('^' + [regex]::Escape($delivery) + '-[0-9a-f]{32}$') -and ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0 } | Sort-Object LastWriteTimeUtc -Descending | Where-Object { (([string]$payload.presellType -eq 'robusta' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'favicon-only.json') -PathType Leaf)) -or ((Test-Path -LiteralPath (Join-Path $_.FullName 'fundo-desktop.png') -PathType Leaf) -or (Test-Path -LiteralPath (Join-Path $_.FullName 'fundo-mobile.png') -PathType Leaf))) } | Select-Object -First 1)
+                    if (-not $candidate.Count) { Write-JsonResponse $stream 200 @{ found = $false }; continue }
+                    $folder = Get-CanonicalExistingPath $candidate[0].FullName
+                    if (-not (Test-PathWithinDirectory -Path $folder -Directory $parentPhysical)) { throw 'Caminho inválido da captura.' }
+                    $result = @{ found=$true; directory=$folder }
+                    if ([string]$payload.presellType -ne 'robusta') { foreach ($item in @(@('desktop','fundo-desktop.png'), @('mobile','fundo-mobile.png'))) {
+                        if (-not (Test-Path -LiteralPath (Join-Path $folder $item[1]) -PathType Leaf)) { continue }
+                        $file = Get-Item -LiteralPath (Join-Path $folder $item[1]) -Force
+                        if (($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or $file.Length -gt 12MB -or $file.Length -lt 1) { throw 'Arquivo de captura inválido.' }
+                        $result[$item[0]] = @{ data=[Convert]::ToBase64String([IO.File]::ReadAllBytes($file.FullName)); contentType='image/png' }
+                    }
+                    }
+                    $icon = @(Get-ChildItem -LiteralPath $folder -File | Where-Object { $_.Name -cmatch '^03\.(png|jpe?g|webp|ico|gif|svg)$' -and ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0 -and $_.Length -gt 0 -and $_.Length -le 5MB } | Select-Object -First 1)
+                    if ($icon.Count) {
+                        $iconType = switch ($icon[0].Extension.ToLowerInvariant()) { '.svg' {'image/svg+xml'} '.jpg' {'image/jpeg'} '.jpeg' {'image/jpeg'} '.ico' {'image/x-icon'} '.webp' {'image/webp'} '.gif' {'image/gif'} default {'image/png'} }
+                        $result.favicon = @{ data=[Convert]::ToBase64String([IO.File]::ReadAllBytes($icon[0].FullName)); contentType=$iconType; fileName=$icon[0].Name }
+                        $result.faviconStatus = 'found'
+                    } else { $result.faviconStatus = 'unavailable' }
+                    Write-JsonResponse $stream 200 $result
+                } catch [ArgumentException] { Write-JsonResponse $stream 400 @{ error = $_.Exception.Message } }
+                catch { Write-JsonResponse $stream 500 @{ error = $_.Exception.Message } }
+                continue
+            }
+            if ($path -eq '/api/presell/capture/favicon') {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Acesso permitido apenas pelo Hub local.'}; continue }
+                if ($request.Method -ne 'POST') { Write-JsonResponse $stream 405 @{error='Método não permitido.'}; continue }
+                try {
+                    $payload = $request.Body | ConvertFrom-Json
+                    $delivery = [string]$payload.deliveryId
+                    if ($delivery -notmatch '^delivery-[A-Za-z0-9-]{1,100}$') { throw [ArgumentException]::new('Entrega inválida.') }
+                    $delivery = Get-PresellAssetScope -DeliveryId $delivery -PresellType ([string]$payload.presellType)
+                    try { $bytes = [Convert]::FromBase64String([string]$payload.data) } catch { throw [ArgumentException]::new('Imagem inválida.') }
+                    if ($bytes.Length -lt 8 -or $bytes.Length -gt 5MB -or [Convert]::ToBase64String($bytes[0..7]) -ne 'iVBORw0KGgo=') { throw [ArgumentException]::new('Use uma imagem PNG de até 5 MB.') }
+                    $rootPhysical = Get-CanonicalExistingPath $resolvedProductsRoot
+                    $parentPhysical = Get-CanonicalExistingPath (Join-Path $resolvedProductsRoot 'capturas-presell')
+                    if (-not (Test-PathWithinDirectory -Path $parentPhysical -Directory $rootPhysical)) { throw 'Pasta de capturas inválida.' }
+                    $candidate = @(Get-ChildItem -LiteralPath $parentPhysical -Directory | Where-Object { $_.Name -match ('^' + [regex]::Escape($delivery) + '-[0-9a-f]{32}$') -and ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0 } | Sort-Object LastWriteTimeUtc -Descending | Where-Object { (([string]$payload.presellType -eq 'robusta' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'favicon-only.json') -PathType Leaf)) -or ((Test-Path -LiteralPath (Join-Path $_.FullName 'fundo-desktop.png') -PathType Leaf) -or (Test-Path -LiteralPath (Join-Path $_.FullName 'fundo-mobile.png') -PathType Leaf))) } | Select-Object -First 1)
+                    if (-not $candidate.Count) { throw [ArgumentException]::new('Não há capturas salvas para esta entrega.') }
+                    $folder = Get-CanonicalExistingPath $candidate[0].FullName
+                    if (-not (Test-PathWithinDirectory -Path $folder -Directory $parentPhysical) -or $folder -ine [string]$payload.directory) { throw [ArgumentException]::new('A captura mudou; atualize a tela.') }
+                    $existing = @(Get-ChildItem -LiteralPath $folder -File | Where-Object { $_.Name -cmatch '^03\.(png|jpe?g|webp|ico|gif|svg)$' })
+                    if ($existing.Count) { throw [ArgumentException]::new('Esta captura já possui favicon; atualize a tela.') }
+                    $file = [IO.File]::Open((Join-Path $folder '03.png'), [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+                    try { $file.Write($bytes,0,$bytes.Length) } finally { $file.Dispose() }
+                    Write-JsonResponse $stream 200 @{data=[Convert]::ToBase64String($bytes);contentType='image/png';fileName='03.png'}
+                } catch [ArgumentException] { Write-JsonResponse $stream 400 @{error=$_.Exception.Message} }
+                catch { Write-JsonResponse $stream 500 @{error=$_.Exception.Message} }
+                continue
+            }
+            if ($path -eq '/api/presell/capture/manual') {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{ error = 'Acesso permitido apenas pelo Hub local.' }; continue }
+                if ($request.Method -ne 'POST') { Write-JsonResponse $stream 405 @{ error = 'Método não permitido.' }; continue }
+                try {
+                    $payload = $request.Body | ConvertFrom-Json
+                    $delivery = [string]$payload.deliveryId
+                    if ($delivery -notmatch '^delivery-[A-Za-z0-9-]{1,100}$') { throw [ArgumentException]::new('Selecione uma entrega válida.') }
+                    $delivery = Get-PresellAssetScope -DeliveryId $delivery -PresellType ([string]$payload.presellType)
+                    if (-not $resolvedProductsRoot -or -not (Test-Path -LiteralPath $resolvedProductsRoot -PathType Container)) { throw 'A pasta local de produtos não está disponível.' }
+                    $images = @{}
+                    foreach ($key in @('desktop','mobile')) {
+                        if (-not [string]$payload.$key) { continue }
+                        try { $bytes = [Convert]::FromBase64String([string]$payload.$key) } catch { throw [ArgumentException]::new('Imagem inválida.') }
+                        if ($bytes.Length -lt 8 -or $bytes.Length -gt 5MB -or [Convert]::ToBase64String($bytes[0..7]) -ne 'iVBORw0KGgo=') { throw [ArgumentException]::new('Use uma imagem PNG de até 5 MB.') }
+                        $images[$key] = $bytes
+                    }
+                    if (-not $images.Count) { throw [ArgumentException]::new('Informe ao menos uma captura.') }
+                    $rootPhysical = Get-CanonicalExistingPath $resolvedProductsRoot
+                    $parent = Join-Path $resolvedProductsRoot 'capturas-presell'
+                    [IO.Directory]::CreateDirectory($parent) | Out-Null
+                    $parentPhysical = Get-CanonicalExistingPath $parent
+                    if (-not (Test-PathWithinDirectory -Path $parentPhysical -Directory $rootPhysical)) { throw 'Pasta de capturas inválida.' }
+                    $previous = @(Get-ChildItem -LiteralPath $parentPhysical -Directory | Where-Object { $_.Name -match ('^' + [regex]::Escape($delivery) + '-[0-9a-f]{32}$') -and ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0 } | Sort-Object LastWriteTimeUtc -Descending | Where-Object { (Test-Path -LiteralPath (Join-Path $_.FullName 'fundo-desktop.png') -PathType Leaf) -or (Test-Path -LiteralPath (Join-Path $_.FullName 'fundo-mobile.png') -PathType Leaf) } | Select-Object -First 1)
+                    $folder = Join-Path $parentPhysical ($delivery + '-' + [guid]::NewGuid().ToString('N'))
+                    [IO.Directory]::CreateDirectory($folder) | Out-Null
+                    if ($previous.Count) {
+                        $old = Get-CanonicalExistingPath $previous[0].FullName
+                        if (-not (Test-PathWithinDirectory -Path $old -Directory $parentPhysical)) { throw 'Captura anterior inválida.' }
+                        foreach ($entry in @(Get-ChildItem -LiteralPath $old -File | Where-Object { $_.Name -cmatch '^(fundo-(desktop|mobile)[.]png|03[.](png|jpe?g|webp|ico|gif|svg))$' -and ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0 -and $_.Length -gt 0 -and $_.Length -le 12MB })) {
+                            if (($entry.Name -eq 'fundo-desktop.png' -and $images.ContainsKey('desktop')) -or ($entry.Name -eq 'fundo-mobile.png' -and $images.ContainsKey('mobile'))) { continue }
+                            [IO.File]::Copy($entry.FullName,(Join-Path $folder $entry.Name),$false)
+                        }
+                    }
+                    foreach ($item in @(@('desktop','fundo-desktop.png'), @('mobile','fundo-mobile.png'))) {
+                        if (-not $images.ContainsKey($item[0])) { continue }
+                        $file = [IO.File]::Open((Join-Path $folder $item[1]), [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+                        try { $bytes = $images[$item[0]]; $file.Write($bytes, 0, $bytes.Length) } finally { $file.Dispose() }
+                    }
+                    Write-JsonResponse $stream 200 @{found=$true;directory=$folder}
+                } catch [ArgumentException] { Write-JsonResponse $stream 400 @{error=$_.Exception.Message} }
+                catch { Write-JsonResponse $stream 500 @{error=$_.Exception.Message} }
+                continue
+            }
+            if ($path -eq '/api/presell/capture') {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{ error = 'A captura só pode ser iniciada pelo Hub local.' }; continue }
+                if ($request.Method -ne 'POST') { Write-JsonResponse $stream 405 @{ error = 'Método não permitido.' }; continue }
+                try {
+                    $payload = $request.Body | ConvertFrom-Json
+                    $delivery = [string]$payload.deliveryId
+                    if ($delivery -notmatch '^delivery-[A-Za-z0-9-]{1,100}$') { throw [ArgumentException]::new('Selecione uma entrega válida.') }
+                    $delivery = Get-PresellAssetScope -DeliveryId $delivery -PresellType ([string]$payload.presellType)
+                    if (-not $resolvedProductsRoot -or -not (Test-Path -LiteralPath $resolvedProductsRoot -PathType Container)) { throw 'A pasta local de produtos não está disponível.' }
+                    $faviconOnly = [string]$payload.presellType -eq 'robusta'
+                    $capture = Get-AssetStudioCapture -Body $request.Body -Port $Port -FaviconOnly:$faviconOnly
+                    $rootPhysical = Get-CanonicalExistingPath $resolvedProductsRoot
+                    $parent = Join-Path $resolvedProductsRoot 'capturas-presell'
+                    [IO.Directory]::CreateDirectory($parent) | Out-Null
+                    $parentPhysical = Get-CanonicalExistingPath $parent
+                    if (-not (Test-PathWithinDirectory -Path $parentPhysical -Directory $rootPhysical)) { throw 'A pasta de capturas está fora da pasta local de produtos.' }
+                    $folder = Join-Path $parentPhysical ($delivery + '-' + [guid]::NewGuid().ToString('N'))
+                    [IO.Directory]::CreateDirectory($folder) | Out-Null
+                    if (-not $faviconOnly) { foreach ($item in @(@('desktop', 'fundo-desktop.png'), @('mobile', 'fundo-mobile.png'))) {
+                        $bytes = [Convert]::FromBase64String([string]$capture[$item[0]].data)
+                        $file = [IO.File]::Open((Join-Path $folder $item[1]), [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+                        try { $file.Write($bytes, 0, $bytes.Length) } finally { $file.Dispose() }
+                    }
+                    } else { [IO.File]::WriteAllText((Join-Path $folder 'favicon-only.json'), '{"version":1}') }
+                    if ($capture.favicon -and $capture.favicon.data) {
+                        $iconName = [string]$capture.favicon.fileName
+                        if ($iconName -cnotmatch '^03\.(png|jpe?g|webp|ico|gif|svg)$') { throw 'Formato do favicon não permitido.' }
+                        $iconBytes = [Convert]::FromBase64String([string]$capture.favicon.data)
+                        if ($iconBytes.Length -gt 5MB -or $iconBytes.Length -lt 1) { throw 'Tamanho do favicon inválido.' }
+                        $iconFile = [IO.File]::Open((Join-Path $folder $iconName), [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+                        try { $iconFile.Write($iconBytes, 0, $iconBytes.Length) } finally { $iconFile.Dispose() }
+                    }
+                    $capture.found = $true
+                    $capture.directory = $folder
+                    Write-JsonResponse $stream 200 $capture
+                } catch [ArgumentException] { Write-JsonResponse $stream 400 @{ error = $_.Exception.Message } }
+                catch { Write-JsonResponse $stream 502 @{ error = $_.Exception.Message } }
                 continue
             }
             if ($path -eq '/api/asset-studio/capture') {
@@ -2365,6 +2683,222 @@ try {
                 }
                 continue
             }
+            if ($request.Method -eq 'POST' -and $path -in @('/api/campaign-copy-fdp/request','/api/campaign-copy-fdp/response')) {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Operação permitida somente pela origem local.'}; continue }
+                try {
+                    $inputData=$request.Body | ConvertFrom-Json
+                    if ($path -eq '/api/campaign-copy-fdp/request') { $answer=New-CopyFdpRequest -Payload $inputData -ProductsRoot $resolvedProductsRoot }
+                    else { $answer=Read-CopyFdpResponse -Payload $inputData -ProductsRoot $resolvedProductsRoot }
+                    Write-JsonResponse $stream 200 $answer
+                } catch { Write-JsonResponse $stream 400 @{error=$_.Exception.Message} }
+                continue
+            }
+            if ($request.Method -eq 'POST' -and $path -eq '/api/analysis-fdp/response') {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Operação permitida somente pela origem local.'}; continue }
+                try { $data=$request.Body | ConvertFrom-Json; $answer=Read-AnalysisFdpResponse -Payload $data -ProductsRoot $resolvedProductsRoot; Write-JsonResponse $stream 200 $answer } catch { Write-JsonResponse $stream 400 @{error=$_.Exception.Message} }; continue
+            }
+            if ($request.Method -eq 'POST' -and $path -eq '/api/analysis-fdp/request') {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Operação permitida somente pela origem local.'}; continue }
+                try { $data=$request.Body | ConvertFrom-Json; $answer=New-AnalysisFdpRequest -Payload $data -ProductsRoot $resolvedProductsRoot; Write-JsonResponse $stream 200 $answer } catch { Write-JsonResponse $stream 400 @{error=$_.Exception.Message} }; continue
+            }
+            if ($request.Method -eq 'POST' -and $path -eq '/api/agent-tasks/intro-copy') {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Operação permitida somente pela origem local.'}; continue }
+                try { $data=$request.Body | ConvertFrom-Json; $answer=Save-HubAgentIntroCopy -Payload $data -ProductsRoot $resolvedProductsRoot; Write-JsonResponse $stream 200 $answer } catch { Write-JsonResponse $stream 400 @{error=$_.Exception.Message} }; continue
+            }
+            if ($request.Method -eq 'POST' -and $path -eq '/api/agent-tasks/product-copy') {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Operação permitida somente pela origem local.'}; continue }
+                try { $data=$request.Body | ConvertFrom-Json; $answer=Save-HubAgentProductCopy -Payload $data -ProductsRoot $resolvedProductsRoot; Write-JsonResponse $stream 200 $answer } catch { Write-JsonResponse $stream 400 @{error=$_.Exception.Message} }; continue
+            }
+            if ($request.Method -eq 'POST' -and $path -eq '/api/agent-tasks/ingredients-copy') {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Operação permitida somente pela origem local.'}; continue }
+                try { $data=$request.Body | ConvertFrom-Json; $answer=Save-HubAgentIngredientsCopy -Payload $data -ProductsRoot $resolvedProductsRoot; Write-JsonResponse $stream 200 $answer } catch { Write-JsonResponse $stream 400 @{error=$_.Exception.Message} }; continue
+            }
+            if ($request.Method -eq 'POST' -and $path -eq '/api/agent-tasks/review-image') {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Operação permitida somente pela origem local.'}; continue }
+                try { $data=$request.Body | ConvertFrom-Json; $answer=Save-HubAgentReviewImage -Payload $data -ProductsRoot $resolvedProductsRoot; Write-JsonResponse $stream 200 $answer } catch { Write-JsonResponse $stream 400 @{error=$_.Exception.Message} }; continue
+            }
+            if ($request.Method -eq 'POST' -and $path -in @('/api/organic/storefront/identity/read','/api/organic/storefront/identity/save')) {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Operação permitida somente pelo Hub local.'}; continue }
+                try { $data=$request.Body | ConvertFrom-Json; if($path -eq '/api/organic/storefront/identity/read'){$answer=Get-OrganicStorefrontIdentity $resolvedProductsRoot}else{$answer=Save-OrganicStorefrontIdentity $resolvedProductsRoot $data}; Write-JsonResponse $stream 200 $answer } catch { Write-JsonResponse $stream 400 @{error='Não foi possível processar a configuração da vitrine.'} }; continue
+            }
+            if ($request.Method -eq 'POST' -and $path -in @('/api/organic/storefront/read','/api/organic/storefront/save')) {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Operação permitida somente pelo Hub local.'}; continue }
+                try { $data=$request.Body | ConvertFrom-Json; if($path -eq '/api/organic/storefront/read'){$answer=Get-OrganicStorefrontConfig $resolvedProductsRoot}else{$answer=Save-OrganicStorefrontConfig $resolvedProductsRoot $data}; Write-JsonResponse $stream 200 $answer } catch { Write-JsonResponse $stream 400 @{error=$_.Exception.Message} }; continue
+            }
+            if ($request.Method -eq 'POST' -and $path -eq '/api/organic/hostinger/pending-publish') {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Acesso permitido somente pelo Hub local.'}; continue }
+                try { $data=$request.Body|ConvertFrom-Json; $answer=Invoke-OrganicPendingExecution $resolvedProductsRoot $data; Write-JsonResponse $stream 200 $answer } catch { Write-JsonResponse $stream 400 @{error='Não foi possível continuar o envio. Consulte o histórico antes de repetir.'} }; continue
+            }
+            if ($request.Method -eq 'POST' -and $path -eq '/api/organic/hostinger/pending-preview') {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Acesso permitido somente pelo Hub local.'}; continue }
+                try { $data=$request.Body|ConvertFrom-Json; $answer=Get-OrganicPendingUploadPreview $resolvedProductsRoot $data; Write-JsonResponse $stream 200 $answer } catch { Write-JsonResponse $stream 400 @{error='Não foi possível conferir arquivos pendentes.'} }; continue
+            }
+            if ($request.Method -eq 'POST' -and $path -eq '/api/organic/hostinger/upload-reconcile') {
+                try { $data=$request.Body|ConvertFrom-Json; $answer=Get-OrganicUploadReconciliation $resolvedProductsRoot $data; Write-JsonResponse $stream 200 $answer } catch { Write-JsonResponse $stream 400 @{error='Não foi possível conferir a tentativa.'} }; continue
+            }
+            if ($request.Method -eq 'POST' -and $path -eq '/api/organic/hostinger/upload-history') {
+                try { $data=$request.Body|ConvertFrom-Json; $answer=Get-OrganicUploadHistory $resolvedProductsRoot $data; Write-JsonResponse $stream 200 $answer } catch { Write-JsonResponse $stream 400 @{error='Não foi possível consultar o histórico.'} }; continue
+            }
+            if ($request.Method -eq 'POST' -and $path -eq '/api/organic/hostinger/publish') {
+                try { $data=$request.Body|ConvertFrom-Json; $answer=Invoke-OrganicUploadGuarded $resolvedProductsRoot $data { param($root,$payload,$plan) Invoke-OrganicPreparedExecution $root $payload $plan }; Write-JsonResponse $stream 200 $answer } catch { Write-JsonResponse $stream 400 @{error='Não foi possível validar o envio.'} }; continue
+            }
+            if ($request.Method -eq 'POST' -and $path -eq '/api/organic/hostinger/upload-plan') {
+                try { $data=$request.Body|ConvertFrom-Json; $answer=Get-OrganicUploadPlan $resolvedProductsRoot $data; Write-JsonResponse $stream 200 $answer } catch { Write-JsonResponse $stream 400 @{error='Não foi possível preparar a publicação.'} }; continue
+            }
+            if ($request.Method -eq 'POST' -and $path -eq '/api/organic/hostinger/destination-check') {
+                try { $data=$request.Body|ConvertFrom-Json; $answer=Test-OrganicDestination $resolvedProductsRoot $data; Write-JsonResponse $stream 200 $answer } catch { Write-JsonResponse $stream 400 @{error='Não foi possível confirmar os arquivos do destino.'} }; continue
+            }
+            if ($request.Method -eq 'POST' -and $path -eq '/api/organic/hostinger/site-confirm') {
+                try { $answer=Confirm-OrganicHostingerSite $resolvedProductsRoot; Write-JsonResponse $stream 200 $answer } catch { Write-JsonResponse $stream 400 @{error='Não foi possível consultar a Hostinger.'} }; continue
+            }
+            if ($request.Method -eq 'POST' -and $path -in @('/api/organic/review/read','/api/organic/review/render')) {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Operação permitida somente pelo Hub local.'}; continue }
+                try {$data=$request.Body|ConvertFrom-Json;if($path -eq '/api/organic/review/read'){$answer=Read-OrganicReview $resolvedProductsRoot $data}else{$answer=Render-OrganicReview $resolvedProductsRoot $data};Write-JsonResponse $stream 200 $answer}catch{Write-JsonResponse $stream 400 @{error='Não foi possível confirmar a versão local ou preparar a prévia isolada.'}};continue
+            }
+            if ($request.Method -eq 'POST' -and $path -in @('/api/organic/metadata/read','/api/organic/metadata/prepare')) {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Operação permitida somente pelo Hub local.'}; continue }
+                try {$data=$request.Body|ConvertFrom-Json;if($path -eq '/api/organic/metadata/read'){$answer=Read-OrganicMetadata $resolvedProductsRoot $data}else{$answer=New-OrganicMetadataVersion $resolvedProductsRoot $data};Write-JsonResponse $stream 200 $answer}catch{$allowed=@('Cópia íntegra e endereço atualizado são necessários.','Endereço planejado ausente ou desatualizado.','Endereço inválido.','Estrutura do cabeçalho não pôde ser confirmada.','Cabeçalho HTML contém estrutura ambígua.','Há metadados duplicados no cabeçalho.','Metadado em posição ambígua.','Atributos HTML duplicados impedem a conferência.','Metadado fora do cabeçalho.','Metadados existentes excedem o limite de edição.','Título ou descrição inválidos.','Cópia ou endereço mudou; confira novamente.','Cópia ou endereço mudou durante a preparação.');$msg=[string]$_.Exception.Message;if($msg -notin $allowed){$msg='Não foi possível preparar os metadados; confira a integridade da cópia.'};Write-JsonResponse $stream 400 @{error=$msg}};continue
+            }
+            if ($request.Method -eq 'POST' -and $path -eq '/api/organic/robust/inspect') {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Operação permitida somente pelo Hub local.'}; continue }
+                try {$data=$request.Body|ConvertFrom-Json;$answer=Get-OrganicCopyInspection $resolvedProductsRoot $data;Write-JsonResponse $stream 200 $answer}catch{Write-JsonResponse $stream 400 @{error='Não foi possível conferir a cópia local; verifique a integridade dos arquivos.'}};continue
+            }
+            if ($request.Method -eq 'POST' -and $path -eq '/api/organic/modal/copy') {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Operação permitida somente pelo Hub local.'}; continue }
+                try {$data=$request.Body|ConvertFrom-Json;$answer=New-OrganicModalCopy $resolvedProductsRoot $data;Write-JsonResponse $stream 200 $answer}catch{Write-JsonResponse $stream 400 @{error='Não foi possível preparar a cópia; confira os arquivos e o endereço planejado.'}};continue
+            }
+            if ($request.Method -eq 'POST' -and $path -eq '/api/organic/robust/copy') {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Operação permitida somente pelo Hub local.'}; continue }
+                try {$data=$request.Body|ConvertFrom-Json;$answer=New-OrganicRobustCopy $resolvedProductsRoot $data;Write-JsonResponse $stream 200 $answer}catch{Write-JsonResponse $stream 400 @{error='Não foi possível preparar a cópia; confira a base e o endereço planejado.'}};continue
+            }
+            if ($request.Method -eq 'POST' -and $path -in @('/api/organic/address/read','/api/organic/address/save')) {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Operação permitida somente pelo Hub local.'}; continue }
+                try {$data=$request.Body|ConvertFrom-Json;if($path -eq '/api/organic/address/read'){$answer=Get-OrganicAddress $resolvedProductsRoot ([string]$data.deliveryId)}else{$answer=Save-OrganicAddress $resolvedProductsRoot $data};Write-JsonResponse $stream 200 $answer}catch{Write-JsonResponse $stream 400 @{error='Não foi possível processar o endereço planejado.'}};continue
+            }
+            if ($request.Method -eq 'POST' -and $path -eq '/api/organic/storefront/preview/latest') {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Operação permitida somente pelo Hub local.'}; continue }
+                try {$answer=Get-OrganicLatestPreview $resolvedProductsRoot;Write-JsonResponse $stream 200 $answer} catch {Write-JsonResponse $stream 400 @{error='Não foi possível ler a prévia mais recente.'}};continue
+            }
+            if ($request.Method -eq 'POST' -and $path -in @('/api/organic/storefront/upload-plan','/api/organic/storefront/publish','/api/organic/storefront/upload-history')) {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Operação permitida somente pelo Hub local.'}; continue }
+                try {
+                    $data=$request.Body|ConvertFrom-Json
+                    if ($path -eq '/api/organic/storefront/upload-history') {$config=Get-OrganicStorefrontConfig $resolvedProductsRoot;if($config.status -ne 'present'){$answer=@{status='empty'}}else{$answer=Get-OrganicStorefrontUploadHistory $resolvedProductsRoot ([string]$config.config.account) ([string]$config.config.domain)}}
+                    elseif ($path -eq '/api/organic/storefront/upload-plan') {$answer=Get-OrganicStorefrontUploadPlan $resolvedProductsRoot $data}
+                    else {if($data.confirmed -ne $true){$answer=@{status='blocked';message='Confirme a revisão antes de publicar.'}}else{$plan=Get-OrganicStorefrontUploadPlan $resolvedProductsRoot $data;if($plan.status -ne 'prepared'){$answer=$plan}else{$answer=Invoke-OrganicStorefrontPreparedExecution $resolvedProductsRoot $data $plan}}}
+                    Write-JsonResponse $stream 200 $answer
+                } catch {Write-JsonResponse $stream 400 @{error='Não foi possível concluir a operação. Consulte o histórico antes de repetir.'}}
+                continue
+            }
+            if ($request.Method -eq 'POST' -and $path -eq '/api/organic/storefront/hostinger-check') {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Operação permitida somente pelo Hub local.'}; continue }
+                try {$answer=Test-OrganicStorefrontHostingerDestination $resolvedProductsRoot;Write-JsonResponse $stream 200 $answer}catch{Write-JsonResponse $stream 400 @{error='Não foi possível conferir a homepage ou o destino na Hostinger.'}};continue
+            }
+            if ($request.Method -eq 'POST' -and $path -eq '/api/organic/storefront/candidate/latest') {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Operação permitida somente pelo Hub local.'}; continue }
+                try {$answer=Get-OrganicLatestStorefrontCandidate $resolvedProductsRoot;Write-JsonResponse $stream 200 $answer}catch{Write-JsonResponse $stream 400 @{error='Homepage local indisponível ou alterada.'}};continue
+            }
+            if ($request.Method -eq 'POST' -and $path -eq '/api/organic/storefront/candidate/create') {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Operação permitida somente pelo Hub local.'}; continue }
+                try {$data=$request.Body|ConvertFrom-Json;$answer=New-OrganicStorefrontCandidate $resolvedProductsRoot $data;Write-JsonResponse $stream 200 $answer}catch{Write-JsonResponse $stream 400 @{error=$_.Exception.Message}};continue
+            }
+            if ($request.Method -eq 'GET' -and $path -cmatch '^/api/organic/storefront/candidate/([a-f0-9]{32})/(index\.html|image-[a-f0-9]{64}\.webp)$') {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Operação permitida somente pelo Hub local.'}; continue }
+                try {$version=$Matches[1];$file=$Matches[2];$answer=Read-OrganicStorefrontCandidate $resolvedProductsRoot $version $file;Write-HttpResponse $stream 200 $answer.type $answer.bytes ("Content-Security-Policy: default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`r`nX-Robots-Tag: noindex, nofollow`r`n")}catch{Write-JsonResponse $stream 404 @{error='Candidato indisponível.'}};continue
+            }
+            if ($request.Method -eq 'POST' -and $path -eq '/api/organic/storefront/preview/create') {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Operação permitida somente pelo Hub local.'}; continue }
+                try { $data=$request.Body | ConvertFrom-Json; $answer=New-OrganicStorefrontPreview $resolvedProductsRoot $data; Write-JsonResponse $stream 200 $answer } catch { Write-JsonResponse $stream 400 @{error=$_.Exception.Message} }; continue
+            }
+            if ($request.Method -eq 'GET' -and $path -eq '/api/organic/storefront/preview') {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Operação permitida somente pelo Hub local.'}; continue }
+                try { if($request.Target -cnotmatch '^/api/organic/storefront/preview\?version=([a-f0-9]{32})&file=(index\.html|image-[a-f0-9]{64}\.webp)$'){throw 'Endereço inválido.'};$v=$Matches[1];$f=$Matches[2];$answer=Read-OrganicStorefrontPreview $resolvedProductsRoot $v $f;Write-HttpResponse $stream 200 $answer.type $answer.bytes ("Content-Security-Policy: default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`r`n") } catch { Write-JsonResponse $stream 404 @{error='Prévia indisponível.'} };continue
+            }
+            if ($request.Method -eq 'POST' -and $path -in @('/api/organic/draft/read','/api/organic/draft/save')) {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Operação permitida somente pelo Hub local.'}; continue }
+                try { $data=$request.Body | ConvertFrom-Json; if($path -eq '/api/organic/draft/read'){$answer=Get-OrganicDraft $resolvedProductsRoot ([string]$data.deliveryId)}else{$answer=Save-OrganicDraft $resolvedProductsRoot $data}; Write-JsonResponse $stream 200 $answer } catch { Write-JsonResponse $stream 400 @{error=$_.Exception.Message} }; continue
+            }
+            if ($request.Method -eq 'POST' -and $path -eq '/api/agent-tasks/robust-base-check') {
+                try { $inputData=$request.Body | ConvertFrom-Json; $answer=Test-HubRobustBaseReadOnly -Payload $inputData -ProductsRoot $resolvedProductsRoot; Write-JsonResponse $stream 200 $answer } catch { Write-JsonResponse $stream 200 @{status='unavailable'} }; continue
+            }
+            if ($request.Method -eq 'POST' -and $path -eq '/api/agent-tasks/robust-base') {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Operação permitida somente pela origem local.'}; continue }
+                try { $data=$request.Body | ConvertFrom-Json; $answer=Resolve-HubRobustBase -Payload $data -ProductsRoot $resolvedProductsRoot; Write-JsonResponse $stream 200 $answer } catch { Write-JsonResponse $stream 400 @{error=$_.Exception.Message} }; continue
+            }
+            if ($request.Method -eq 'POST' -and $path -in @('/api/agent-tasks/create','/api/agent-tasks/receive')) {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Operação permitida somente pela origem local.'}; continue }
+                try { $inputData=$request.Body | ConvertFrom-Json; if($path -eq '/api/agent-tasks/create'){$answer=New-HubAgentTask -Payload $inputData -ProductsRoot $resolvedProductsRoot}else{$answer=Get-HubAgentTaskResponse -Payload $inputData -ProductsRoot $resolvedProductsRoot}; Write-JsonResponse $stream 200 $answer } catch { Write-JsonResponse $stream 400 @{error=$_.Exception.Message} }
+                continue
+            }
+            if ($path -eq '/api/presell/clarity-settings' -and $request.Method -in @('GET','POST')) {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Operação permitida somente pela origem local.'}; continue }
+                try {
+                    if ($request.Method -eq 'GET') { $answer=Read-ClaritySettings $resolvedProductsRoot }
+                    else { $answer=Save-ClaritySettings $resolvedProductsRoot ($request.Body | ConvertFrom-Json) }
+                    Write-JsonResponse $stream 200 $answer
+                } catch { Write-JsonResponse $stream 400 @{error=$_.Exception.Message} }
+                continue
+            }
+            if ($path -eq '/api/presell/analytics-settings' -and $request.Method -in @('GET','POST')) {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Operação permitida somente pela origem local.'}; continue }
+                try { if($request.Method -eq 'GET'){$answer=Read-AnalyticsSettings $resolvedProductsRoot}else{$answer=Save-AnalyticsSettings $resolvedProductsRoot ($request.Body | ConvertFrom-Json)};Write-JsonResponse $stream 200 $answer }
+                catch { Write-JsonResponse $stream 400 @{error=$_.Exception.Message} }
+                continue
+            }
+            if ($request.Method -eq 'POST' -and $path -in @('/api/presell/normalization-request','/api/presell/normalization-response')) {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Operação permitida somente pela origem local.'}; continue }
+                try {
+                    $inputData=$request.Body | ConvertFrom-Json
+                    if($path -eq '/api/presell/normalization-request'){$answer=Save-PresellNormalizationRequest -Snapshot $inputData -ProductsRoot $resolvedProductsRoot}else{$answer=Read-PresellNormalizationResponse -ProductsRoot $resolvedProductsRoot -DeliveryId ([string]$inputData.deliveryId) -ExchangeId ([string]$inputData.exchangeId) -ResponseNumber ([int]$inputData.responseNumber)}
+                    Write-JsonResponse $stream 200 $answer
+                } catch { Write-JsonResponse $stream 400 @{error=$_.Exception.Message} }
+                continue
+            }
+            if ($request.Method -eq 'POST' -and $path -in @('/api/presell/exchange-context','/api/presell/exchange-result','/api/presell/exchange-verify')) {
+                if (-not (Test-HubLocalRequest $request.Headers)) { Write-JsonResponse $stream 403 @{error='Operação permitida somente pela origem local.'}; continue }
+                try {
+                    $exchange=$request.Body | ConvertFrom-Json
+                    if ($path -eq '/api/presell/exchange-context') { $answer=Save-PresellExchangeContext -Snapshot $exchange -ProductsRoot $resolvedProductsRoot }
+                    elseif ($path -eq '/api/presell/exchange-result') { $answer=Read-PresellExchangeResult -ProductsRoot $resolvedProductsRoot -DeliveryId ([string]$exchange.deliveryId) -ExchangeId ([string]$exchange.exchangeId) }
+                    else { Test-PresellExchangePages -Payload $exchange -ProductsRoot $resolvedProductsRoot; $answer=@{ready=$true} }
+                    Write-JsonResponse $stream 200 $answer
+                } catch { Write-JsonResponse $stream 400 @{error=$_.Exception.Message} }
+                continue
+            }
+            if ($request.Method -eq 'POST' -and $path -in @('/api/presell/agent-verify','/api/presell/agent-open')) {
+                if (-not (Test-HubLocalRequest $request.Headers)) {
+                    Write-JsonResponse $stream 403 @{ error = 'Operacao permitida somente pela origem local do Hub.' }
+                    continue
+                }
+                $agentReview = $request.Body | ConvertFrom-Json
+                if ($path -eq '/api/presell/agent-open') {
+                    Write-JsonResponse $stream 200 (Open-PresellLocalPage -Destination ([string]$agentReview.sourceDirectory))
+                } else {
+                    $pages = @($agentReview.pages)
+                    if ($pages.Count -lt 1 -or $pages.Count -gt 50) { throw 'Lista de paginas invalida.' }
+                    foreach ($page in $pages) {
+                        if ([string]$page.fingerprint -cnotmatch '^[0-9A-F]{64}$') { throw 'Assinatura de pagina invalida.' }
+                        $actual = Get-AgentPreparedFingerprint -Directory ([string]$page.sourceDirectory) -ProductsRoot $resolvedProductsRoot
+                        if ($actual -cne [string]$page.fingerprint) { throw 'Uma pagina mudou apos a preparacao; revise e prepare novamente.' }
+                    }
+                    Write-JsonResponse $stream 200 @{ ready = $true }
+                }
+                continue
+            }
+            if ($request.Method -eq 'POST' -and $path -in @('/api/presell/agent-preflight','/api/presell/agent-prepare')) {
+                if (-not (Test-HubLocalRequest $request.Headers)) {
+                    Write-JsonResponse $stream 403 @{ error = 'A preparacao so pode ser solicitada pela origem local do Hub.' }
+                    continue
+                }
+                $agentPayload = $request.Body | ConvertFrom-Json
+                if ($path -eq '/api/presell/agent-preflight') {
+                    Write-JsonResponse $stream 200 (Get-AgentPagePlan -Payload $agentPayload -ProductsRoot $resolvedProductsRoot)
+                } else {
+                    $agentRules = Get-Content -LiteralPath (Join-Path $engineRoot 'config\presell-rules.json') -Raw | ConvertFrom-Json
+                    Write-JsonResponse $stream 200 (New-AgentPages -Payload $agentPayload -ProductsRoot $resolvedProductsRoot -ScriptUrl ([string]$agentRules.tracking.scriptUrl) -CollectorUrl ([string]$agentRules.tracking.collectorUrl))
+                }
+                continue
+            }
             if ($request.Method -eq 'POST' -and $path -in @('/api/presell/validate','/api/presell/produce','/api/presell/preflight','/api/presell/overwrite-preflight','/api/presell/overwrite','/api/presell/batch-preflight','/api/presell/batch-produce','/api/presell/batch-overwrite-preflight','/api/presell/batch-overwrite')) {
                 if (-not (Test-HubLocalRequest $request.Headers)) {
                     Write-JsonResponse $stream 403 @{ error = 'A criação de Pre-Sell só pode ser solicitada pela origem local do Hub.' }
@@ -2414,10 +2948,10 @@ try {
                 if ($null -ne $stream -and $stream.CanWrite) { Write-JsonResponse $stream 400 @{ error = $_.Exception.Message } }
             } catch { }
         } finally {
-            if ($null -ne $stream) { $stream.Dispose() }
-            $client.Close()
+            if (-not $keepMcpConnection) { if ($null -ne $stream) { $stream.Dispose() }; $client.Close() }
         }
     }
 } finally {
+    foreach ($task in @($mcpPending.Values)) { $task.stream.Dispose(); $task.client.Close() }
     $listener.Stop()
 }

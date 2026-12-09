@@ -1,7 +1,7 @@
 # Base de Dados Local de Campanhas
 
 <!-- hub-version:start -->
-## Versão atual: v1.386.40
+## Versão atual: v1.434.0
 
 Fonte única: [VERSION](VERSION). Mudanças: [CHANGELOG](CHANGELOG.md).
 A mesma versão aparece junto ao título das telas e no título da aba do navegador.
@@ -12,6 +12,8 @@ Use `minor` para funcionalidades compatíveis e `major` para mudanças incompat�
 Veja [o fluxo de versionamento](docs/versioning.md). O comando não faz stage, commit, tag ou push.
 
 Painel local, sem servidor externo, para consolidar o histórico do Excel com as atualizações diárias do manifesto MCC.
+
+Padrão visual de links: links de texto do conteúdo do Hub usam azul claro `#9bcaff`, inclusive após visitados; ao passar o mouse, usam `#d3e8ff`. Links apresentados como botões e a navegação lateral mantêm seus estilos próprios. Em novas telas e componentes, adote esse padrão e preserve o foco de teclado visível.
 
 O código e os pacotes de publicação do Tracking estão em [tracking-mvp/](tracking-mvp/README.md). O Hub continua rodando localmente; a publicação dos componentes do Tracking segue o procedimento específico de cada pacote.
 

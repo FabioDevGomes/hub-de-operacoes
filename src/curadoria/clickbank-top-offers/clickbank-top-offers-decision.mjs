@@ -1,4 +1,5 @@
 import * as DecisionUI from '../decision-ui.mjs?v=curation-decision-start-delivery-2';
+import {GURU_MEDIA_DECISION_OPTIONS} from '../top-performance/guru-media-decision-options.mjs?v=11';
 
 export function normalizePageClassification(value){return value==='review'||value==='cookies'||value==='vsl'?value:null}
 export function pageClassificationLabel(value){const normalized=normalizePageClassification(value);return normalized==='cookies'?'cookies':normalized==='review'?'review':normalized==='vsl'?'VSL':''}
@@ -8,11 +9,9 @@ export function marketScopeLabel(value){const normalized=normalizeMarketScope(va
 
 export const DEFAULT_DECISION=DecisionUI.DEFAULT_DECISION;
 export const OPTIONS=Object.freeze([
-  ...DecisionUI.DECISION_OPTIONS.slice(0,4),
+  ...GURU_MEDIA_DECISION_OPTIONS,
   Object.freeze({value:'Solicitação Enviada',tone:'review'}),
-  Object.freeze({value:'Precisa de aprovação',tone:'review'}),
-  Object.freeze({value:'VSL',tone:'vsl'}),
-  ...DecisionUI.DECISION_OPTIONS.slice(4)
+  Object.freeze({value:'Precisa de aprovação',tone:'review'})
 ]);
 
 export function normalizeDecision(value){return DecisionUI.normalizeDecision(value,OPTIONS)}

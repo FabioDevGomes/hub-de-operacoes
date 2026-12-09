@@ -17,7 +17,7 @@ test('Até agora permanece habilitado somente hoje, inclusive na virada de mês/
       const until = markup.match(/<button[^>]*data-until="test-activity"[^>]*>/)[0];
       assert.equal(/\bdisabled\b/.test(until),offset !== 0);
       if(offset !== 0) assert.match(until,/disponível somente no dia atual/);
-      assert.ok(!/\bdisabled\b/.test(markup.match(/<button[^>]*data-interval="test-activity"[^>]*>/)[0]),'Intervalo continua disponível');
+      assert.doesNotMatch(markup,/data-interval=/,'botão Intervalo foi removido');
       assert.ok(!/\bdisabled\b/.test(markup.match(/<input[^>]*data-manual="test-activity"[^>]*>/)[0]),'lançamento manual continua disponível');
     }
   }
@@ -30,5 +30,5 @@ test('estilo desabilitado é local, sem sombra/hover e publicado com cache atual
   assert.ok(rule,'estado visual deve ser restrito a Até agora desabilitado');
   for(const declaration of ['opacity:.45','cursor:not-allowed','background:#0a1627!important','color:var(--muted)!important','box-shadow:none!important','filter:none!important','transform:none!important']) assert.ok(rule.includes(declaration),declaration);
   assert.ok(!/outline|padding|height|width|pointer-events/.test(rule),'não alterar geometria, foco ou tooltip');
-  assert.ok(app.includes('meu-tempo/meu-tempo.css?v=39'));
+  assert.match(app,/meu-tempo\/meu-tempo\.css\?v=\d+/);
 });

@@ -3,20 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Hub v1.386.40 · Presell Asset Studio</title>
+  <title>Hub v1.434.0 · Presell Asset Studio</title>
   <link rel="icon" type="image/png" href="/favicon.png?v=1.133.1">
-  <link rel="stylesheet" href="styles.css?v=10">
+  <link rel="stylesheet" href="styles.css?v=12">
   <style>
     .sidebar-nav-body{overflow:hidden}.sidebar-nav-group.collapsed>.sidebar-nav-body{display:grid!important;height:0;opacity:0;transform:translateY(-4px);pointer-events:none}.sidebar-nav-group:not(.collapsed)>.sidebar-nav-body{opacity:1;transform:translateY(0)}
     @media(prefers-reduced-motion:reduce){.sidebar-nav-chevron{transition:none!important}}
   </style>
-  <link rel="stylesheet" href="/sidebar-component.css?v=26">
+  <link rel="stylesheet" href="/sidebar-component.css?v=1.434.0">
   <link rel="stylesheet" href="/table-headers.css?v=9">
 <link rel="stylesheet" href="/input-standard.css?v=1">  <link rel="stylesheet" href="/hub-scrollbars.css?v=1">
 <!-- hub-system-version:start -->
-<meta name="hub-system-version" content="1.386.40">
-<link rel="stylesheet" href="/system-version.css?v=1.386.40">
-<script defer src="/system-version.js?v=1.386.40"></script>
+<meta name="hub-system-version" content="1.434.0">
+<link rel="stylesheet" href="/system-version.css?v=1.434.0">
+<script defer src="/system-version.js?v=1.434.0"></script>
 <!-- hub-system-version:end -->
 </head>
 <body>
@@ -110,6 +110,24 @@
         </article>
       </div>
       <p id="assetCaptureCacheStatus" class="hint" role="status" aria-live="polite"></p>
+      <section class="screen-preview" id="screenPreview" aria-labelledby="screenPreviewTitle">
+        <h3 id="screenPreviewTitle">Comparar imagens e visualizar em telas</h3>
+        <p class="hint">As imagens originais aparecem acima. As prévias abaixo usam o mesmo processamento aplicado ao salvar.</p>
+        <div class="screen-preview-comparison">
+          <div><strong>Desktop processada</strong><div class="screen-preview-image"><img data-processed="desktop" alt="Imagem desktop processada" hidden></div><p class="hint" data-processed-status="desktop">Aguardando imagem.</p></div>
+          <div><strong>Mobile processada</strong><div class="screen-preview-image"><img data-processed="mobile" alt="Imagem mobile processada" hidden></div><p class="hint" data-processed-status="mobile">Aguardando imagem.</p></div>
+        </div>
+        <label for="screenPreviewSize">Visualizar fundo em uma tela</label>
+        <select id="screenPreviewSize" data-screen-size>
+          <option value="monitor">Monitor · 1920 × 1080</option>
+          <option value="notebook">Notebook · 1366 × 768</option>
+          <option value="mobile">Celular · 393 × 852</option>
+          <option value="mobileSmall">Celular menor · 375 × 667</option>
+        </select>
+        <p class="hint" data-screen-status role="status"></p>
+        <div class="screen-preview-frame" data-screen-frame aria-label="Simulação do fundo na tela selecionada"></div>
+        <p class="hint">Simulação do fundo, sem os controles da Pre-Sell. O conteúdo abaixo da área visível pode exigir rolagem.</p>
+      </section>
     </section>
 
     <section class="panel compact output-panel">
@@ -180,8 +198,8 @@
     </section>
     </main>
   </div>
-  <script type="module" src="central-start.mjs?v=18"></script>
+  <script type="module" src="central-start.mjs?v=20"></script>
   <script src="/google-ads/google-ads-source-preference.js?v=2"></script>
-  <script src="/sidebar-component.js?v=20261101-quick-access-pins"></script>
+  <script src="/sidebar-component.js?v=1.434.0"></script>
 </body>
 </html>

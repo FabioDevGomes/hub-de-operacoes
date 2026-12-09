@@ -1,0 +1,20 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {completionPending,completionProgress,completeDelivery} from '../src/campaign-delivery/completion-domain.mjs';
+const campaign={customerId:'1234567890',campaignId:'123'},campaignSet='["1234567890:123"]';
+const progress=()=>({curadoria:true,presell:true,campaign:true,squareImages:true,batch:{id:'batch',campaigns:[campaign]},shared:{images:true,sitelinks:true,targeting:true,exclusions:true}});
+test('mostra pendências de imagens e sitelinks antes de concluir',()=>{const p=progress();p.shared.images=false;p.shared.sitelinks=false;assert.deepEqual(completionPending(p),['Imagens','Sitelinks']);assert.equal(completionProgress(p,{data:{deliveryId:'delivery'}},'delivery').complete,false);});
+test('conclui na cópia central sem consultar nem alterar Google Ads',async()=>{const p=progress();let copy={batchId:'draft',data:{deliveryId:'delivery',createdCampaigns:[campaign],workflowStatus:{batchId:'batch',campaignSet,expansionBlocked:false,campaignSettings:true,squareImages:true,shared:{...p.shared}}}},writes=0;const request=async(path,input)=>{if(path==='/transaction/read')return {revision:1,results:[{revision:1,state:'present',value:JSON.stringify(copy)}]};writes++;copy=JSON.parse(input.operations[0].input.value);return {revision:2,results:[{revision:2}]}};const params={request,snapshotId:'draft',deliveryId:'delivery',batchId:'batch',campaignSet,now:'2026-12-01T01:00:00Z',checkCurrent:()=>true};assert.equal((await completeDelivery(params)).changed,true);assert.equal(completionProgress(p,{data:copy.data},'delivery').complete,true);assert.equal((await completeDelivery(params)).changed,false);copy.data.workflowStatus.shared.sitelinks=false;await assert.rejects(completeDelivery(params),/pendências/);assert.equal(writes,1);});
+test('nova campanha ou recurso pendente impede manter verde',()=>{const p=progress();const snapshot={data:{deliveryId:'delivery',workflowStatus:{batchId:'batch',campaignSet,squareImages:true},deliveryCompletions:[{deliveryId:'delivery',batchId:'batch',campaignSet,recordedAt:'2026-12-01T01:00:00Z'}]}};assert.equal(completionProgress(p,snapshot,'delivery').complete,true);p.shared.images=false;assert.equal(completionProgress(p,snapshot,'delivery').complete,false);p.shared.images=true;p.batch.campaigns=[campaign,{customerId:'1234567890',campaignId:'124'}];assert.equal(completionProgress(p,snapshot,'delivery').complete,false);});
+
+test('NBB exige segmentação e exclusões; BB as dispensa',async()=>{const {sharedStepStatus}=await import('../src/campaign-delivery/progress-domain.mjs');const p=progress();p.batch.campaigns=[{...campaign,campaignName:'01/12 - Produto 01 (GM-NBB-US) 30% - U$ 100.00'}];const nbb=sharedStepStatus(p.batch);p.shared={...p.shared,targeting:nbb.targeting,exclusions:nbb.exclusions};assert.deepEqual(completionPending(p),['Segmentação','Exclusões']);p.batch.campaigns[0].campaignName='01/12 - Produto 01 (GM-BB-US) 30% - U$ 100.00';const bb=sharedStepStatus(p.batch);p.shared={...p.shared,targeting:bb.targeting,exclusions:bb.exclusions};assert.deepEqual(completionPending(p),[]);});
+
+test('conclui automaticamente somente com confirmações atuais e sem exigir registro manual',()=>{
+ const p=progress();p.shared.images=false;
+ const state={batchId:'batch',campaignSet,squareImages:true,shared:{images:true}};
+ const snapshot={data:{deliveryId:'delivery',workflowStatus:state}};
+ assert.equal(completionProgress(p,snapshot,'delivery').complete,true);
+ for(const step of ['sitelinks','targeting','exclusions']){const q=progress();q.shared[step]=false;assert.equal(completionProgress(q,snapshot,'delivery').complete,false)}
+ assert.equal(completionProgress({...p,ambiguous:true},snapshot,'delivery').complete,false);
+ assert.equal(completionProgress({...p,expansionBlocked:true},snapshot,'delivery').complete,false);
+ assert.equal(completionProgress(p,{data:{deliveryId:'delivery',workflowStatus:{...state,campaignSet:'outro'}}},'delivery').complete,false);
+});

@@ -57,6 +57,20 @@ function resolveTrackRows(rows, track) {
   return matchedRows.length ? {account, matchedRows} : null;
 }
 
+export function resolveTrackCampaignStatuses(rows, track) {
+  const match = resolveTrackRows(Array.isArray(rows) ? rows : [], track || {});
+  if (!match) return { status: 'unidentified', active: 0, paused: 0, unknown: 0 };
+  const customerIds = new Set(match.matchedRows.map(row => googleAdsCustomerId(row.accountId ?? row.customerId ?? row.customer_id)).filter(Boolean));
+  if (customerIds.size > 1) return { status: 'unidentified', active: 0, paused: 0, unknown: 0 };
+  const counts = { status: 'identified', active: 0, paused: 0, unknown: 0 };
+  for (const row of match.matchedRows) {
+    if (row.status === 'ativa') counts.active++;
+    else if (row.status === 'pausada') counts.paused++;
+    else counts.unknown++;
+  }
+  return counts;
+}
+
 export function resolveTrackMcc(rows, track) {
   const match = resolveTrackRows(Array.isArray(rows) ? rows : [], track || {});
   if (!match) return {status:'unidentified',label:'Não identificada',mccId:null,mccName:'',account:null,customerId:null,customerIdAmbiguous:false,managerCustomerId:null};

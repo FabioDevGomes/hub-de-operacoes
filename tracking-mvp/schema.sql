@@ -2,6 +2,7 @@ CREATE TABLE IF NOT EXISTS tracking_events (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     event_id CHAR(36) NOT NULL,
     event_type VARCHAR(32) NOT NULL,
+    is_test TINYINT UNSIGNED NULL DEFAULT NULL,
     click_id CHAR(36) NULL,
     clickbank_extclid VARCHAR(256) CHARACTER SET ascii COLLATE ascii_bin NULL,
     product_key VARCHAR(253) CHARACTER SET ascii COLLATE ascii_bin NULL,

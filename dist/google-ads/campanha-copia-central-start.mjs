@@ -1,6 +1,8 @@
 import {createCampaignSnapshotClient} from './campanha-copia-central.mjs';
+import {createCampaignBatchSummaryClient} from '../campaign-delivery/campaign-batch-summary-central.mjs';
 import {readCentralPresellHandoff,acknowledgeCentralPresellHandoff} from './campanha-transferencia-copia-central.mjs';
 import {readGoogleAdsPresellCampaignHandoffForJob} from './google-ads-presell-url-bridge.mjs';
+import {buildGoogleAdsPresellCampaignHandoff,googleAdsPresellCampaignHandoffFingerprint} from './google-ads-presell-campaign-handoff.mjs';
 
 // Apenas prepara o cliente; o chamador decide quando habilitar a montagem.
 export function prepareCampaignCentralClients({fetchImpl=globalThis.fetch}={}) {
@@ -11,14 +13,16 @@ export function prepareCampaignCentralClients({fetchImpl=globalThis.fetch}={}) {
     return response.json();
   };
   async function readDeliveryForHandoff(payload, deliveryId) {
-    if(!deliveryId)return null;
-    const result=await request('/transaction/read',{operations:[{type:'local_get',input:{key:'hub:presell-deploy-jobs:v1'}},{type:'delivery_get',input:{id:deliveryId}}]});
-    if(!Number.isSafeInteger(result?.revision)||result.results?.length!==2||result.results.some(row=>row.revision!==result.revision))throw Error('Não foi possível conferir a entrega vinculada.');
+    const operations=[{type:'local_get',input:{key:'hub:presell-deploy-jobs:v1'}},...(deliveryId?[{type:'delivery_get',input:{id:deliveryId}}]:[])];
+    const result=await request('/transaction/read',{operations});
+    if(!Number.isSafeInteger(result?.revision)||result.results?.length!==operations.length||result.results.some(row=>row.revision!==result.revision))throw Error('Não foi possível conferir a entrega vinculada.');
     const [jobsRow,deliveryRow]=result.results;
     let jobs;try{jobs=JSON.parse(jobsRow.value)}catch{throw Error('Lotes de hospedagem indisponíveis.')}
     const job=Array.isArray(jobs)?jobs.find(item=>item.id===payload.sourceJobId):null;
-    if(!job||job.campaignDeliveryId!==deliveryId||deliveryRow.state!=='present'||deliveryRow.value?.id!==deliveryId)throw Error('A entrega não corresponde ao lote recebido.');
-    return deliveryRow.value;
+    if(!job||(deliveryId&&(job.campaignDeliveryId!==deliveryId||deliveryRow?.state!=='present'||deliveryRow.value?.id!==deliveryId)))throw Error('A entrega não corresponde ao lote recebido.');
+    const current=buildGoogleAdsPresellCampaignHandoff(job);
+    if(!current.ok||current.fingerprint!==googleAdsPresellCampaignHandoffFingerprint(payload))throw Error('A hospedagem ou as URLs mudaram após o envio. Confira e envie novamente.');
+    return deliveryId?deliveryRow.value:null;
   }
   async function readDelivery(id) {
     if(typeof id!=='string'||!/^[A-Za-z0-9_-]{1,180}$/.test(id))throw Error('Identificador de entrega inválido.');
@@ -39,6 +43,6 @@ export function prepareCampaignCentralClients({fetchImpl=globalThis.fetch}={}) {
     const handoff=readGoogleAdsPresellCampaignHandoffForJob(job.id,{storage:{getItem:()=>jobsRow.value}});
     return handoff.ok?handoff.payload:null;
   }
-  return {snapshotClient:createCampaignSnapshotClient({request}),handoffClient:{read:id=>readCentralPresellHandoff(request,id),acknowledge:payload=>acknowledgeCentralPresellHandoff(request,payload),readDeliveryForHandoff,readDelivery,readSelectedHandoffForDelivery}};
+  return {snapshotClient:createCampaignSnapshotClient({request}),batchSummaryClient:createCampaignBatchSummaryClient({request}),handoffClient:{read:id=>readCentralPresellHandoff(request,id),acknowledge:payload=>acknowledgeCentralPresellHandoff(request,payload),readDeliveryForHandoff,readDelivery,readSelectedHandoffForDelivery}};
 }
 export function prepareCampaignSnapshotClient(options={}) {return prepareCampaignCentralClients(options).snapshotClient;}

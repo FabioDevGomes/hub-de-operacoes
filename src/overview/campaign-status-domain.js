@@ -17,7 +17,7 @@
     const overrideAt=timestamp(override?.verifiedAtUtc),sameReportedSecond=Number.isFinite(observedAt)&&Number.isFinite(overrideAt)&&Math.floor(observedAt/1000)===Math.floor(overrideAt/1000);
     const apiStatusIsNewer=Boolean(override)&&(observedAt>overrideAt||(sameReportedSecond&&captureAt>overrideAt));
     if(apiStatusIsNewer)override=null;
-    const verifiedOverrideAt=timestamp(override?.verifiedAtUtc),pauseTimes=[timestamp(automaticPauseAt),timestamp(diaryPauseAt)].filter(Number.isFinite),pauseAt=pauseTimes.length?Math.max(...pauseTimes):NaN;
+    const verifiedOverrideAt=timestamp(override?.verifiedAtUtc),pauseTimes=[timestamp(automaticPauseAt),timestamp(diaryPauseAt)].filter(value=>Number.isFinite(value)&&value>0),pauseAt=pauseTimes.length?Math.max(...pauseTimes):NaN;
     let status=statusForCode(api)||(['ativa','pausada','historico'].includes(fallbackStatus)?fallbackStatus:'ativa');
     if(override)status=statusForCode(override.status)||status;
     const apiReactivated=api==='ENABLED'&&Number.isFinite(pauseAt)&&observedAt>pauseAt,apiRemoved=api==='REMOVED'&&Number.isFinite(pauseAt)&&observedAt>pauseAt;

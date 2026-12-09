@@ -1,4 +1,5 @@
 import {guruMediaOfferUrl} from './gurumedia-offer-link.mjs';
+import * as Storage from './top-performance/top-performance-storage.mjs';
 
 const view = new URL(import.meta.url).searchParams.get('view');
 const sheet = document.querySelector(view === 'top' ? '#offerSheet' : '#productSheet');
@@ -71,6 +72,35 @@ function renderOfferLinks() {
   const actions = document.querySelector(view === 'top' ? '#topProductAgeActions' : '#managerProductAgeActions');
   const ageRow = actions?.closest('.trends-product-age');
   if (!ageRow) return;
+
+  if (view === 'top') {
+    const original = offerIds()[0];
+    const target = ensureTopOfferActionTarget();
+    if (!target || !original) return;
+    if (target.dataset.offerId !== original) {
+      target.dataset.offerId = original;
+      target.dataset.loaded = '';
+      target.replaceChildren();
+      Storage.getByKey(Storage.STORES.offers, original).then(record => {
+        if (target.dataset.offerId !== original) return;
+        target.dataset.overrideId = /^\d+$/.test(String(record?.offerLinkOverrideId||'')) ? String(record.offerLinkOverrideId) : '';
+        target.dataset.loaded = 'true';
+        renderOfferLinks();
+      }).catch(() => { if(target.dataset.offerId === original){target.dataset.loaded='true';renderOfferLinks()} });
+      return;
+    }
+    if (!target.dataset.loaded) return;
+    if (target.querySelector('[data-offer-link-editor][open]')) return;
+    const selected = target.dataset.overrideId || original;
+    if (target.dataset.renderedId === selected && target.querySelector('[data-edit-offer-link]')) return;
+    target.dataset.renderedId = selected;
+    target.innerHTML = '<div class="trends-gurumedia-links"><a class="trends-gurumedia-link trends-gurumedia-link-text" target="_blank" rel="noopener noreferrer"></a><button class="btn" type="button" data-edit-offer-link>Editar</button></div><dialog data-offer-link-editor><form method="dialog"><h2>Editar ID da oferta</h2><label>ID para abrir na GuruMedia <input class="control" inputmode="numeric" pattern="[0-9]*" maxlength="20" data-offer-link-input></label><p class="sub">Deixe vazio para usar o ID original.</p><p class="sub" data-offer-link-error role="status"></p><button class="btn" value="cancel">Cancelar</button> <button class="btn primary" value="save">Salvar</button></form></dialog>';
+    const link=target.querySelector('a');link.href=guruMediaOfferUrl(selected);link.textContent='Abrir oferta #'+selected;link.setAttribute('aria-label','Abrir oferta '+selected+' na GuruMedia');
+    const dialog=target.querySelector('dialog'),input=target.querySelector('[data-offer-link-input]'),error=target.querySelector('[data-offer-link-error]');
+    target.querySelector('[data-edit-offer-link]').onclick=()=>{input.value=target.dataset.overrideId||'';error.textContent='';dialog.showModal();input.focus()};
+    dialog.querySelector('form').addEventListener('submit',async event=>{if(event.submitter?.value!=='save')return;event.preventDefault();const value=input.value.trim();if(value&&!/^\d+$/.test(value)){error.textContent='Informe apenas números.';return}try{await Storage.saveOfferObservation(original,value,'offerLinkOverrideId');if(target.dataset.offerId!==original)return;target.dataset.overrideId=value;target.dataset.renderedId='';dialog.close();renderOfferLinks()}catch{error.textContent='Não foi possível salvar o ID.'}});
+    return;
+  }
 
   let group = ageRow.nextElementSibling;
   if (!group?.classList.contains('trends-gurumedia-offers')) {

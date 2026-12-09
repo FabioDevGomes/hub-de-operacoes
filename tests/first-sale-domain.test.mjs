@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { firstSaleRows, mergeFirstSaleSales } from '../src/first-sale/first-sale-domain.mjs';
+import { firstSaleRows, secondSaleRows, mergeFirstSaleSales } from '../src/first-sale/first-sale-domain.mjs';
 
 const campaigns = [
   { id: 'c-1', nome_mcc: 'Campaign 1' },
@@ -52,3 +52,7 @@ const apiMissingClick = firstSaleRows({
 assert.equal(apiMissingClick[0].clicks, null, 'uma captura API sem cliques não vira zero nem reaproveita um valor conflitante do Diário');
 
 console.log('first sale domain ok');
+
+const second=secondSaleRows({campaigns:[{id:'c-1'}],sales:[{sale_id:'manual',campaign_id:'c-1',sale_date:'2026-11-01',source:'manual'},{sale_id:'aggregate',campaign_id:'c-1',sale_date:'2026-11-01',source:'mcc_conversion_aggregate',conversion_count:1},{sale_id:'next',campaign_id:'c-1',sale_date:'2026-11-03',source:'manual'}],diary:[{campanha_id:'c-1',data:'2026-11-01',celulas:{C:{value:4}}},{campanha_id:'c-1',data:'2026-11-03',celulas:{C:{value:5}}}]});
+assert.equal(second[0].saleDate,'2026-11-03');assert.equal(second[0].clicks,9);
+assert.equal(secondSaleRows({campaigns:[{id:'c-1'}],sales:[{campaign_id:'c-1',sale_date:'2026-11-01',source:'mcc_conversion_aggregate',conversion_count:2}]}).length,1);

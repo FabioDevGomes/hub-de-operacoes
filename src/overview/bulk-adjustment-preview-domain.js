@@ -1,12 +1,12 @@
 (function(global){
   const numericId=value=>/^[1-9]\d{0,19}$/.test(String(value??''));
   const customerId=value=>/^\d{10}$/.test(String(value??'').replace(/\D/g,''));
-  const actionPattern=/^(cpa|budget):(increase|decrease):(2|4|5|10)$/;
+  const actionPattern=/^(cpa|budget):(increase|decrease):(2|4|5|6|8|10|20|50)$/;
   function parseAction(value){
     const match=actionPattern.exec(String(value||''));
     if(!match)return null;
     const kind=match[1],direction=match[2],percentage=Number(match[3]);
-    if(kind==='cpa'&&![2,4].includes(percentage)||kind==='budget'&&![5,10].includes(percentage))return null;
+    if(kind==='cpa'&&!([2,4,6].includes(percentage)||direction==='increase'&&percentage===8)||kind==='budget'&&!([5,10].includes(percentage)||direction==='increase'&&[20,50].includes(percentage)))return null;
     return{kind,direction,percentage};
   }
   function campaignName(row){return String(row?.c?.nome_campanha_exato||row?.identity?.name||'Campanha').trim()||'Campanha'}
@@ -53,6 +53,16 @@
     const results=(Array.isArray(rows)?rows:[]).map(row=>({row,...campaignNameParts(row),...buildPreview(row,selection)}));
     return{selection,eligible:results.filter(item=>item.eligible),excluded:results.filter(item=>!item.eligible),results};
   }
+  function currentCpaPercentage(row){
+    const percentage=global.ProductDiaryCpaAdjustmentDomain?.currentPercentage?.(row?.cpaAdjustment);
+    return Number.isFinite(percentage)?percentage:null;
+  }
+  function currentBudgetPercentage(row,overrideMicros){
+    const budget=row?.budgetAdjustment,commission=row?.bulkCommission||row?.cpaAdjustment;
+    if(!budget||!commission)return null;
+    const percentage=global.ProductDiaryCpaAdjustmentDomain?.currentPercentage?.({...commission,targetCpaMicros:overrideMicros??budget.budgetAmountMicros,currencyCode:budget.currencyCode});
+    return Number.isFinite(percentage)?percentage:null;
+  }
   function pendingItems(items,outcomes){return(Array.isArray(items)?items:[]).filter(item=>{const status=outcomes?.get?.(item?.row)?.status;return !status||status==='confirmation_required'})}
-  global.OverviewBulkAdjustmentPreviewDomain=Object.freeze({parseAction,createPreview,pendingItems});
+  global.OverviewBulkAdjustmentPreviewDomain=Object.freeze({parseAction,createPreview,currentCpaPercentage,currentBudgetPercentage,pendingItems});
 })(typeof window==='object'?window:globalThis);

@@ -1,3 +1,4 @@
+import {hubTestUrl} from './presell-test-url.mjs?v=1';
 import {
   MAX_TRACKING_CSV_BYTES,
   maskTrackingIdentifier,
@@ -14,7 +15,7 @@ import {
   fetchTrackingDomains,
   fetchTrackingReport,
   fetchTrackingSalesPage,
-} from './tracking-service.mjs?v=22';
+} from './tracking-service.mjs?v=23';
 import { resolveTrackingCheckoutCampaign } from './tracking-checkouts-domain.mjs?v=2';
 import {
   createTrackingDomainAdminToken,
@@ -49,9 +50,9 @@ import {
   appendTrackingClicksSnapshot,
   readTrackingClicksSnapshots,
 } from './tracking-clicks-storage.mjs?v=4';
-import { summarizeTrackingSales, resolveTrackingSaleCampaign, TRACKING_SALES_MAX_SYNC_PAGES, TRACKING_SALES_MAX_SYNC_RECORDS } from './tracking-sales-domain.mjs?v=4';
+import { summarizeTrackingSales, resolveTrackingSaleCampaign, TRACKING_SALES_MAX_SYNC_PAGES, TRACKING_SALES_MAX_SYNC_RECORDS } from './tracking-sales-domain.mjs?v=5';
 import { syncClickBankSalesToBilling } from './tracking-billing-service.mjs?v=2';
-import { readTrackingSalesSnapshot, replaceTrackingSalesSnapshot, readTrackingSalesDetectionCursor, writeTrackingSalesDetectionCursor } from './tracking-sales-storage.mjs?v=5';
+import { readTrackingSalesSnapshot, replaceTrackingSalesSnapshot, readTrackingSalesDetectionCursor, writeTrackingSalesDetectionCursor } from './tracking-sales-storage.mjs?v=7';
 import {
   clearTrackingHubToken,
   readTrackingHubToken,
@@ -650,6 +651,7 @@ export function mount({
     let afterId = '0';
     let snapshotMaxId = null;
     let generatedAtUtc = '';
+    let campaignAttributionComplete = true;
     try {
       let hasMore = true;
       let pageNumber = 0;
@@ -659,6 +661,7 @@ export function mount({
           throw new Error(`A base ultrapassa o limite desta sincronização (${TRACKING_SALES_MAX_SYNC_RECORDS.toLocaleString('pt-BR')} vendas). O cache anterior foi mantido.`);
         }
         const page = await fetchTrackingSalesPage(state.apiToken, { afterId, snapshotMaxId });
+        if (page.schemaVersion !== 4) campaignAttributionComplete = false;
         if (snapshotMaxId === null) {
           snapshotMaxId = page.snapshotMaxId;
           generatedAtUtc = page.generatedAtUtc;
@@ -687,7 +690,7 @@ export function mount({
         state.salesLastServerRefreshAtUtc = nowFn().toISOString();
         state.salesAutoOnlyData = true;
       } else {
-        const saved = await salesStorage.replace(allSales, { snapshotMaxId, generatedAtUtc });
+        const saved = await salesStorage.replace(allSales, { snapshotMaxId, generatedAtUtc, campaignAttributionComplete });
         state.salesRows = attachCampaignResolution(saved.sales);
         state.salesSyncMeta = saved.metadata;
         state.salesDataLoaded = true;
@@ -815,7 +818,7 @@ export function mount({
       <td>${escapeHtml(row.dateUtc)}</td>
       <td>${escapeHtml(row.productKey ? productLabel(row.productKey) : 'Produto não identificado')}${row.productKey ? `<small class="tracking-muted-value"><code>${escapeHtml(row.productKey)}</code></small>` : ''}</td>
       <td>${row.presellHost
-        ? `<a class="tracking-presell-link" href="https://${escapeHtml(row.presellHost)}/" target="_blank" rel="noopener noreferrer" title="Abrir a pre-sell em uma nova aba" aria-label="Abrir a pre-sell ${escapeHtml(row.presellHost)} em uma nova aba">${escapeHtml(row.presellHost)}</a>`
+        ? `<a class="tracking-presell-link" href="${escapeHtml(hubTestUrl(`https://${row.presellHost}/`))}" target="_blank" rel="noopener noreferrer" title="Abrir a pre-sell em uma nova aba" aria-label="Abrir a pre-sell ${escapeHtml(row.presellHost)} em uma nova aba">${escapeHtml(row.presellHost)}</a>`
         : 'Domínio não identificado'}</td>
       <td class="tracking-number">${new Intl.NumberFormat('pt-BR').format(row.pageViews)}</td>
       <td class="tracking-number">${new Intl.NumberFormat('pt-BR').format(row.outboundClicks)}</td>
@@ -941,7 +944,7 @@ export function mount({
       return `<details class="tracking-checkout-campaign-details"><summary>${escapeHtml(summary + summarySuffix)}</summary><ul>${detailRows}</ul></details>`;
     };
     const domainRows = `<div class="tracking-table-wrap"><table class="tracking-table tracking-domain-table" aria-label="Tracks cadastradas, checkouts por campanha e vendas ClickBank"><thead><tr><th>URL da pre-sell</th><th>Nome do Track</th><th class="tracking-checkout-count">Checkouts</th><th>Campanhas · checkouts</th><th class="tracking-sales-count">Vendas (SALE)</th></tr></thead><tbody>${clickBankDomains.length
-      ? clickBankDomains.map(row => `<tr${state.highlightedDomainHosts.includes(row.hostname) ? ' class="tracking-new-track-pulse"' : ''}><td><a class="tracking-presell-link" href="${escapeHtml(row.origin + '/')}" target="_blank" rel="noopener noreferrer"><code>${escapeHtml(row.origin + '/')}</code></a></td><td>${escapeHtml(row.productLabel || productLabel(row.productKey))}</td><td class="tracking-number tracking-checkout-count"${state.checkoutsReport ? ` title="${checkoutCountForTrack(row)} checkout(s) ORDER_IMPRESSION associado(s) por extclid a esta combinação exata de domínio e produto"` : ' title="Aguardando a consulta de checkouts ao servidor"'}>${state.checkoutsReport ? new Intl.NumberFormat('pt-BR').format(checkoutCountForTrack(row)) : '—'}</td><td class="tracking-campaign-checkouts">${campaignCheckoutsMarkup(row)}</td><td class="tracking-number tracking-sales-count"${state.salesDataLoaded ? ` title="${saleCountForTrack(row)} venda(s) associada(s) por extclid a esta combinação exata de domínio e produto"` : ' title="Sincronize as vendas para preencher esta contagem"'}>${state.salesDataLoaded ? new Intl.NumberFormat('pt-BR').format(saleCountForTrack(row)) : '—'}</td></tr>`).join('')
+      ? clickBankDomains.map(row => `<tr${state.highlightedDomainHosts.includes(row.hostname) ? ' class="tracking-new-track-pulse"' : ''}><td><a class="tracking-presell-link" href="${escapeHtml(hubTestUrl(row.origin + '/'))}" target="_blank" rel="noopener noreferrer"><code>${escapeHtml(row.origin + '/')}</code></a></td><td>${escapeHtml(row.productLabel || productLabel(row.productKey))}</td><td class="tracking-number tracking-checkout-count"${state.checkoutsReport ? ` title="${checkoutCountForTrack(row)} checkout(s) ORDER_IMPRESSION associado(s) por extclid a esta combinação exata de domínio e produto"` : ' title="Aguardando a consulta de checkouts ao servidor"'}>${state.checkoutsReport ? new Intl.NumberFormat('pt-BR').format(checkoutCountForTrack(row)) : '—'}</td><td class="tracking-campaign-checkouts">${campaignCheckoutsMarkup(row)}</td><td class="tracking-number tracking-sales-count"${state.salesDataLoaded ? ` title="${saleCountForTrack(row)} venda(s) associada(s) por extclid a esta combinação exata de domínio e produto"` : ' title="Sincronize as vendas para preencher esta contagem"'}>${state.salesDataLoaded ? new Intl.NumberFormat('pt-BR').format(saleCountForTrack(row)) : '—'}</td></tr>`).join('')
       : `<tr><td colspan="5" class="tracking-domain-empty">${state.domainListLoaded ? 'A lista não contém domínios cadastrados por esta tela.' : 'A lista de Tracks é gerenciada em Tracker Global.'}</td></tr>`}</tbody></table></div>`;
     const salesCacheSummary = state.salesDataLoaded
       ? `Dados de vendas: ${salesSummary.totalCount.toLocaleString('pt-BR')} SALE(s) real(is) de afiliado; ${salesSummary.matchedCount.toLocaleString('pt-BR')} associada(s) a uma única Track, ${salesSummary.unmatchedCount.toLocaleString('pt-BR')} sem Track associada e ${salesSummary.ambiguousCount.toLocaleString('pt-BR')} com associação ambígua. ${salesSummary.historicalCount ? `${salesSummary.historicalCount.toLocaleString('pt-BR')} pertence(m) a combinações históricas não presentes na lista atual. ` : ''}Última atualização: ${formatTrackingCacheTimestamp(state.salesLastServerRefreshAtUtc)}. ${state.salesAutoOnlyData ? 'O resultado automático está só nesta tela; Atualizar vendas salva a sincronização no cache local.' : 'A sincronização está salva no cache local deste navegador.'}`

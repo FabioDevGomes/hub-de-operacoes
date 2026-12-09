@@ -1,0 +1,16 @@
+﻿function Get-OrganicLatestPreview {
+ param([string]$ProductsRoot)
+ $root=Get-OrganicPreviewRoot $ProductsRoot $false;if(-not $root){return @{status='missing'}}
+ $versions=@(Get-ChildItem -LiteralPath $root -Force | Where-Object {$_.Name -cmatch '^version-[a-f0-9]{32}$'} | Sort-Object CreationTimeUtc -Descending)
+ if(!$versions.Count){return @{status='missing'}}
+ if($versions.Count -gt 1 -and $versions[0].CreationTimeUtc -eq $versions[1].CreationTimeUtc){throw 'Não foi possível determinar a prévia mais recente.'}
+ $dir=$versions[0];if(-not $dir.PSIsContainer -or ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Prévia insegura.'};$physical=Get-CanonicalExistingPath $dir.FullName;if(-not $physical.StartsWith($root.TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'Prévia fora da raiz.'}
+ $version=$dir.Name.Substring(8);$path=Join-Path $physical 'manifest.json';$file=Get-Item -LiteralPath $path -Force;if($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $file.Length -gt 1000000){throw 'Manifesto inválido.'};$m=[IO.File]::ReadAllText($path,[Text.Encoding]::UTF8)|ConvertFrom-Json
+ if($m.schema -notin @(1,2) -or [string]$m.version -cne $version){throw 'Manifesto inconsistente.'};$date=[DateTimeOffset]::MinValue;if(-not [DateTimeOffset]::TryParse([string]$m.createdAt,[ref]$date)){throw 'Data inválida.'}
+ $null=Read-OrganicStorefrontPreview $ProductsRoot $version 'index.html';$rows=@($m.products);if(!$rows.Count -or $rows.Count -gt 1000){throw 'Produtos inválidos.'};$seen=@{};$products=@()
+ foreach($p in $rows){$id=[string]$p.deliveryId;$revision=[string]$p.draftRevision;$image=[string]$p.imageId;$name=[string]$p.name;if($id -cnotmatch '^delivery-[A-Za-z0-9-]{1,100}$' -or $seen.ContainsKey($id) -or $revision -cnotmatch '^[a-f0-9]{32}$' -or ($image -and $image -cnotmatch '^[a-f0-9]{64}$') -or ($m.schema -eq 2 -and (!$name.Trim() -or $name.Length -gt 200))){throw 'Produto inválido.'};$seen[$id]=$true
+  if($image){$asset=Read-OrganicStorefrontPreview $ProductsRoot $version ('image-'+$image+'.webp');$sha=[Security.Cryptography.SHA256]::Create();try{$actual=[BitConverter]::ToString($sha.ComputeHash($asset.bytes)).Replace('-','').ToLowerInvariant()}finally{$sha.Dispose()};if($actual -cne $image){throw 'Imagem inconsistente.'}}
+  $addressRevision=if($null -ne $p.PSObject.Properties['addressRevision']){[string]$p.addressRevision}else{$null};$type=if($null -ne $p.PSObject.Properties['presellType']){[string]$p.presellType}else{$null};if(($addressRevision -and $addressRevision -cnotmatch '^[a-f0-9]{32}$') -or ($type -and $type -cnotin @('popup','robusta'))){throw 'Destino inválido.'};$products+=,@{id=$id;name=$name;revision=$revision;imageId=if($image){$image}else{$null};addressRevision=$addressRevision;presellType=$type}
+ }
+ $identityRevision=if($null -ne $m.PSObject.Properties['identityRevision']){[string]$m.identityRevision}else{$null};if($identityRevision -and $identityRevision -cnotmatch '^[a-f0-9]{32}$'){throw 'Configuração da prévia inválida.'};return @{status='present';schema=[int]$m.schema;version=$version;createdAt=$date.ToString('o');products=$products;identityRevision=$identityRevision;domainRevision=if($null -ne $m.PSObject.Properties['domainRevision']){[string]$m.domainRevision}else{$null}}
+}

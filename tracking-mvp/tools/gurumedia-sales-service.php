@@ -779,6 +779,32 @@ function gurumedia_sales_google_ads_routes_validate(PDO $pdo, mixed $rawRoutes):
     return $routes;
 }
 
+function gurumedia_sales_google_ads_add_routes(PDO $pdo, array $routes): array
+{
+    $pdo->beginTransaction();
+    try {
+        $pdo->query('SELECT id FROM gurumedia_google_ads_settings WHERE id = 1 FOR UPDATE')->fetchColumn();
+        $find = $pdo->prepare('SELECT customer_id, mcc_customer_id, conversion_action_id FROM gurumedia_google_ads_routes WHERE presell_host = :host AND product_key = :product_key FOR UPDATE');
+        $insert = $pdo->prepare('INSERT INTO gurumedia_google_ads_routes (presell_host, product_key, customer_id, mcc_customer_id, conversion_action_id, updated_at_utc) VALUES (:presell_host, :product_key, :customer_id, :mcc_customer_id, :conversion_action_id, UTC_TIMESTAMP(3))');
+        $added = 0; $conflicts = 0;
+        foreach ($routes as $route) {
+            $find->execute([':host' => $route['presell_host'], ':product_key' => $route['product_key']]);
+            $existing = $find->fetch(PDO::FETCH_ASSOC);
+            if ($existing !== false) {
+                if ((string)$existing['customer_id'] !== $route['customer_id'] || (string)$existing['mcc_customer_id'] !== $route['mcc_customer_id'] || (string)$existing['conversion_action_id'] !== $route['conversion_action_id']) $conflicts++;
+                continue;
+            }
+            $insert->execute(array_combine([':presell_host', ':product_key', ':customer_id', ':mcc_customer_id', ':conversion_action_id'], array_values($route)));
+            $added++;
+        }
+        $pdo->commit();
+        return ['added' => $added, 'conflicts' => $conflicts];
+    } catch (Throwable $error) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        throw $error;
+    }
+}
+
 function gurumedia_sales_google_ads_sync_routes(PDO $pdo, array $routes): int
 {
     $pdo->beginTransaction();
@@ -1110,6 +1136,23 @@ function gurumedia_sales_google_ads_status_poll(PDO $pdo, string $requestId): ar
         },
         'error_code' => $errorReasons === [] ? null : substr(implode(',', array_unique($errorReasons)), 0, 120),
     ];
+}
+
+function gurumedia_sales_google_ads_check_existing(PDO $pdo, string $saleKey, ?callable $poll = null): array
+{
+    $query = $pdo->prepare('SELECT o.id, o.status, o.request_id FROM gurumedia_sales s LEFT JOIN gurumedia_google_ads_outbox o ON o.sale_id = s.id WHERE s.sale_key = :sale_key LIMIT 1');
+    $query->execute([':sale_key' => $saleKey]);
+    $outbox = $query->fetch();
+    if (!is_array($outbox)) throw new InvalidArgumentException('sale_not_found');
+    $requestId = $outbox['request_id'] ?? null;
+    if (!is_string($requestId) || trim($requestId) === '') return ['has_submission'=>false, 'status'=>(string)($outbox['status'] ?? 'not_sent'), 'error_code'=>null];
+    $result = ($poll ?? 'gurumedia_sales_google_ads_status_poll')($pdo, $requestId);
+    if (in_array($result['status'], ['processed', 'rejected'], true) && ($outbox['status'] ?? '') === 'accepted') {
+        $update = $pdo->prepare("UPDATE gurumedia_google_ads_outbox SET status = :status, last_error_code = :error_code, status_checked_at_utc = UTC_TIMESTAMP(3) WHERE id = :id AND status = 'accepted' AND request_id = :request_id");
+        $update->execute([':status'=>$result['status'], ':error_code'=>$result['error_code'], ':id'=>(int)$outbox['id'], ':request_id'=>$requestId]);
+        if ($update->rowCount() !== 1) throw new RuntimeException('sale_status_changed');
+    }
+    return ['has_submission'=>true, 'status'=>$result['status'], 'error_code'=>$result['error_code']];
 }
 
 function gurumedia_sales_google_ads_process_batch(PDO $pdo, int $limit = 10): array
@@ -1460,7 +1503,7 @@ function gurumedia_sales_report_dispatch(): never
         gurumedia_sales_send_json(400, ['ok' => false, 'error' => 'invalid_payload']);
     }
     $reportType = $payload['report_type'] ?? 'summary';
-    $adminTypes = ['google_ads_sync_routes', 'google_ads_status', 'google_ads_set_enabled', 'google_ads_validate_sale', 'google_ads_send_sale'];
+    $adminTypes = ['google_ads_sync_routes', 'google_ads_add_routes', 'google_ads_status', 'google_ads_set_enabled', 'google_ads_validate_sale', 'google_ads_send_sale', 'google_ads_check_sale_status'];
     if (!is_string($reportType) || !in_array($reportType, ['summary', 'billing_sales', 'campaign_attribution', ...$adminTypes], true)) {
         gurumedia_sales_send_json(400, ['ok' => false, 'error' => 'invalid_report_type']);
     }
@@ -1469,9 +1512,10 @@ function gurumedia_sales_report_dispatch(): never
     }
     $adminPayloadKeys = match ($reportType) {
         'google_ads_sync_routes' => ['report_type', 'routes'],
+        'google_ads_add_routes' => ['report_type', 'routes'],
         'google_ads_status' => ['report_type'],
         'google_ads_set_enabled' => ['report_type', 'live_enabled'],
-        'google_ads_validate_sale', 'google_ads_send_sale' => ['report_type', 'sale_key'],
+        'google_ads_validate_sale', 'google_ads_send_sale', 'google_ads_check_sale_status' => ['report_type', 'sale_key'],
         default => null,
     };
     if ($adminPayloadKeys !== null && array_diff(array_keys($payload), $adminPayloadKeys) !== []) {
@@ -1485,6 +1529,10 @@ function gurumedia_sales_report_dispatch(): never
         }
         try {
             $pdo = tracking_clicks_connect_db($config);
+            if ($reportType === 'google_ads_add_routes') {
+                $routes = gurumedia_sales_google_ads_routes_validate($pdo, $payload['routes'] ?? null);
+                gurumedia_sales_send_json(200, ['ok' => true, 'report_type' => $reportType] + gurumedia_sales_google_ads_add_routes($pdo, $routes));
+            }
             if ($reportType === 'google_ads_sync_routes') {
                 $routes = gurumedia_sales_google_ads_routes_validate($pdo, $payload['routes'] ?? null);
                 $routeCount = gurumedia_sales_google_ads_sync_routes($pdo, $routes);
@@ -1505,6 +1553,9 @@ function gurumedia_sales_report_dispatch(): never
             }
             $saleKey = gurumedia_sales_uuid($payload['sale_key'] ?? null);
             if ($saleKey === null) gurumedia_sales_send_json(400, ['ok' => false, 'error' => 'invalid_sale_key']);
+            if ($reportType === 'google_ads_check_sale_status') {
+                gurumedia_sales_send_json(200, ['ok' => true, 'report_type' => $reportType] + gurumedia_sales_google_ads_check_existing($pdo, $saleKey));
+            }
             if ($reportType === 'google_ads_validate_sale') {
                 [$sale, $route, $event] = gurumedia_sales_google_ads_sale($pdo, $saleKey);
                 $deliveryStateQuery = $pdo->prepare('SELECT status FROM gurumedia_google_ads_outbox WHERE sale_id = :sale_id LIMIT 1');

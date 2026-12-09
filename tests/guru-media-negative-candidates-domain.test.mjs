@@ -66,12 +66,14 @@ assert.ok(deliveryStorage.getItem(CAMPAIGN_DELIVERY_STORAGE_KEY), 'a integraçã
 
 let saved = { offerId: '33109', negativeKeywordCandidates: ['competitor'] };
 const controller = createGuruMediaNegativeCandidatesController({
-  getSnapshot: () => ({ offerId: saved.offerId, candidates: globalCandidatesFromImageRecord(saved) }),
+  getSnapshot: () => ({ offerId: saved.offerId, candidates: globalCandidatesFromImageRecord(saved), negativeKeywordCandidatesReviewedAt: saved.negativeKeywordCandidatesReviewedAt }),
+  saveConfirmation: async () => { saved = { ...saved, negativeKeywordCandidatesReviewedAt: '2026-11-27T00:00:00Z' }; return saved; },
   saveCandidates: async (_snapshot, candidates) => {
     saved = { ...saved, negativeKeywordCandidates: candidates };
     return saved;
   },
 });
+assert.equal((await controller.confirmNoCandidates()).ok, false, 'a ausência não pode ser confirmada quando existem candidatas');
 const addPlan = planAddCandidates(['competitor'], 'new term\n"quoted product"');
 assert.deepEqual(addPlan.candidates, ['competitor', 'new term', '"quoted product"']);
 const add = await controller.add('new term\n"quoted product"');

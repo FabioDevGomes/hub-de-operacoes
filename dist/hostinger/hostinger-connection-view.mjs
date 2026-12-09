@@ -1,5 +1,5 @@
 import { activeCampaignAccountSuffixesBySubdomain, activeCampaignRootHostnames, isHostingerSubdomain, hostingerSubdomainParent } from './hostinger-site-filter.mjs?v=6';
-import { readGoogleAdsFinalUrlHostRows } from '../google-ads/google-ads-final-url-host-cache.mjs?v=2';
+import { readGoogleAdsFinalUrlHostRows, readGoogleAdsFinalUrlHostCache } from '../google-ads/google-ads-final-url-host-cache.mjs?v=2';
 import { accountDomainUrl } from '../accounts/accounts-domain.mjs?v=13';
 import { hostingerFileManagerUrl } from './hostinger-file-manager-link.mjs?v=1';
 import { refreshHostingerSitesDirectory } from './hostinger-sites-directory-service.mjs?v=1';
@@ -145,7 +145,7 @@ export async function mountHostingerConnection({ root, fetchImpl = globalThis.fe
   if (!hostingerSitesWidthsPreferences) {
     try { hostingerSitesWidthsPreferences = globalThis.localStorage; } catch { hostingerSitesWidthsPreferences = null; }
   }
-  const state = { connected: false, verified: false, sites: null, checkedAtUtc: '', creationDateDiagnostics: null, refreshCompletedWithoutDiagnostics: false, googleAdsFinalUrlRows: [], hiddenDomains: readHiddenDomains(storageImpl), unconfirmedSubdomainDeletions: new Set(), selectedSubdomains: new Set(), bulkDeleting: false, siteFilter: 'visible', expiration: null, busy: false, showTokenForm: true, message: '', messageType: 'info', publishForm: { domain: '', username: '', sourceDirectory: '', targetDirectory: '.' }, subdomainForm: { parentDomain: '', username: '', prefix: '', directory: '' }, publishPlan: null, publishPlanForm: null, publishResult: null };
+  const state = { connected: false, verified: false, sites: null, checkedAtUtc: '', creationDateDiagnostics: null, refreshCompletedWithoutDiagnostics: false, googleAdsFinalUrlRows: [], googleAdsFinalUrlCache: null, hiddenDomains: readHiddenDomains(storageImpl), unconfirmedSubdomainDeletions: new Set(), selectedSubdomains: new Set(), bulkDeleting: false, siteFilter: 'visible', expiration: null, busy: false, showTokenForm: true, message: '', messageType: 'info', publishForm: { domain: '', username: '', sourceDirectory: '', targetDirectory: '.' }, subdomainForm: { parentDomain: '', username: '', prefix: '', directory: '' }, publishPlan: null, publishPlanForm: null, publishResult: null };
   const doc = root.ownerDocument;
   const globalErrorNotice = doc.createElement('section');
   globalErrorNotice.className = 'hostinger-error-toast';
@@ -182,7 +182,7 @@ export async function mountHostingerConnection({ root, fetchImpl = globalThis.fe
     errorNoticeText.textContent = errorText;
     globalErrorNotice.hidden = !errorText || errorNoticeDismissed;
   }
-  try { state.googleAdsFinalUrlRows = await readGoogleAdsFinalUrlHostRows(); } catch { /* The local tracking filter remains available without this cache. */ }
+  try { [state.googleAdsFinalUrlRows, state.googleAdsFinalUrlCache] = await Promise.all([readGoogleAdsFinalUrlHostRows(), readGoogleAdsFinalUrlHostCache()]); } catch { /* The local tracking filter remains available without this cache. */ }
 
   function activeCampaignDomains() {
     try {
@@ -270,6 +270,17 @@ export async function mountHostingerConnection({ root, fetchImpl = globalThis.fe
       if (rightHasDate) return 1;
       return 0;
     });
+    const campaignRows = currentActiveCampaignRows();
+    const slug = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    const suffix = value => { const digits = String(value || '').replace(/\D/g, ''); return digits.length === 10 || digits.length === 4 ? digits.slice(-4) : ''; };
+    const accounts = new Set(campaignRows.map(row => String(row.account || '').replace(/\D/g, '')).filter(id => id.length === 10));
+    const unresolvedAccounts = campaignRows.some(row => String(row.account || '').replace(/\D/g, '').length !== 10);
+    const cacheAccounts = state.googleAdsFinalUrlCache?.accounts || [];
+    const now = Date.now();
+    const current = row => { const t = Date.parse(row?.refreshedAtUtc || ''); return Number.isFinite(t) && now >= t && now - t < 24*60*60*1000 && !row.lastErrorCode; };
+    const covered = [...accounts].filter(id => cacheAccounts.some(row => row.customerId === id && current(row)));
+    const complete = accounts.size > 0 && !unresolvedAccounts && covered.length === accounts.size && trackingDomains?.loaded && !trackingDomains.invalid;
+    const coverageText = 'Destinos Google Ads: ' + covered.length + '/' + accounts.size + ' contas ativas com consulta válida nas últimas 24h' + (unresolvedAccounts ? '; há contas sem identificação completa' : '') + '. Tracks: ' + (trackingDomains?.loaded ? 'carregadas em ' + formatTimestamp(trackingDomains.updatedAtUtc) : 'não disponíveis') + '. Baseado nas contas com campanhas ativas no Hub; não cobre outras contas.';
     const rows = sortedSites.map(site => {
       const domain = String(site.domain || '').trim().toLowerCase();
       const hidden = state.hiddenDomains.has(domain);
@@ -290,7 +301,21 @@ export async function mountHostingerConnection({ root, fetchImpl = globalThis.fe
         ? `<span title="Conta(s) Google Ads com campanha/anúncio ENABLED e hostname final correspondente">${activeAccountSuffixes.map(suffix => escapeHtml(suffix)).join(', ')}</span>`
         : '<span class="hostinger-campaign-account-empty" title="Nenhuma correspondência exata encontrada no cache local de destinos finais ativos">—</span>';
       const hasActiveCampaign = hasActiveCampaignForSite(site, activeDomains) || activeCampaignAccountsBySubdomain.has(domain);
-      const activeCampaignCell = `<span class="${hasActiveCampaign ? 'hostinger-campaign-active-yes' : 'hostinger-campaign-active-no'}" title="${hasActiveCampaign ? 'Campanha ativa identificada nos registros e caches locais do Hub.' : 'Nenhuma campanha ativa foi associada a este domínio nos registros e caches locais do Hub.'}">${hasActiveCampaign ? 'Sim' : 'Não'}</span>`;
+      const exactAdsRows = state.googleAdsFinalUrlRows.filter(row => row.campaignStatus === 'ENABLED' && row.adStatus === 'ENABLED' && Array.isArray(row.hostnames) && row.hostnames.some(host => String(host).trim().toLowerCase() === domain));
+      const matches = exactAdsRows.map(row => `<li>${escapeHtml(row.campaignName || 'Campanha sem nome')} · conta ${escapeHtml(String(row.customerId || '').slice(-4))} · destino Google Ads: ${escapeHtml(domain)} · consulta ${escapeHtml(formatTimestamp(row.refreshedAtUtc))}</li>`);
+      for (const track of trackingDomains?.rows || []) {
+        if (String(track.hostname || '').trim().toLowerCase() !== domain) continue;
+        const identity = [track.productLabel, track.productKey].map(slug).find(value => /-conta-\d{4}$/.test(value));
+        if (!identity) continue;
+        for (const campaign of campaignRows) {
+          if (identity !== slug(campaign.product) + '-conta-' + suffix(campaign.account)) continue;
+          matches.push('<li>Track: ' + escapeHtml(domain) + ' · ' + escapeHtml(campaign.campaign || campaign.name || campaign.campaignName || 'Campanha sem nome disponível') + ' · conta ' + escapeHtml(suffix(campaign.account)) + ' · Tracks atualizadas em ' + escapeHtml(formatTimestamp(trackingDomains.updatedAtUtc)) + '</li>');
+        }
+      }
+      if (hasActiveCampaign && !matches.length) matches.push('<li>Domínio associado aos registros locais de campanhas; detalhes da campanha indisponíveis nesta tela.</li>');
+      if (domain === PROTECTED_APP_SUBDOMAIN) matches.push('<li>Servidor do Hub · protegido.</li>');
+      const inUse = hasActiveCampaign || matches.length > 0;
+      const activeCampaignCell = `<details><summary class="${inUse ? 'hostinger-campaign-active-yes' : 'hostinger-campaign-active-no'}">${inUse ? 'Em uso · Ver vínculos' : complete ? 'Sem vínculo encontrado · Ver detalhes' : 'Não verificado · Ver detalhes'}</summary>${matches.length ? `<ul>${matches.join('')}</ul>` : '<p>Nenhuma correspondência encontrada nos dados locais disponíveis. Isso não confirma ausência de outros usos.</p>'}<p>${escapeHtml(coverageText)}</p></details>`;
       const creationDate = formatCreationDate(site.createdAt);
       const creationDateCell = creationDate === '—'
         ? '<span title="Data não informada ou inválida na lista da Hostinger.">—</span>'
@@ -1122,9 +1147,10 @@ export async function mountHostingerConnection({ root, fetchImpl = globalThis.fe
     }
   };
 
-  const onGoogleAdsFinalUrlCacheUpdated = event => {
+  const onGoogleAdsFinalUrlCacheUpdated = async event => {
     if (!Array.isArray(event.detail?.rows)) return;
     state.googleAdsFinalUrlRows = event.detail.rows;
+    try { state.googleAdsFinalUrlCache = await readGoogleAdsFinalUrlHostCache(); } catch { state.googleAdsFinalUrlCache = null; }
     render();
   };
   document.addEventListener('google-ads-final-url-host-cache-updated', onGoogleAdsFinalUrlCacheUpdated);

@@ -2,7 +2,7 @@
 import http from 'node:http';
 import { createExperimentalRepository } from './repositorio-entrega-experimental.mjs';
 
-const operations = new Set(['create','updateCountries','updatePositiveKeywords','updateNegativeKeywords','updateImageSearchTerm','updateCommission','updateProductName','updateAffiliateUrl','updateAssetWork','updateAssetRoute','markOpened']);
+const operations = new Set(['create','updateCountries','updatePositiveKeywords','updateNegativeKeywords','updateImageSearchTerm','updateBrandBidding','updateCommission','updateProductName','updateAffiliateUrl','updateAssetWork','updateAssetRoute','markOpened','selectPresellType']);
 const MAX_REQUEST_BYTES=64*1024*1024;
 async function readJsonBody(req){
   let size=0;const chunks=[];

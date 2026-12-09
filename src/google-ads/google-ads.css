@@ -36,7 +36,7 @@
 .google-ads-auto-notification button{flex:0 0 auto;border:0;background:transparent;color:inherit;font:inherit;font-size:1.25rem;line-height:1;cursor:pointer}
 .google-ads-visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 #googleAdsAutoUpdateToggle[aria-pressed="true"]{border-color:rgba(78,210,154,.48);background:rgba(46,204,113,.12);color:#8fe8bf}
-.google-ads-auto-update-dialog{width:min(1032px,calc(100vw - 32px));max-width:none;max-height:calc(100dvh - 32px);padding:0;overflow:auto;border:0;border-radius:16px;background:#0b1729;color:var(--text);box-shadow:0 24px 80px rgba(0,0,0,.58);scrollbar-color:#52657d #101e31;scrollbar-width:thin}
+.google-ads-auto-update-dialog{width:min(1186.8px,calc(100vw - 32px));max-width:none;max-height:calc(100dvh - 32px);padding:0;overflow:auto;border:0;border-radius:16px;background:#0b1729;color:var(--text);box-shadow:0 24px 80px rgba(0,0,0,.58);scrollbar-color:#52657d #101e31;scrollbar-width:thin}
 .google-ads-auto-update-dialog::-webkit-scrollbar{width:9px;height:9px}
 .google-ads-auto-update-dialog::-webkit-scrollbar-thumb{border:2px solid #101e31;border-radius:999px;background:#52657d}
 .google-ads-auto-update-dialog::backdrop{background:rgba(1,7,16,.78);backdrop-filter:blur(3px)}
@@ -310,7 +310,11 @@
 .google-ads-history-button.is-selected{border-color:#4fa7ff;background:rgba(37,103,167,.24);box-shadow:inset 0 0 0 1px rgba(79,167,255,.2)}
 .google-ads-history-button.is-unread{border-left:3px solid #e8b842;background:#15243a}
 .google-ads-history-button.is-unread:hover{border-left-color:#e8b842;background:#1a2b40}
+.google-ads-history-button:has(.google-ads-history-click-indicator:not(.is-decrease)){background:#102a2b}
+.google-ads-history-button:has(.google-ads-history-click-indicator:not(.is-decrease)):hover{background:#153834}
+.google-ads-history-button.is-selected:has(.google-ads-history-click-indicator:not(.is-decrease)){background:#164039}
 .google-ads-history-button-title{display:flex;align-items:center;gap:6px;min-width:0}
+.google-ads-history-click-cost{margin-left:auto;color:var(--muted);font-size:.62rem;font-weight:400;text-align:right;white-space:nowrap}
 .google-ads-history-button-title strong{min-width:0;font-size:.72rem}
 .google-ads-history-auto-pause-icon{display:inline-flex;flex:0 0 15px;align-items:center;justify-content:center;width:15px;height:15px;color:#ff7784}
 .google-ads-history-auto-pause-icon svg{display:block;width:15px;height:15px;overflow:visible}
@@ -338,6 +342,8 @@
 .google-ads-policy-details>summary{color:#ff858f;font-weight:700;cursor:pointer}
 .google-ads-policy-details .google-ads-table-wrap{margin-top:10px}
 .google-ads-policy-details th{color:#ffafb5}
+.google-ads-policy-bulk-actions{display:flex;justify-content:flex-end;margin-top:8px}
+.google-ads-policy-details [data-policy-select],.google-ads-policy-details [data-policy-select-all]{accent-color:#35b7d1;cursor:pointer}
 .google-ads-policy-review-button{white-space:nowrap}
 .google-ads-history-click-minus{color:#f3ca76;font-size:.76rem;font-weight:800;line-height:1}
 .google-ads-history-click-plus{padding-left:1px;color:#79efb5;font-size:.72rem;font-weight:800;line-height:1}
@@ -393,7 +399,7 @@
 @media(max-width:620px){.google-ads-history-runs{grid-template-columns:1fr!important}.google-ads-history-button{min-height:0}}
 @media(max-width:620px){.google-ads-directory-heading{align-items:stretch;flex-direction:column}.google-ads-directory-heading>.btn{align-self:flex-start;max-width:100%;white-space:normal}.google-ads-tracking-audit-heading{align-items:stretch;flex-direction:column}.google-ads-tracking-audit-heading>.btn{align-self:flex-start;max-width:100%;white-space:normal}}
 
-.google-ads-creation-page{max-width:1180px;margin:0 auto}
+.google-ads-creation-page{width:100%;max-width:none;min-width:0;margin:0}
 .main:has(#googleAdsCampaignCreationView:not(.hidden))>#statusbar{display:none!important}
 .google-ads-creation-page-card{overflow:hidden;border:1px solid #29415d;border-radius:16px;background:linear-gradient(145deg,rgba(17,31,52,.98),rgba(12,24,42,.98));box-shadow:var(--shadow)}
 .google-ads-creation-page-header{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"title buttons" "controls controls";align-items:start;gap:16px 18px;padding:20px 22px;border-bottom:1px solid #233850}
@@ -433,6 +439,8 @@
 .google-ads-copy-assets-details>summary:hover{background-color:rgba(79,167,255,.06);color:#7fe4d7}
 .google-ads-copy-assets-details>summary:hover::after{color:#7fe4d7}
 .google-ads-copy-assets-details>summary:focus-visible{outline:2px solid #4fa7ff;outline-offset:2px}
+.google-ads-promotion-missing{margin-left:auto;color:#ff7587;font-size:.75rem;font-weight:650;text-align:right}
+.google-ads-promotion-missing[hidden]{display:none}
 .google-ads-copy-assets-content{display:grid;gap:10px;padding:0 12px 12px}
 .google-ads-copy-assets-content h3{margin:4px 0 0;font-size:.92rem}
 .google-ads-copy-assets-heading-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
@@ -474,6 +482,7 @@
 .google-ads-creation-status.is-warning{border-color:#8b6a35;background:rgba(93,67,27,.2);color:#ffd27c}
 .google-ads-creation-status.is-success{border-color:#286358;background:rgba(30,91,76,.18);color:#80e9c0}
 .google-ads-creation-status-bottom{display:flex;align-items:center;justify-content:space-between;gap:14px;flex:0 0 100%;box-sizing:border-box}
+[data-google-ads-free-space][hidden],[data-google-ads-free-space-description][hidden]{display:none}
 .google-ads-creation-status-bottom [data-google-ads-creation-status-text]{min-width:0;flex:1}
 .google-ads-creation-status-spinner{display:inline-block;flex:0 0 16px;width:16px;height:16px;border:2px solid rgba(128,233,192,.28);border-top-color:#80e9c0;border-radius:50%;animation:google-ads-status-spin .75s linear infinite}
 .google-ads-creation-status-spinner[hidden]{display:none}
@@ -565,11 +574,21 @@
 .google-ads-campaign-creation-audit-item .is-error{color:#ff8f9a}
 .google-ads-campaign-creation-audit-item ul{display:grid;gap:4px;margin:0;padding-left:20px;color:#a9bfd4}
 .google-ads-delivery-confirmations>p.is-confirmed{color:#80e9c0}
+.google-ads-campaign-image-upload-checklist>p.is-confirmed{color:#80e9c0}
+.google-ads-campaign-image-upload-checklist>p.is-confirmed>button.is-confirmed:disabled{border-color:#23966e;background:rgba(24,105,78,.24);color:#80e9c0;opacity:1;cursor:default}
+.google-ads-campaign-activation-batch>p.is-confirmed{color:#80e9c0}
+.google-ads-campaign-activation-batch>p.is-confirmed>button.is-confirmed:disabled{border-color:#23966e;background:rgba(24,105,78,.24);color:#80e9c0;opacity:1;cursor:default}
 .google-ads-delivery-confirmations>p.is-confirmed>button.is-confirmed:disabled{border-color:#23966e;background:rgba(24,105,78,.24);color:#80e9c0;opacity:1;cursor:default}
 .google-ads-campaign-result-account-header{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding-bottom:8px;border-bottom:1px solid #2b4a67}
 .google-ads-campaign-result-account-header strong{font-size:.82rem;overflow-wrap:anywhere}
 .google-ads-campaign-result-account-header small{flex:0 0 auto;color:#8ea6c0;font-size:.68rem}
 .google-ads-campaign-result-campaigns{gap:0;margin:0}
+.google-ads-campaign-result-campaigns>li.google-ads-campaign-unified-row{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.35fr) minmax(0,1.1fr);gap:16px;align-items:start}
+.google-ads-campaign-unified-identity,.google-ads-campaign-unified-association,.google-ads-campaign-unified-attempt{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
+.google-ads-campaign-unified-association>strong,.google-ads-campaign-unified-attempt>strong{color:#a9bfd4;font-size:.7rem}
+.google-ads-campaign-unified-association>span,.google-ads-campaign-unified-attempt>span,.google-ads-campaign-result-attempts{font-size:.74rem;line-height:1.45}
+.google-ads-campaign-result-attempts>summary{cursor:pointer;color:#cfe4f7}
+@media(max-width:900px){.google-ads-campaign-result-campaigns>li.google-ads-campaign-unified-row{grid-template-columns:1fr;gap:8px}}
 .google-ads-campaign-result-campaigns li{padding:8px 0;border:0;border-bottom:1px solid rgba(43,74,103,.6);border-radius:0;background:transparent}
 .google-ads-campaign-result-campaigns li:last-child{padding-bottom:0;border-bottom:0}
 .google-ads-campaign-result-campaigns li strong{font-size:.9em}
@@ -593,6 +612,9 @@
 .google-ads-audience-exclusions-batch h4{margin:0;font-size:.86rem}
 .google-ads-audience-exclusions-batch>p{margin:0;color:#9fb4ca;font-size:.75rem;line-height:1.5}
 .google-ads-audience-exclusions-batch .google-ads-audience-batch-progress{color:#80e9c0}
+.google-ads-campaign-activation-batch .google-ads-audience-batch-progress,.google-ads-campaign-activation-batch .google-ads-audience-batch-total.is-success{display:flex;align-items:center;gap:8px}
+.google-ads-activation-success-check{display:inline-flex;align-items:center;justify-content:center;flex:0 0 18px;width:18px;height:18px;border-radius:50%;background:#41ad68;color:#fff;font-size:13px;font-weight:800;line-height:1}
+@media(prefers-reduced-motion:reduce){.google-ads-campaign-activation-batch .google-ads-creation-status-spinner{animation-duration:2s}}
 .google-ads-audience-exclusions-batch .google-ads-audience-batch-total{margin-top:3px;padding-top:8px;border-top:1px solid #2b4a67;color:#c6d8ed}
 .google-ads-campaign-activation-batch .google-ads-audience-batch-total.is-success{color:#80e9c0}
 .google-ads-campaign-sitelinks-batch .google-ads-audience-batch-total.is-warning{color:#ffd27c}
@@ -857,6 +879,7 @@
 .google-ads-campaign-association-candidate.is-saved{opacity:.58;cursor:not-allowed}
 .google-ads-campaign-association-panel>footer [data-campaign-association-save]:disabled{opacity:.48;cursor:not-allowed}
 .google-ads-campaign-name-dialog{width:min(680px,calc(100vw - 28px));max-width:none;max-height:calc(100dvh - 28px);padding:0;overflow:hidden;border:1px solid #315071;border-radius:15px;background:#0b1729;color:var(--text);box-shadow:0 24px 80px rgba(0,0,0,.58)}
+.google-ads-campaign-name-dialog--wide{width:min(1020px,calc(100vw - 28px))}
 .google-ads-campaign-name-dialog::backdrop{background:rgba(1,7,16,.78);backdrop-filter:blur(3px)}
 .google-ads-campaign-name-panel{display:grid;grid-template-rows:auto minmax(0,1fr) auto;max-height:calc(100dvh - 28px);overflow:hidden}
 .google-ads-campaign-name-panel>header,.google-ads-campaign-name-panel>footer{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 18px;border-color:#233850;border-style:solid;border-width:0 0 1px;background:#0d192b}
@@ -903,8 +926,8 @@
 .google-ads-creation-draft-option-delete{flex:0 0 28px;width:28px;min-width:28px;min-height:26px;padding:0;border:0;border-radius:0 5px 5px 0;background:transparent;color:#91a8c2;font:inherit;font-size:1rem;line-height:1;opacity:.72;cursor:pointer}
 .google-ads-creation-draft-option-delete:hover{background:rgba(255,255,255,.08);color:#dbe8f6;opacity:1}
 .google-ads-creation-draft-option-delete:focus-visible{outline:2px solid var(--blue);outline-offset:-2px;opacity:1}
-.google-ads-creation-draft-status{grid-column:1;grid-row:2;min-height:1em;max-width:100%;color:#91a8c2;font-size:.68rem;text-align:left;line-height:1.35}
-.google-ads-campaign-batch-status{grid-column:2;grid-row:2;max-width:100%;text-align:left}
+.google-ads-creation-draft-status{grid-column:1/-1;grid-row:auto;min-height:1em;max-width:100%;color:#91a8c2;font-size:.68rem;text-align:left;line-height:1.35;overflow-wrap:anywhere}
+.google-ads-campaign-batch-status{grid-column:1/-1;grid-row:auto;max-width:100%;text-align:left}
 .google-ads-creation-draft-status.is-success{color:#80e9c0}
 .google-ads-creation-draft-status.is-error{color:#ffabb2}
 .google-ads-creation-header-buttons{display:flex;grid-area:buttons;align-self:start;justify-self:end;justify-content:flex-end;flex-wrap:wrap;gap:8px;max-width:100%}
@@ -941,6 +964,7 @@
 .google-ads-copy-import-asset-body{min-width:0}
 .google-ads-copy-import-asset-copy{margin:0;color:#e6f0fb;font-size:.8rem;font-weight:650;line-height:1.4;overflow-wrap:anywhere}
 .google-ads-copy-import-translation{margin:5px 0 0;color:#8ea2ba;font-size:.62rem;line-height:1.4;opacity:.8;overflow-wrap:anywhere}
+.google-ads-creation-field [data-copy-translation],.google-ads-draft-sitelink .google-ads-copy-import-translation{display:block;color:#8ea2ba;font-size:.68rem;line-height:1.4;opacity:.8;overflow-wrap:anywhere}
 .google-ads-copy-import-char-count{color:#8ea2ba;font-size:.65rem}
 .google-ads-copy-import-char-count.is-error{color:#ff8792}
 .google-ads-copy-import-asset-actions{display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -1060,6 +1084,7 @@
 .google-ads-search-terms-review-progress progress{width:min(230px,32%);height:8px;accent-color:#53d39f}
 .google-ads-search-terms-reviewed-row>td{background:rgba(64,187,128,.075)}
 .google-ads-search-terms-reviewed-row>td:first-child{box-shadow:inset 3px 0 #50c997}
+.google-ads-search-terms-positive-result{color:#80e0ae!important;font-weight:700}
 .google-ads-search-terms-review-dialog{width:min(620px,calc(100vw - 28px))}
 .google-ads-search-terms-review-summary{padding:10px 12px;border-radius:9px;background:rgba(65,189,132,.075);color:#c7d7ea;font-size:.76rem;line-height:1.5;overflow-wrap:anywhere}
 .google-ads-search-terms-review-actions,.google-ads-search-terms-review-reasons>div{display:flex;flex-wrap:wrap;gap:8px}
@@ -1108,6 +1133,7 @@
 @media(max-width:620px){.google-ads-search-terms-dialog{width:calc(100vw - 16px);max-height:calc(100dvh - 16px);border-radius:11px}.google-ads-search-terms-dialog-panel{max-height:calc(100dvh - 18px);padding:12px}.google-ads-search-terms-dialog-panel>footer>.btn{flex:1}.google-ads-search-terms-dialog-panel>footer .btn{min-width:0}.google-ads-search-terms-dialog-panel textarea.input{min-height:180px}.google-ads-search-terms-negative-summary{flex-direction:column}.google-ads-search-terms-negative-table-wrap table{min-width:560px}}
 .google-ads-search-terms-page{display:grid;gap:13px;color:var(--text)}
 .google-ads-search-directory-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 2px}
+#googleAdsSearchTermsReturnDiary[hidden]{display:none}
 .google-ads-search-directory-head p{margin:0;color:var(--muted);font-size:.74rem;line-height:1.45}
 .google-ads-search-directory-head .btn{flex:0 0 auto}
 .google-ads-search-terms-controls{display:grid;grid-template-columns:minmax(190px,.8fr) repeat(2,minmax(165px,.55fr)) minmax(200px,1fr) auto;gap:12px;align-items:end;padding:14px;border-radius:13px;background:var(--panel)}
@@ -1282,13 +1308,14 @@
 .google-ads-geographic-note{margin:10px 0 12px;line-height:1.5}
 .google-ads-geographic-warning{margin:8px 0;padding:8px 10px;border-left:3px solid #e58c9c;color:#ffd2d9;background:rgba(137,42,62,.17);font-size:.82rem}
 .google-ads-geographic-muted{margin:8px 0;color:#d8bd70;font-size:.82rem}
-.google-ads-geographic-table-wrap{overflow:auto;max-height:560px;border:1px solid var(--border-color,#263b55);border-radius:10px}
-.google-ads-geographic-table{width:100%;border-collapse:collapse;font-size:.82rem}
-.google-ads-geographic-table th,.google-ads-geographic-table td{padding:9px 10px;text-align:left;vertical-align:top;border-bottom:1px solid rgba(115,145,180,.16)}
+.google-ads-geographic-table-wrap{width:100%;min-width:0;overflow-x:hidden;overflow-y:auto;max-height:560px;border:1px solid var(--border-color,#263b55);border-radius:10px}
+.google-ads-geographic-table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:.82rem}
+.google-ads-geographic-table th,.google-ads-geographic-table td{padding:9px 6px;text-align:left;vertical-align:top;white-space:normal;overflow-wrap:anywhere;border-bottom:1px solid rgba(115,145,180,.16)}
+.google-ads-geographic-table th:nth-child(1){width:8%}.google-ads-geographic-table th:nth-child(2){width:19%}.google-ads-geographic-table th:nth-child(3){width:28%}.google-ads-geographic-table th:nth-child(4){width:8%}.google-ads-geographic-table th:nth-child(5){width:9%}.google-ads-geographic-table th:nth-child(6){width:4%}.google-ads-geographic-table th:nth-child(7){width:5%}.google-ads-geographic-table th:nth-child(8){width:8%}.google-ads-geographic-table th:nth-child(9){width:11%}
 .google-ads-geographic-table th{position:sticky;top:0;z-index:1;background:#14263d;color:#d8e7f8}
-.google-ads-geographic-table td:nth-last-child(-n+3){white-space:nowrap}
+.google-ads-geographic-table td:nth-last-child(-n+3){white-space:normal}
 .google-ads-geographic-account-suffix{color:var(--muted,#9fb3cc);font-size:.75em;white-space:nowrap}
-.google-ads-geographic-target{display:inline-block;padding:3px 7px;border:1px solid rgba(111,143,180,.32);border-radius:999px;font-size:.74rem;white-space:nowrap;color:#c9d8ec;background:rgba(111,143,180,.1)}
+.google-ads-geographic-target{display:inline-block;max-width:100%;padding:3px 7px;box-sizing:border-box;border:1px solid rgba(111,143,180,.32);border-radius:999px;font-size:.74rem;white-space:normal;overflow-wrap:anywhere;color:#c9d8ec;background:rgba(111,143,180,.1)}
 .google-ads-geographic-target.is-included{color:#83e3b4;border-color:rgba(68,190,130,.45);background:rgba(34,135,86,.14)}
 .google-ads-geographic-target.is-outside,.google-ads-geographic-target.is-conflict{color:#ffc1c9;border-color:rgba(224,104,126,.48);background:rgba(139,43,62,.16)}
 .google-ads-geographic-target.is-world{color:#b9dcff;border-color:rgba(82,161,229,.42);background:rgba(48,111,170,.16)}
@@ -1308,3 +1335,45 @@
 .google-ads-creation-mode-status,.google-ads-creation-mode p{margin:10px 0 0;color:#9fcaff;font-size:.77rem;line-height:1.45}
 .google-ads-creation-mode-panel[hidden],.google-ads-campaign-bulk-csv[hidden]{display:none!important}
 @media(max-width:640px){.google-ads-creation-mode{padding:12px 16px 0}.google-ads-creation-mode-options{grid-template-columns:1fr}}
+.google-ads-draft-sitelinks-list { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(200px, 1fr); gap: 12px; overflow-x: auto; }
+.google-ads-draft-sitelink { background: rgba(255,255,255,.045); border-radius: 8px; padding: 14px; line-height: 1.5; min-width: 0; overflow-wrap: anywhere; }
+.google-ads-draft-sitelink strong { display: block; }
+.google-ads-draft-sitelink-fragment { display: block; font-size: .78em; opacity: .75; margin: 2px 0 7px; }
+
+.google-ads-creation-field .google-ads-copy-toggle{display:inline-flex;align-items:center;min-height:0;margin-left:6px;padding:3px 8px;border:1px solid #397db6;border-radius:6px;background:#153b60;color:#d9efff;font-size:.68rem;line-height:1.2;vertical-align:middle}
+.google-ads-creation-field .google-ads-copy-toggle:hover{background:#205584;border-color:#51b8e8}
+
+.google-ads-copy-assets-content [data-copy-count].is-complete{color:#80e9c0;font-weight:700}
+
+/* Alterações por campanha no histórico de capturas. */
+.google-ads-history-cards{display:grid;gap:10px;margin-top:12px}
+.google-ads-history-card{display:grid;grid-template-columns:minmax(220px,1.1fr) minmax(280px,1.6fr) auto;align-items:start;gap:16px;padding:15px;background:#13243a;border-radius:10px}
+.google-ads-history-card.has-clicks{background:#102a35}
+.google-ads-history-card-campaign{display:grid;gap:5px;min-width:0}.google-ads-history-card-campaign>strong{overflow-wrap:anywhere}.google-ads-history-card-campaign small{color:var(--muted);font-size:.7rem;overflow-wrap:anywhere}
+.google-ads-history-card-badge{justify-self:start;padding:3px 9px;border-radius:999px;background:#123e3d;color:#81e8bb;font-size:.67rem;font-weight:700}.google-ads-history-card-badge.is-pause{background:#473522;color:#ffcf7d}
+.google-ads-history-card .google-ads-history-campaign-link{color:#8dbdff;text-decoration:underline;text-underline-offset:2px}.google-ads-history-card-changes{min-width:0}.google-ads-history-card-actions{display:grid;gap:6px}.google-ads-history-card-actions .btn{padding:7px 10px;font-size:.7rem}.google-ads-history-diary-button:disabled{opacity:.5;cursor:not-allowed}
+@media(max-width:850px){.google-ads-history-card{grid-template-columns:1fr;gap:10px}.google-ads-history-card-actions{display:flex;flex-wrap:wrap}}
+
+.search-term-actions { position:relative; }
+.search-term-actions summary { cursor:pointer; list-style:none; }
+.search-term-actions-menu { display:flex; gap:4px; flex-wrap:wrap; padding:5px 0; }
+.search-term-positive-dialog { width:min(520px, 90vw); padding:22px; color:#d3e4f6; background:#101f34; border:1px solid #38516f; border-radius:12px; }
+.search-term-positive-dialog::backdrop { background:rgba(0,0,0,.7); }
+.search-term-positive-dialog label { display:block; margin:12px 0; }
+.search-term-positive-dialog input,.search-term-positive-dialog select { display:block; width:100%; margin-top:5px; padding:9px; }
+.search-term-positive-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.search-term-action-tabs { display:flex; flex-wrap:wrap; gap:8px; }
+.google-ads-search-terms-dialog-panel > [hidden] { display:none !important; }
+.search-term-positive-panel { display:grid; gap:12px; }
+.search-term-positive-panel label { display:grid; gap:5px; }
+.search-term-positive-panel p { margin:0; color:var(--muted); }
+.search-term-positive-panel label.google-ads-search-terms-negative-scope-toggle { display:flex; align-items:center; gap:9px; }
+.search-term-positive-panel .google-ads-search-terms-negative-scope-toggle input { width:auto; margin:0; }
+.search-term-positive-panel .search-term-positive-status { padding:9px 11px; border-left:3px solid #43a8dc; border-radius:5px; background:#13283e; color:#c6e2f8; line-height:1.45; }
+.search-term-positive-actions .btn:disabled { opacity:.55; cursor:wait; }
+.search-term-positive-panel .google-ads-search-terms-negative-preview { font-size:85%; }
+.search-term-positive-panel .search-term-positive-status.is-processing { border-left-color:#ffc05c; background:#30291a; color:#ffe0a5; font-weight:700; }
+.search-term-positive-panel .search-term-positive-status.is-success { border-left-color:#42d6a0; background:#10382f; color:#a5f5cd; font-weight:700; }
+.search-term-positive-panel .search-term-positive-status.is-warning { border-left-color:#ffbc61; background:#382b19; color:#ffe1ab; font-weight:700; }
+
+.google-ads-cpa-variants:has(.google-ads-cpa-delivery-summary){grid-template-columns:minmax(0,1fr);gap:8px;padding:12px 14px}.google-ads-cpa-variants:has(.google-ads-cpa-delivery-summary) p{margin:3px 0;line-height:1.3}.google-ads-cpa-variants-options:has(.google-ads-cpa-delivery-summary){display:grid;grid-template-columns:minmax(190px,230px) minmax(0,1fr);gap:12px;align-items:stretch}.google-ads-cpa-delivery-summary{background:#09192b;border:1px solid #29465e;border-radius:8px;padding:9px 10px;display:grid;gap:4px;align-content:start;min-width:0}.google-ads-cpa-delivery-summary>strong{font-size:.7rem;color:#62d6ef}.google-ads-cpa-delivery-summary>span{font-size:.9rem;color:#54e0af}.google-ads-cpa-delivery-summary label{display:flex;align-items:center;gap:8px;font-size:.7rem}.google-ads-cpa-delivery-summary input{width:75px;padding:4px 6px}.google-ads-cpa-delivery-group{min-width:0}.google-ads-cpa-delivery-group>strong{font-size:.8rem}.google-ads-cpa-delivery-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:6px;margin-top:5px}.google-ads-cpa-delivery-cards .google-ads-cpa-variant{padding:7px;min-width:0;align-items:flex-start}.google-ads-cpa-delivery-cards .google-ads-cpa-variant span{min-width:0;overflow-wrap:anywhere}.google-ads-cpa-delivery-cards .google-ads-cpa-variant strong,.google-ads-cpa-delivery-cards .google-ads-cpa-variant small{display:block}.google-ads-cpa-delivery-cards .google-ads-cpa-variant small{font-size:.66rem;line-height:1.3;margin-top:3px}@media(max-width:700px){.google-ads-cpa-variants-options:has(.google-ads-cpa-delivery-summary){grid-template-columns:1fr}}

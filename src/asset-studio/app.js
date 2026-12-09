@@ -1,3 +1,5 @@
+import { createScreenPreview } from './screen-preview.mjs?v=2';
+
 const specs = {
   desktop: { name: '01.png', width: 1892, height: 908, brightness: 0.72, colorMask: 0xFC },
   mobile: { name: '02.png', width: 393, height: 852, brightness: 0.72 },
@@ -22,6 +24,7 @@ const PAGE_DIRECTORY_HANDOFF_EVENT = 'hub:asset-studio-page-directory-generated'
 const state = { desktop: null, mobile: null, favicon: null, directory: null, productsRoot: null, rootPermission: false, outputDirectory: null, activeSlot: 'desktop', skipFavicon: false, processingAll: false, assetCaptureRunning: false, deliveryContextLoading: false, campaignDeliveryStore: null, assetStudioHandoffDomain: null, campaignDeliveries: [], activeCampaignDeliveryId: '', activeCampaignDelivery: null, captureSessionActive: false, assetCaptureCacheRevision: 0, mobileDimensionRevision: 0, productImageCandidates: [], productImages: [], productImageFailures: [], productImageGalleryMeta: {}, productImagesSavedSelectionKey: '', productImagesSavedRoot: null, productImagesSavedNames: [] };
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
+const screenPreview = createScreenPreview($('#screenPreview'), (slot, file) => processBackground(file, specs[slot]));
 let assetCaptureCacheWriteQueue = Promise.resolve();
 let assetDeliveryWorkQueue = Promise.resolve();
 const mobileDimensionRulesPromise = import('./mobile-dimensions.mjs');
@@ -302,6 +305,10 @@ function productFolderNameError(value) {
   return '';
 }
 
+function assetFolderName(productName) {
+  return state.activeCampaignDelivery?.assetFolderName || productName;
+}
+
 function renderProductDestination(message = '') {
   const root = state.productsRoot;
   const productName = $('#productName').value.trim();
@@ -315,7 +322,7 @@ function renderProductDestination(message = '') {
     $('#productName').removeAttribute('aria-invalid');
     hint.classList.remove('error');
     hint.textContent = productName
-      ? 'Destino: ' + productName + '/' + PAGE_ONE_FOLDER + '/assets. As demais páginas ficam na tela de criação da Pre-Sell.'
+      ? 'Destino: ' + assetFolderName(productName) + '/' + PAGE_ONE_FOLDER + '/assets. As demais páginas ficam na tela de criação da Pre-Sell.'
       : 'Informe o produto. O Hub criará ' + PAGE_ONE_FOLDER + '/assets dentro dele ao gerar os arquivos.';
   }
 
@@ -329,7 +336,7 @@ function renderProductDestination(message = '') {
   } else if (!state.rootPermission) {
     $('#folderHelp').textContent = 'A pasta está salva. Autorize o acesso para continuar.';
   } else {
-    $('#folderHelp').textContent = 'Pasta raiz disponível neste navegador · destino em ' + (productName || '<produto>') + '/' + PAGE_ONE_FOLDER + '/assets.';
+    $('#folderHelp').textContent = 'Pasta raiz disponível neste navegador · destino em ' + (productName ? assetFolderName(productName) : '<produto>') + '/' + PAGE_ONE_FOLDER + '/assets.';
   }
   updateReadyState();
 }
@@ -616,6 +623,7 @@ async function initializeAssetStudioDeliveries() {
 }
 
 function renderEmptyAssetSlot(slot) {
+  if (slot === 'desktop' || slot === 'mobile') screenPreview.clear(slot);
   const preview = $(`[data-preview="${slot}"]`);
   const zone = $(`[data-pick="${slot}"]`);
   preview.removeAttribute('src');
@@ -680,6 +688,7 @@ function renderFaviconChoiceState(message = '') {
 }
 
 function renderAssetSlotImage(slot, file, { cacheStatus = '', label = '' } = {}) {
+  if (slot === 'desktop' || slot === 'mobile') void screenPreview.set(slot, file);
   const preview = $(`[data-preview="${slot}"]`);
   const zone = $(`[data-pick="${slot}"]`);
   const url = URL.createObjectURL(file);
@@ -1290,7 +1299,7 @@ async function saveSelectedProductImages() {
 
   if (state.productImagesSavedSelectionKey === selectionKey && state.productImagesSavedRoot === state.productsRoot) {
     try {
-      const productDirectory = await state.productsRoot.getDirectoryHandle(productName);
+      const productDirectory = await state.productsRoot.getDirectoryHandle(assetFolderName(productName));
       const pageDirectory = await productDirectory.getDirectoryHandle(PAGE_ONE_FOLDER);
       const assetsDirectory = await pageDirectory.getDirectoryHandle('assets');
       const allFilesExist = await Promise.all(state.productImagesSavedNames.map(name => fileExists(assetsDirectory, name)));
@@ -1348,7 +1357,7 @@ async function saveSelectedProductImages() {
     }
     if (!readyImages.length) throw new Error('Nenhuma imagem passou pela preparação para PNG/JPG de até 5 MB.');
 
-    const productDirectory = await state.productsRoot.getDirectoryHandle(productName, { create: true });
+    const productDirectory = await state.productsRoot.getDirectoryHandle(assetFolderName(productName), { create: true });
     const pageDirectory = await productDirectory.getDirectoryHandle(PAGE_ONE_FOLDER, { create: true });
     const assetsDirectory = await pageDirectory.getDirectoryHandle('assets', { create: true });
     if (await productImageMetadataExists(productDirectory, assetsDirectory) && !confirm('O índice local das imagens já existe. Deseja substituir a seleção atual?')) {
@@ -1600,7 +1609,7 @@ async function notifyHubOfGeneratedPage(productName) {
   const response = await fetch('/api/asset-studio/page-directory', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ productName, rootName: state.productsRoot?.name || '' })
+    body: JSON.stringify({ productName, folderName: assetFolderName(productName), rootName: state.productsRoot?.name || '' })
   });
   let result = {};
   try { result = await response.json(); } catch { }
@@ -1614,7 +1623,8 @@ async function notifyHubOfGeneratedPage(productName) {
     directory: result.directory,
     productName: result.productName || productName,
     pageFolder: result.pageFolder || PAGE_ONE_FOLDER,
-    generatedAtUtc: new Date().toISOString()
+    generatedAtUtc: new Date().toISOString(),
+    campaignDeliveryId: state.activeCampaignDeliveryId || ''
   };
     localStorage.setItem(PAGE_DIRECTORY_HANDOFF_KEY, JSON.stringify(handoff));
     window.dispatchEvent(new CustomEvent(PAGE_DIRECTORY_HANDOFF_EVENT, { detail: handoff }));
@@ -1778,7 +1788,7 @@ $('#processAll').addEventListener('click', async () => {
       throw new Error(nameError);
     }
     if (!state.productsRoot || !state.rootPermission) throw new Error('Selecione e autorize a pasta raiz de produtos.');
-    const productDirectory = await state.productsRoot.getDirectoryHandle(productName, { create: true });
+    const productDirectory = await state.productsRoot.getDirectoryHandle(assetFolderName(productName), { create: true });
     const pageDirectory = await productDirectory.getDirectoryHandle(PAGE_ONE_FOLDER, { create: true });
     state.directory = pageDirectory;
     const assetsDirectory = await state.directory.getDirectoryHandle('assets', { create: true });

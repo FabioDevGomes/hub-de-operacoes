@@ -1,18 +1,21 @@
+import {deliveryPendingSteps} from './guru-media-andamento.mjs?v=product-name-1';
+import {offerCountryCodes} from './top-performance-domain.mjs?v=4';
 import { formatCommissionUsd, isCommissionUsd, parseCommissionUsd } from '../../campaign-delivery/commission-domain.mjs?v=2';
 import {
   createCampaignDelivery,
   getCampaignDelivery,
   getCampaignDeliveriesForOffer,
   listCampaignDeliveries,
+  updateCampaignDeliveryBrandBiddingForOffer,
   updateCampaignDeliveryCommissionForOffer,
   updateCampaignDeliveryAffiliateUrlForOffer,
   updateCampaignDeliveryCountriesForOffer,
   updateCampaignDeliveryNegativeKeywordsForOffer,
   updateCampaignDeliveryProductNameForOffer,
   updateCampaignDeliveryPositiveKeywordsForOffer,
-} from '../../campaign-delivery/delivery-store.mjs?v=17';
+} from '../../campaign-delivery/delivery-store.mjs?v=21';
 import * as Storage from './top-performance-storage.mjs?v=4';
-import { buildGuruMediaDeliveryData, GURU_MEDIA_PLATFORM_CODE } from './guru-media-delivery-domain.mjs?v=5';
+import { buildGuruMediaDeliveryData, GURU_MEDIA_PLATFORM_CODE } from './guru-media-delivery-domain.mjs?v=6';
 import { normalizeAffiliateUrl } from '../../campaign-delivery/affiliate-url-domain.mjs?v=1';
 import { globalCandidatesFromImageRecord, MAX_CANDIDATES, uniqueCandidates } from './guru-media-negative-candidates-domain.mjs?v=2';
 import {curationBridges} from '../central-bridge-slot.mjs';
@@ -67,6 +70,21 @@ export async function confirmGuruMediaNoNegativeKeywordCandidates(offerId) {
   }, { notifyCuration: false });
 }
 
+export async function saveGuruMediaBrandBidding(offerId, value) {
+  if (!['brand_bidding', 'no_brand_bidding'].includes(value)) throw new Error('Selecione BB ou NBB.');
+  const { offer } = await readOfferContext(offerId);
+  const linked = curationBridges.delivery ? curationBridges.delivery.forOffer(await centralSnapshot(), String(offerId), 'GM') : getCampaignDeliveriesForOffer(String(offerId), undefined, 'GM');
+  if (linked.length > 1) throw new Error('Há mais de uma entrega desta oferta; selecione a entrega antes de alterar a classificação.');
+  if (curationBridges.delivery) await centralUpdate(offerId, {brandBidding:value});
+  else updateCampaignDeliveryBrandBiddingForOffer(String(offerId), value, undefined, GURU_MEDIA_PLATFORM_CODE);
+  try {
+    const saved = await Storage.put(Storage.STORES.offers, {...offer, brandBidding:value});
+    return {offer:saved};
+  } catch (error) {
+    throw new Error('Não foi possível salvar a classificação na Curadoria. Confira a entrega antes de tentar novamente.');
+  }
+}
+
 export async function saveGuruMediaCommission(offerId, value) {
   const commissionAmountUsd = parseCommissionUsd(value);
   if (!isCommissionUsd(commissionAmountUsd)) throw new Error('Informe uma comissão em USD válida, com até duas casas decimais.');
@@ -97,12 +115,6 @@ export async function saveGuruMediaCanonicalProductName(offerId, value) {
   const canonicalProductName = String(value ?? '').trim();
   if (!canonicalProductName || canonicalProductName.length > 100) throw new Error('Informe um nome de produto com até 100 caracteres.');
   const { offer } = await readOfferContext(offerId);
-  const normalizedName = canonicalProductName.replace(/\s+/g, ' ').toLocaleLowerCase('pt-BR');
-  const deliverySnapshot=curationBridges.delivery?await centralSnapshot():null;
-  const collision = (deliverySnapshot?deliverySnapshot.deliveries:listCampaignDeliveries()).find(record => (record.platformCode || 'CB') === GURU_MEDIA_PLATFORM_CODE
-    && String(record.offerKey || '') !== String(offerId)
-    && String(record.productName || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('pt-BR') === normalizedName);
-  if (collision) throw new Error('Já existe um fluxo Guru Media com esse nome ligado a outra oferta. Escolha um nome distinto para não misturar os fluxos.');
   const saved = await Storage.put(Storage.STORES.offers, { ...offer, canonicalProductName });
   let deliverySyncWarning = '';
   let deliveriesUpdated = 0;
@@ -161,19 +173,17 @@ export async function startGuruMediaCampaignDelivery(offerId) {
     await syncGuruMediaCampaignDelivery(data.offerKey);
     return curationBridges.delivery?curationBridges.guruDeliverySnapshot.deliveries.find(record=>record.id===existing[0].id):getCampaignDelivery(existing[0].id);
   }
-  if (!data.productName) throw new Error('Defina o nome do produto antes de iniciar a entrega.');
-  if (data.geoTargetingMode !== 'WORLD'
+  const decision=await Storage.getByKey(Storage.STORES.decisions,String(offerId))||{};
+  const allOffers=await Storage.getAll(Storage.STORES.offers);
+  const pending=deliveryPendingSteps({offer:context.offer,offers:allOffers,trend:context.trendsRecord,images:context.imagesRecord,decision,countries:offerCountryCodes(context.offer)});
+  if(pending.length)throw new Error('Conclua as etapas pendentes da curadoria antes de iniciar a entrega: '+pending.map(x=>x.nome).join(', ')+'.');
+  if (!String(context.offer.canonicalProductName || '').trim()) throw new Error('Defina o nome do produto antes de iniciar a entrega.');
+  if (!['WORLD','WORLD_US'].includes(data.geoTargetingMode)
       && (!data.countries.length || data.countries.some(country => !/^[A-Z]{2}$/.test(country)))) {
     throw new Error('Selecione e salve pelo menos um país de destino ou Mundo na aba Google Trends antes de iniciar a entrega.');
   }
-  if (!isCommissionUsd(data.commissionAmountUsd)) {
+  if (!isCommissionUsd(data.commissionAmountUsd) && !context.offer.infoOrigin) {
     throw new Error('Informe e salve a comissão da oferta em USD antes de iniciar a entrega.');
-  }
-  const duplicateProduct = (snapshot?snapshot.deliveries:listCampaignDeliveries()).find(record => (record.platformCode || 'CB') === GURU_MEDIA_PLATFORM_CODE
-    && String(record.productName || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('pt-BR')
-      === data.productName.replace(/\s+/g, ' ').toLocaleLowerCase('pt-BR'));
-  if (duplicateProduct && duplicateProduct.offerKey !== data.offerKey) {
-    throw new Error('Já existe um fluxo Guru Media para este produto ligado a outra oferta. Confira o fluxo salvo antes de criar outro.');
   }
   const input={
     platformCode: GURU_MEDIA_PLATFORM_CODE,

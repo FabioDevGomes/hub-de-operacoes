@@ -53,8 +53,8 @@ const css=await readFile(new URL('../src/meu-tempo/meu-tempo.css',import.meta.ur
 assert.ok(view.includes('<h2>Comparação por atividade</h2>')&&!view.includes('Totais por dia; a coluna Resumo mostra a média ou, para Sim/Não, os dias com resposta Sim.'),'a comparação deve manter o título sem o texto auxiliar removido');
 assert.ok(view.includes("['time-input','hub-inset-input',extraClass].filter(Boolean).join(' ')"),'os campos de data do Meu Tempo devem aderir ao CSS global de inputs com sombra interna');
 assert.ok(publishedView.includes("['time-input','hub-inset-input',extraClass].filter(Boolean).join(' ')"),'o build deve publicar o padrão global nos campos de data do Meu Tempo');
-assert.ok(view.includes('id="dayOutput" class="time-textarea time-output-textarea"'),'Output do dia precisa ter estilo de altura dedicado');
-assert.ok(css.includes('.time-output-textarea{min-height:105px}')&&css.includes('.time-textarea{width:100%;min-height:84px;resize:vertical}'),'Output do dia deve ficar 25% mais alto, sem alterar largura, outros campos nem redimensionamento manual');
+assert.ok(!view.includes('id="dayOutput"'),'Output do dia não deve aparecer no Diário');
+assert.ok(css.includes('.time-textarea{width:100%;min-height:84px;resize:vertical}'),'Observações mantém redimensionamento manual');
 assert.ok(view.includes('comparisonDateHeaderClass(data.items,data.entries,date)'),'cor do cabeçalho deve ser detectada automaticamente pelos indicadores do dia, sem ação manual');
 assert.ok(view.includes("String(dayFor(date).observations||'').trim()")&&view.includes("root.querySelectorAll('[data-open-day-observation]')")&&view.includes('openDayObservation(link.dataset.openDayObservation)')&&view.includes("dialog.showModal()"),'a Comparação mostra OBS somente com nota e abre um modal do sistema, sem usar alerta do navegador');
 assert.ok(view.includes('class="time-observation-row"')&&view.includes('${observationRow}<tr><th>Atividade</th>')&&view.includes('`<th class="${dateHeaderClasses[index]} time-matrix-day-header">${dateLabel(date)}</th>`'),'OBS é renderizado em uma linha separada antes da célula que contém cada data');

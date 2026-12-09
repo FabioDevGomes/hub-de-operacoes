@@ -1,5 +1,6 @@
 import {isCommissionUsd,parseCommissionUsd} from './commission-domain.mjs?v=2';
 import { normalizeAffiliateUrl } from './affiliate-url-domain.mjs?v=1';
+import { canRemoveCurationDelivery } from './delivery-removal-domain.mjs?v=2';
 
 
 
@@ -28,7 +29,19 @@ export function getCampaignDelivery(id, storage) {
 export function getCampaignDeliveriesForOffer(offerKey, storage, platformValue = 'CB') {
   const key = String(offerKey || '').trim();
   const platformCode = normalizePlatformCode(platformValue);
-  return key ? listCampaignDeliveries(storage).filter(record => record.offerKey === key && deliveryPlatformCode(record) === platformCode) : [];
+  return key ? listCampaignDeliveries(storage).filter(record => !record.removedAtUtc && record.offerKey === key && deliveryPlatformCode(record) === platformCode) : [];
+}
+
+export function removeCurationDelivery(id, progress, storage) {
+  const target = storageFrom(storage);
+  if (!target) throw new Error('Armazenamento indisponível.');
+  const records = listCampaignDeliveries(target);
+  const index = records.findIndex(record => record.id === id);
+  if (index < 0 || !canRemoveCurationDelivery(records[index], progress)) throw new Error('A entrega não pode ser removida neste estágio.');
+  const removed = {...records[index], removedAtUtc:new Date().toISOString()};
+  records[index] = removed;
+  target.setItem(STORAGE_KEY, JSON.stringify(records));
+  return removed;
 }
 
 function normalizePlatformCode(value) {
@@ -46,7 +59,8 @@ function normalizeDeliveryGeography(values, requestedMode) {
   const mode = requestedMode == null
     ? (raw.includes('WORLD') ? 'WORLD' : 'COUNTRIES')
     : String(requestedMode).trim().toUpperCase();
-  if (!['COUNTRIES', 'WORLD'].includes(mode)) throw new Error('O modo de destino geográfico da entrega é inválido.');
+  if (!['COUNTRIES', 'WORLD', 'WORLD_US'].includes(mode)) throw new Error('O modo de destino geográfico da entrega é inválido.');
+  if (mode === 'WORLD_US') return { geoTargetingMode: 'WORLD_US', countries: [] };
   if (mode === 'WORLD') return { geoTargetingMode: 'WORLD', countries: [] };
   if (raw.includes('WORLD')) throw new Error('Mundo não pode ser combinado com países específicos no mesmo modo de destino.');
   if (raw.some(country => !/^[A-Z]{2}$/.test(country))) throw new Error('A entrega contém um código de país inválido.');
@@ -67,7 +81,7 @@ export function updateCampaignDeliveryCountriesForOffer(offerKey, values, storag
   const updatedAt = new Date().toISOString();
   for (let index = 0; index < records.length; index++) {
     const record = records[index];
-    if (record.offerKey !== key || deliveryPlatformCode(record) !== platformCode) continue;
+    if (record.removedAtUtc || record.offerKey !== key || deliveryPlatformCode(record) !== platformCode) continue;
     matching.push(record);
     const previous = normalizeDeliveryGeography(record.countries, record.geoTargetingMode);
     if (previous.geoTargetingMode === geoTargetingMode && previous.countries.length === countries.length
@@ -93,7 +107,7 @@ export function updateCampaignDeliveryPositiveKeywordsForOffer(offerKey, values,
   const updatedAt = new Date().toISOString();
   for (let index = 0; index < records.length; index++) {
     const record = records[index];
-    if (record.offerKey !== key || deliveryPlatformCode(record) !== platformCode) continue;
+    if (record.removedAtUtc || record.offerKey !== key || deliveryPlatformCode(record) !== platformCode) continue;
     matching.push(record);
     const previous = cleanList(record.positiveKeywords, 100);
     if (previous.length === positiveKeywords.length && previous.every((term, termIndex) => term === positiveKeywords[termIndex])) continue;
@@ -121,7 +135,7 @@ export function updateCampaignDeliveryNegativeKeywordsForOffer(offerKey, values,
   const updatedAt = new Date().toISOString();
   for (let index = 0; index < records.length; index++) {
     const record = records[index];
-    if (record.offerKey !== key || deliveryPlatformCode(record) !== platformCode) continue;
+    if (record.removedAtUtc || record.offerKey !== key || deliveryPlatformCode(record) !== platformCode) continue;
     matching.push(record);
     const previousKeywords = cleanList(record.negativeKeywords, 100);
     const previousCountries = [...new Set(cleanList(record.negativeKeywordCountries, 20).map(country => country.toUpperCase()))];
@@ -151,7 +165,7 @@ export function updateCampaignDeliveryImageSearchTermForOffer(offerKey, value, s
   const updatedAt = new Date().toISOString();
   for (let index = 0; index < records.length; index++) {
     const record = records[index];
-    if (record.offerKey !== key || deliveryPlatformCode(record) !== platformCode) continue;
+    if (record.removedAtUtc || record.offerKey !== key || deliveryPlatformCode(record) !== platformCode) continue;
     if (String(record.imageSearchTerm ?? '') === imageSearchTerm) {
       matching.push(record);
       continue;
@@ -162,6 +176,21 @@ export function updateCampaignDeliveryImageSearchTermForOffer(offerKey, value, s
   }
   if (changed) target.setItem(STORAGE_KEY, JSON.stringify(records));
   return matching;
+}
+
+export function updateCampaignDeliveryBrandBiddingForOffer(offerKey, value, storage, platformValue = 'CB') {
+  if (!['brand_bidding', 'no_brand_bidding'].includes(value)) throw new Error('Classificação de brand bidding inválida.');
+  const target = storageFrom(storage);
+  if (!target) throw new Error('O armazenamento local do navegador não está disponível.');
+  const key = String(offerKey || '').trim();
+  const records = listCampaignDeliveries(target);
+  const matches = records.filter(record => !record.removedAtUtc && record.offerKey === key && deliveryPlatformCode(record) === normalizePlatformCode(platformValue));
+  if (matches.length > 1) throw new Error('Há mais de uma entrega desta oferta; selecione a entrega antes de alterar a classificação.');
+  if (!matches.length || matches[0].brandBidding === value) return matches;
+  const index = records.findIndex(record => record.id === matches[0].id);
+  records[index] = { ...records[index], brandBidding: value, updatedAt: new Date().toISOString() };
+  target.setItem(STORAGE_KEY, JSON.stringify(records));
+  return [records[index]];
 }
 
 export function updateCampaignDeliveryCommissionForOffer(offerKey, amount, storage, platformValue = 'CB') {
@@ -178,7 +207,7 @@ export function updateCampaignDeliveryCommissionForOffer(offerKey, amount, stora
   const updatedAt = new Date().toISOString();
   for (let index = 0; index < records.length; index++) {
     const record = records[index];
-    if (record.offerKey !== key || deliveryPlatformCode(record) !== platformCode) continue;
+    if (record.removedAtUtc || record.offerKey !== key || deliveryPlatformCode(record) !== platformCode) continue;
     const next = commissionAmountUsd == null
       ? (({ commissionAmountUsd: _amount, commissionCurrency: _currency, ...rest }) => ({ ...rest, updatedAt }))(record)
       : { ...record, commissionAmountUsd, commissionCurrency: 'USD', updatedAt };
@@ -205,17 +234,17 @@ export function updateCampaignDeliveryProductNameForOffer(offerKey, value, stora
   const platformCode = normalizePlatformCode(platformValue);
   const records = listCampaignDeliveries(target);
   const normalizedName = normalizedProductName(productName);
-  const collision = records.find(record => record.offerKey !== key
+  const collision = records.find(record => !record.removedAtUtc && record.offerKey !== key
     && deliveryPlatformCode(record) === platformCode
     && normalizedProductName(record.productName) === normalizedName);
-  if (collision) throw new Error('Já existe uma entrega nesta plataforma com esse nome de produto, vinculada a outra oferta.');
+  if (collision && platformCode !== 'GM') throw new Error('Já existe uma entrega nesta plataforma com esse nome de produto, vinculada a outra oferta.');
 
   const matching = [];
   let changed = false;
   const updatedAt = new Date().toISOString();
   for (let index = 0; index < records.length; index++) {
     const record = records[index];
-    if (record.offerKey !== key || deliveryPlatformCode(record) !== platformCode) continue;
+    if (record.removedAtUtc || record.offerKey !== key || deliveryPlatformCode(record) !== platformCode) continue;
     if (record.productName === productName) {
       matching.push(record);
       continue;
@@ -242,7 +271,7 @@ export function updateCampaignDeliveryAffiliateUrlForOffer(offerKey, value, stor
   const updatedAt = new Date().toISOString();
   for (let index = 0; index < records.length; index++) {
     const record = records[index];
-    if (record.offerKey !== key || deliveryPlatformCode(record) !== platformCode) continue;
+    if (record.removedAtUtc || record.offerKey !== key || deliveryPlatformCode(record) !== platformCode) continue;
     if (record.affiliateUrl === affiliateUrl) {
       matching.push(record);
       continue;
@@ -281,7 +310,7 @@ export function getCampaignDeliveryAssetStudioPageDirectory(delivery) {
   });
   const resultDirectory = String(resultRow?.text || '').match(/Diretório da Presell atualizado no Hub:\s*(.+?)\s*$/i)?.[1]?.trim() || '';
   const directory = savedDirectory || resultDirectory;
-  return isAssetStudioDirectoryForProduct(directory, delivery.productName) ? directory : '';
+  return isAssetStudioDirectoryForProduct(directory, delivery.assetFolderName || delivery.productName) ? directory : '';
 }
 
 function cleanList(value, limit = 100) {
@@ -381,8 +410,8 @@ export function createCampaignDelivery(input = {}, storage) {
   if (!offerKey || !offerName || !productName) throw new Error('A oferta precisa ter uma identificação, um nome e um produto.');
   const { geoTargetingMode, countries } = normalizeDeliveryGeography(input.countries, input.geoTargetingMode);
   if (geoTargetingMode === 'COUNTRIES' && !countries.length) throw new Error('Selecione pelo menos um país ou escolha Mundo antes de iniciar a entrega.');
-  const existing = listCampaignDeliveries(target).filter(record => deliveryPlatformCode(record) === platformCode
-    && normalizedProductName(record.productName) === normalizedProductName(productName));
+  const existing = listCampaignDeliveries(target).filter(record => !record.removedAtUtc && deliveryPlatformCode(record) === platformCode
+    && (platformCode === 'GM' ? record.offerKey === offerKey : normalizedProductName(record.productName) === normalizedProductName(productName)));
   if (existing.length > 1) throw new Error('Este produto possui mais de uma entrega salva nesta plataforma. Abra Entrega de campanha e confira o fluxo; nenhum dado foi alterado.');
   if (existing.length === 1) {
     if (existing[0].offerKey !== offerKey) throw new Error('Já existe uma entrega para este produto e plataforma vinculada a outra oferta. Abra Entrega de campanha para conferir o fluxo; nenhum dado foi alterado.');
@@ -418,6 +447,7 @@ export function createCampaignDelivery(input = {}, storage) {
     offerName,
     seller: String(input.seller || '').trim(),
     productName,
+    ...(platformCode === 'GM' ? { assetFolderName: `${productName} - GM ${offerKey}` } : {}),
     ...(commissionAmountUsd != null ? { commissionAmountUsd, commissionCurrency: 'USD' } : {}),
     ...(Object.hasOwn(input,'brandBidding') ? {brandBidding:['brand_bidding','no_brand_bidding'].includes(input.brandBidding)?input.brandBidding:null} : {}),
     affiliateUrl: String(input.affiliateUrl || '').trim(),
@@ -434,6 +464,21 @@ export function createCampaignDelivery(input = {}, storage) {
   records.unshift(record);
   target.setItem(STORAGE_KEY, JSON.stringify(records));
   return record;
+}
+
+export function selectCampaignDeliveryPresellType(id, type, storage) {
+  if (!['popup', 'robusta'].includes(type)) throw new Error('Tipo de Pré-sell inválido.');
+  const target = storageFrom(storage);
+  if (!target) throw new Error('Armazenamento indisponível.');
+  const records = listCampaignDeliveries(target);
+  const index = records.findIndex(record => record.id === String(id || '') && !record.removedAtUtc);
+  if (index < 0) throw new Error('Entrega não encontrada.');
+  const previous = records[index];
+  if (previous.presellType === type) return previous;
+  const next = {...previous, presellType: type, updatedAt: new Date().toISOString()};
+  records[index] = next;
+  target.setItem(STORAGE_KEY, JSON.stringify(records));
+  return next;
 }
 
 export function markCampaignDeliveryOpened(id, stage, storage) {

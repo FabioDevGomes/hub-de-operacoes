@@ -10,7 +10,7 @@ export function deliveryCpaLevels(start) {
 
 export function resolveDeliveryCpaSelection(start,selected) {
   let levels=deliveryCpaLevels(start);
-  if(!levels.length)levels=deliveryCpaLevels(40);
+  if(!levels.length)levels=deliveryCpaLevels(30);
   const marked=[...new Set((Array.isArray(selected)?selected:[]).map(Number).filter(value=>levels.includes(value)))].sort((a,b)=>a-b);
   if(!marked.length)marked.push(levels[0]);
   return {start:levels[0],levels,selected:marked,base:marked[0]};

@@ -37,9 +37,14 @@
 .notification-center-click-plus{padding-left:1px;color:#91f0bd;font-size:11px;font-weight:800;line-height:1}
 .notification-center-click-partial{margin-left:2px;color:#e5c477;font-size:10px;font-weight:600}
 .notification-center-item-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px}.notification-center-item-actions{display:flex;align-items:center;gap:8px;margin-left:auto}.notification-center-remove{display:grid;place-items:center;width:28px;height:28px;padding:0;border:1px solid #385574;border-radius:8px;background:transparent;color:#9eb2cb;font-size:20px;line-height:1;cursor:pointer}.notification-center-remove:hover,.notification-center-remove:focus-visible{border-color:#c66b75;background:rgba(198,107,117,.12);color:#ffd0d5;outline:none}
+.notification-center-impressions{color:#9eb2cb;font-size:11px;font-weight:400;white-space:nowrap}
 .notification-center-open-history{display:inline-flex;align-items:center;justify-content:center;width:30px;height:28px;padding:0;border:1px solid var(--border,#38516d);border-radius:8px;background:transparent;color:var(--text,#dbe8f7);cursor:pointer}
 .notification-center-open-history svg{display:block;width:16px;height:16px;fill:currentColor}
 .notification-center-open-history:hover,.notification-center-open-history:focus-visible{border-color:var(--accent,#36b8e6);background:rgba(54,184,230,.12);outline:none}
+.auto-pause-details-dialog[open]{top:50%;left:50%;transform:translate(-50%,-50%);margin:0}
+.auto-pause-details-dialog::backdrop{background:rgba(0,0,0,.65)}
+.auto-pause-details-actions{justify-content:space-between}
+.auto-pause-details-actions .btn{font-size:.72rem;padding:6px 10px;min-height:30px}
 .notification-center-mark-read{padding:5px 9px;border:1px solid #385574;border-radius:8px;background:#192b40;color:#cfe0f5;font-size:11px;font-weight:650;cursor:pointer}
 .notification-center-mark-read:hover{border-color:#5f8ebd;background:#203851}
 .notification-center-read-status{align-self:center;color:#88a0ba;font-size:11px}

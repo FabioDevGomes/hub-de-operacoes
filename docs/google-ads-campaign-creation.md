@@ -1,5 +1,11 @@
 # Google Ads — criação assistida de campanha Search
 
+## Armazenamento do fluxo atual
+
+Os detalhes de formulário, lote, prévia, tentativas, confirmações de preparação CSV, seleção da copy e arquivos de imagem existem somente na memória da aba. Pressionar F5, fechar a aba ou sair da view descarta esses detalhes; a tela avisa que não há retomada. A criação confirmada permanece registrada na base operacional para identificar campanhas e alimentar métricas. Quando há Entrega vinculada, o Hub grava no SQLite apenas o resumo mínimo de IDs de lote/conta/campanha e estados compartilhados. Os registros legados persistidos em localStorage, IndexedDB e cópia central não são lidos nem apagados por esse fluxo.
+
+As descrições de armazenamento local e retomada em seções históricas abaixo documentam o comportamento legado; não se aplicam a novas criações nesta versão.
+
 ## Identificação da campanha no tracking
 
 Toda campanha nova preparada pelo Hub recebe `utm_campaign={campaignid}` no **Sufixo da URL final**, tanto na criação via API quanto no CSV para upload manual. Se o campo estiver vazio ou não tiver `utm_campaign`, o Hub acrescenta o parâmetro ao preparar a prévia/payload ou gerar o CSV; os demais parâmetros são preservados. Um `utm_campaign` estático, duplicado ou diferente do macro é bloqueado para evitar atribuição incorreta. A configuração vale para campanhas novas geradas pelo Hub e não altera campanhas existentes. O Google substitui `{campaignid}` pelo ID da campanha quando ocorre o clique; a captura/associação desse parâmetro em relatórios ClickBank é uma etapa separada.

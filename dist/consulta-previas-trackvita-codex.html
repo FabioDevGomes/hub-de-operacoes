@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><title>Consulta local de prévias TrackVita</title>
+<h1>Prévias locais de TrackVita</h1><p>Consulta somente de leitura; não cria campanhas nem altera registros.</p><main id="result">Carregando…</main>
+<script type="module">
+import {listGoogleAdsCampaignPreviews} from './google-ads/google-ads-campaign-preview-storage.mjs';
+const root = document.querySelector('#result');
+try {
+  const previews = listGoogleAdsCampaignPreviews().filter(p => p.entries.some(e => /\btrackvita\b/i.test(e.campaignName)));
+  root.textContent = '';
+  if (!previews.length) root.textContent = 'Nenhuma prévia local TrackVita encontrada.';
+  for (const preview of previews) {
+    const section = document.createElement('section');
+    const title = document.createElement('h2');
+    title.textContent = `Prévia ${preview.id} · ${preview.validatedAt} · preparação ${preview.draftId} · ${preview.batchId ? 'vinculada ao lote ' + preview.batchId : 'sem lote vinculado'}${preview.invalidatedAt ? ' · invalidada ' + preview.invalidatedAt : ''}`;
+    section.append(title);
+    const list = document.createElement('ul');
+    for (const entry of preview.entries.filter(e => /\btrackvita\b/i.test(e.campaignName))) {
+      const row = document.createElement('li');
+      row.textContent = `${entry.customerId} · ${entry.percent}% · ${entry.campaignName} · ${entry.state}`;
+      list.append(row);
+    }
+    section.append(list); root.append(section);
+  }
+} catch (error) { root.textContent = `Não foi possível consultar as prévias: ${error.message}`; }
+</script></html>

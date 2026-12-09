@@ -11,3 +11,16 @@ export function policyReviewRows(results,reviews={}){
  }
  return rows;
 }
+
+// A data é da primeira leitura preservada pelo Hub, não da reprovação no Google.
+export function policyFirstObservations(snapshots){
+ const first={};
+ for(const snapshot of Array.isArray(snapshots)?snapshots:[]){
+  for(const row of policyReviewRows(snapshot)){
+   const time=row.item?.readAtUtc;
+   if(typeof time!=='string'||!Number.isFinite(Date.parse(time)))continue;
+   if(!first[row.key]||Date.parse(time)<Date.parse(first[row.key]))first[row.key]=time;
+  }
+ }
+ return first;
+}

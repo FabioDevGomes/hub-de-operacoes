@@ -35,3 +35,14 @@ test('invalid or out-of-scope metadata cannot be committed with Trends',async t=
  for(const patch of [{brandBidding:'invalid'},{salesPageType:'invalid'},{customField:'changed'}])await assert.rejects(Storage.saveTrendPage(newTrend,patch),/inválida/);
  assert.deepEqual(await Storage.getAll(Storage.STORES.trends),[]);
 });
+
+test('novos resultados são salvos, lidos e incluídos no backup sem alterar candidatas',async t=>{
+ const original=globalThis.indexedDB;globalThis.indexedDB=memoryIndexedDB();t.after(()=>globalThis.indexedDB=original);
+ for(const status of ['very_low_volume','affiliate_traffic','qualified_traffic']){
+  const assessment={assessmentId:status,status,countries:['US'],productAge:null,searchTerm:'Synthetic One',date:'2026-12-08',capturedAt:'2026-12-08T10:00:00Z'};
+  const saved=await Storage.saveTrendPage({...oldTrend,assessments:[assessment]});
+  assert.equal(saved.record.assessments[0].status,status);
+  assert.deepEqual((await Storage.getAll(Storage.STORES.trends))[0].keywordCandidates,oldTrend.keywordCandidates);
+  assert.equal((await Storage.exportBackup()).trends[0].assessments[0].status,status);
+ }
+});

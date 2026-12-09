@@ -1,7 +1,7 @@
-import { createCurationBridge } from './curadoria-central-lab.mjs';
+import { createCurationBridge } from './curadoria-central-lab.mjs?v=3';
 import { reconstructTagged } from './reconstruct-types.mjs';
 import { encodeMigrationValue } from '../overview/migration-serialization.mjs';
-import { createCurationDeliveryClient } from './entrega-central-client.mjs';
+import { createCurationDeliveryClient } from './entrega-central-client.mjs?v=2';
 
 // A criação do cliente não configura o storage nem ativa o modo central.
 export function createGuruCentralClient({ fetchImpl = globalThis.fetch } = {}) {

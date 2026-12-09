@@ -55,7 +55,7 @@ export async function callPresellBatchApi(path,payload){
 export async function createPresellBatch(targets,{
   sourceDirectory,
   assetFolder='assets',
-  confirmCreate=message=>window.confirm(message),
+  confirmCreate=message=>globalThis.HubDialogs.confirm(message),
   beforeConfirm=null,
   afterConfirm=null,
   confirmationMessage='A validação local do lote passou. Criar todas as páginas selecionadas?',
@@ -115,7 +115,7 @@ export async function createPresellBatch(targets,{
 }
 
 export async function createPresellFromFicha(ficha,{
-  confirmCreate=message=>window.confirm(message),
+  confirmCreate=message=>globalThis.HubDialogs.confirm(message),
   beforeConfirm=null,
   afterConfirm=null,
   confirmationMessage='O conteúdo obrigatório da ficha está válido. Criar a Presell no destino informado? A criação será interrompida se algum arquivo de saída já existir ou se os assets/template não passarem na validação.',

@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import {test} from 'node:test';
 import {createRoot,format} from './helpers/view-dom.mjs';
 
-const context=vm.createContext({window:{},Intl});
+const context=vm.createContext({window:{},Intl,setTimeout,clearTimeout});
 vm.runInContext(await readFile(new URL('../src/overview-domain.js',import.meta.url),'utf8'),context);
 vm.runInContext(await readFile(new URL('../src/overview/view.js',import.meta.url),'utf8'),context);
 const domain=context.window.OverviewDomain,dates={d1:'2026-09-29',d0:'2026-09-30'},a='111-111-1111',b='222-222-2222';
@@ -34,9 +34,24 @@ test('client accounts, duplicates, unknown managers, Excel and stale scoped date
   m.escopo_contas={consolidado:true};db.diario=[{...row('b','d0',dates.d0),fontes:['excel']},row('missing','d0',dates.d0)];
   assert.equal(domain.manifestMccCoverage(db,m,dates).d0.receivedCount,1);
   assert.equal(domain.manifestMccCoverage(db,m,dates).d0.complete,false);
-  assert.equal(domain.manifestMccCoverage({mccs:[{id:a}]},m,dates).d0.complete,true,'uma única MCC cadastrada fica completa quando sua própria captura está presente');
   assert.equal(domain.manifestMccCoverage(db,m,{}).d0.receivedCount,0);
   assert.equal(domain.manifestMccCoverage(null,null,dates).d1.complete,false);
+});
+
+test('one known MCC is complete when its capture is present',()=>{
+  const result=domain.manifestMccCoverage({mccs:[{id:a}]},manifest(),dates).d0;
+  assert.equal(result.expectedCount,1);
+  assert.equal(result.receivedCount,1);
+  assert.equal(result.complete,true);
+});
+
+test('a second MCC in the manifest remains expected when its capture date is stale',()=>{
+  const m=manifest();
+  m.campanhas=[{mcc_id:b,datas_coleta:['2026-09-28'],metricas_D_zero:{presente:true,data:{valor:dates.d0}}}];
+  const result=domain.manifestMccCoverage({mccs:[{id:a}]},m,dates).d0;
+  assert.equal(result.expectedCount,2);
+  assert.equal(result.receivedCount,1);
+  assert.equal(result.complete,false);
 });
 
 test('capture metadata and persisted catalogue include an added third MCC automatically',()=>{
@@ -47,14 +62,13 @@ test('capture metadata and persisted catalogue include an added third MCC automa
   m.cobertura_D_zero_por_mcc['333-333-3333']={data:dates.d0};assert.equal(domain.manifestMccCoverage(db,m,dates).d0.complete,true);
 });
 
-test('D−1/D0 dates under provisional sales render independent dots, accessible counts and centered separator without changing filters',()=>{
+test('D−1/D0 coverage remains accessible and independent of filters',()=>{
   const dom=createRoot(),state={totalsMode:'consolidated',sortKey:'current',sortDir:'desc',campaignStatusFilter:'active'},db=base(),m=manifest();db.diario=[row('b','d1',dates.d1)];
   const snapshot={rows:[],dates,d1Totals:[],manifestMccCoverage:domain.manifestMccCoverage(db,m,dates)},before=JSON.stringify(snapshot);
   const controller=context.window.OverviewView.mount({root:dom.root,state,getSnapshot:()=>snapshot,domain,format,actions:{}});
   controller.render();const card=()=>dom.get('#kpis').innerHTML.match(/<section class="kpi overview-kpi overview-kpi-base"[\s\S]*?<\/section>/)[0],initial=card();
   assert.match(initial,/class="dot overview-manifest-dot" role="img" aria-label="D−1: 2 de 2 MCCs/);
   assert.match(initial,/class="dot overview-manifest-dot warn" role="img" aria-label="D0: 1 de 2 MCCs/);
-  assert.match(initial,/overview-manifest-separator" aria-hidden="true">·<\/span>/);
   for(const mode of ['d1','d0','consolidated'])for(const filter of ['all','paused','active']){state.totalsMode=mode;state.campaignStatusFilter=filter;controller.render();assert.equal(card(),initial)}
   assert.equal(JSON.stringify(snapshot),before);
   db.diario.push(row('b','d0',dates.d0));snapshot.manifestMccCoverage=domain.manifestMccCoverage(db,m,dates);controller.render();assert.doesNotMatch(card(),/overview-manifest-dot warn/);
@@ -75,7 +89,7 @@ test('D−1-only last import cannot hide today D0 coverage; operational dates us
   let instant='2026-10-01T01:30:00Z';
   class Clock extends Date{constructor(...args){super(...(args.length?args:[instant]))}}
   const state={database:db};
-  const sandbox=vm.createContext({Intl,Date:Clock,OverviewDomain:domain,state,operationalDatabase:()=>state.database,overviewSnapshot:()=>({dates:{d1:dates.d1,d0:''}})});
+  const sandbox=vm.createContext({Intl,Date:Clock,OverviewDomain:domain,state,operationalDatabase:()=>state.database,overviewGoogleAdsAccountDirectory:()=>null,overviewSnapshot:()=>({dates:{d1:dates.d1,d0:''}})});
   vm.runInContext(adapter,sandbox);const before=JSON.stringify(db),snapshot=sandbox.overviewDisplaySnapshot();
   assert.equal(snapshot.manifestMccCoverage.d0.date,dates.d0);assert.equal(snapshot.manifestMccCoverage.d0.complete,true);
   assert.equal(snapshot.manifestMccCoverage.d1.complete,true);assert.equal(snapshot.dates.d0,'','financial dates are not rewritten by presentation');
@@ -104,10 +118,10 @@ test('alternating imports retain independent period receipts, including no diary
 
 test('period label/count and tooltip show the coverage date, independent of last manifest dates and sales',()=>{
   const db=base(),m=manifest();db.mccs[0].nome='MCC E-com';db.mccs[1].nome='MCC Nutra';db.diario=[row('b','d1',dates.d1)];
-  const dom=createRoot(),snapshot={rows:[],dates:{d0:'',d1:'2026-09-28'},d1Totals:[],pendingSaleCount:3,manifestMccCoverage:domain.manifestMccCoverage(db,m,dates)};
+  const dom=createRoot(),snapshot={rows:[],dates:{d0:'',d1:'2026-09-28'},d1Totals:[],pendingSaleCount:3,collectionCoverage:domain.mccCollectionCoverage(db,m,null,dates)};
   context.window.OverviewView.mount({root:dom.root,state:{totalsMode:'d0'},getSnapshot:()=>snapshot,domain,format,actions:{}}).render();
   const html=dom.get('#kpis').innerHTML;
-  assert.match(html,/D0: 1 de 2 MCCs com captura para 30\/09\/2026/);assert.match(html,/MCC E-com: recebida; MCC Nutra: aguardando/);
+  assert.match(html,/D0: 1 de 2 MCCs com captura para 30\/09\/2026/);assert.match(html,/MCC E-com: Manifesto MCC; MCC Nutra: aguardando/);
   assert.match(html,/<span>D0<\/span><strong>30\/09\/2026<\/strong><span>1\/2<\/span>/);
   assert.match(html,/class="dot warn overview-kpi-pending-dot"/,'pending sales status keeps its own meaning');
 });

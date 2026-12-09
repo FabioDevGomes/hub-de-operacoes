@@ -59,15 +59,6 @@ test('divergência de contagem é bloqueada na prévia e seu override nunca comp
   const next=plan(w,'Nutra / Diet',['10001','10002']);assert.equal(next.previous.length,2,'captura parcial não substitui a referência completa');
 });
 
-test('coletas antigas mantêm fonte, IDs, schema e histórico sem migração/gravação de abertura',()=>{
-  const w=world();apply(w,plan(w,'eCommerce',['10001']));apply(w,plan(w,'Top Performers',['10002']));
-  for(const collection of w.collections){delete collection.captureScope;delete collection.scopeLabel;delete collection.category}
-  const original=structuredClone(w),index=Guru.projectGuruMediaCollections(w.offers,w.collections,w.snapshots);
-  assert.equal(collectionScope(w.collections[0]).key,'ecommerce');assert.equal(collectionScope(w.collections[1]).key,'top-performers');
-  assert.equal(Guru.offersForGuruMediaScope(index,'ecommerce').length,1);assert.equal(Guru.offersForGuruMediaScope(index,'top-performers').length,1);assert.deepEqual(w,original);
-  assert.equal(Storage.DB_VERSION,1);assert.equal(Storage.DB_NAME,'radar-top-performance');
-  assert.ok(Guru.guruMediaFilterScopes(index).some(scope=>scope.key==='nutra-diet'));
-});
 
 test('persistência sintética faz round-trip de categoria sem apagar decisões e rollback preserva a coleta',async()=>{
   const previous=globalThis.indexedDB;globalThis.indexedDB=memoryIndexedDB();

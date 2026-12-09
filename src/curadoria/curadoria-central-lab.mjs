@@ -96,7 +96,7 @@ export function createCurationBridge({request,encode,decode}){
   },
   async listDeliveries(){return deliverySnapshot()},
   async updateDeliveries(snapshot,operations){
-   const allowed=new Set(['updateCountries','updatePositiveKeywords','updateNegativeKeywords','updateImageSearchTerm','updateCommission','updateProductName','updateAffiliateUrl']);
+   const allowed=new Set(['updateCountries','updatePositiveKeywords','updateNegativeKeywords','updateImageSearchTerm','updateBrandBidding','updateCommission','updateProductName','updateAffiliateUrl']);
    if(!Number.isSafeInteger(snapshot?.revision)||!Array.isArray(operations)||!operations.length||operations.length>100||operations.some(item=>!item||!allowed.has(item.operation)||!Array.isArray(item.args)))throw Error('Atualização de entregas inválida');
    const saved=await request('/transaction',{expectedRevision:snapshot.revision,operations:operations.map(item=>({type:'delivery_operation',input:{operation:item.operation,args:item.args}}))});
    if(!Number.isSafeInteger(saved?.revision)||!Array.isArray(saved.results)||saved.results.length!==operations.length)throw Error('Confirmação de entregas incompleta');
@@ -136,10 +136,21 @@ export function createCurationBridge({request,encode,decode}){
    const result=await writeEntries(missing,{onlyNew:true});return result.values;
   },
   async updateGuruRecord(store,key,transform){
-   if(!['trends'].includes(store)||typeof transform!=='function')throw Error('Atualização inválida');
+   if(!['trends','offers'].includes(store)||typeof transform!=='function')throw Error('Atualização inválida');
    let saved;
    await writeEntries([{source:GM,store,key}],{transform:async previous=>{saved=await transform(previous);return saved}});
    return saved;
+  },
+  async applyGuruCurationResponse(key,response,planApply){
+   if(typeof key!=='string'||!key||typeof planApply!=='function')throw Error('Aplicação de Response inválida');
+   const stores=['offers','trends','images','decisions'],entries=stores.map(store=>({source:GM,store,key}));
+   const snapshot=await readRecords(entries),values=[];
+   for(const row of snapshot.results)values.push(row.record===null?null:await decode(row.record.value,readBinary));
+   const plan=planApply({offer:values[0],trend:values[1]||{},images:values[2]||{},decision:values[3]||{},response});
+   if(plan.alreadyApplied)return plan;
+   const fields=['offer','trend','images','decision'];
+   await writeEntries(entries.map((entry,index)=>({...entry,value:plan[fields[index]]})),{expectedRevision:snapshot.revision});
+   return plan;
   },
   async saveGuruCollection({offers,collection,snapshots}){
    if(!Array.isArray(offers)||!Array.isArray(snapshots)||!collection)throw Error('Coleta inválida');

@@ -17,6 +17,7 @@ function notifySnapshotSaved(snapshot) {
   try {
     if (typeof BroadcastChannel === 'function') {
       snapshotChannel ||= new BroadcastChannel('hub-tracking-gurumedia-sales');
+      snapshotChannel.unref?.();
       snapshotChannel.postMessage(detail);
     }
   } catch {}

@@ -1,0 +1,24 @@
+/* Imagem proporcional, movimentada como uma única camada na prévia e na página. */
+.hub-framing-image {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  background-repeat: no-repeat;
+  background-size: contain;
+  background-position: center;
+  transform-origin: center;
+  transform: translate(var(--hub-x), var(--hub-y)) scale(var(--hub-scale));
+}
+.pfe-open .hub-framing-image,
+.card:has(details[open]) .hub-framing-image {
+  height: var(--hub-visual-height, max(24.5cqw, 100%));
+  bottom: auto;
+}
+.pfe-phone .hub-framing-image,
+.pfe-phone .pfe-open .hub-framing-image {
+  height: 100%;
+  bottom: auto;
+}
+@media (max-width: 640px) {
+  .card:has(details[open]) .hub-framing-image { height: 100%; bottom: auto; }
+}

@@ -6,6 +6,7 @@ import { collectClickBankDtcCommonCountries, isClickBankDtcCheckout } from './cl
 import { createClickBankTransfer, deliverClickBankPreview, isClickBankReceiverReady, deliverDtcCommonCountries, isDtcCountryReceiverReady } from './clickbank-forward.mjs';
 import { googleAdsResourcesUrlForAccount, retryGoogleAdsAccountSelection, selectGoogleAdsAccountFromChooser } from './google-ads-resources-page.mjs';
 import { readGoogleAdsResourceBookmarkFolder } from './google-ads-resource-bookmarks.mjs';
+import { findAuctionBookmarks } from './auction-bookmarks.mjs';
 
 const ASSET_STUDIO_URL = 'http://127.0.0.1:8765/asset-studio/';
 const ASSET_STUDIO_MATCH = ['http://127.0.0.1/asset-studio/*', 'http://192.168.15.4/asset-studio/*'];
@@ -280,6 +281,7 @@ function validatedGoogleAdsResourceUrl(rawUrl) {
     return url.origin === 'https://ads.google.com'
         && (/^\/aw\/assetreport\/associations\/?$/i.test(url.pathname)
           || /^\/aw\/campaigns\/?$/i.test(url.pathname)
+          || /^\/aw\/insights\/auctioninsights\/?$/i.test(url.pathname)
           || /^\/aw\/(?:manager-accounts\/)?accounts\/?$/i.test(url.pathname))
         && !url.username && !url.password
       ? value
@@ -334,7 +336,7 @@ async function syncGoogleAdsResourceBookmarks() {
     };
   }
   const tree = await chrome.bookmarks.getTree();
-  return { ok: true, ...readGoogleAdsResourceBookmarkFolder(tree) };
+  return { ok: true, ...readGoogleAdsResourceBookmarkFolder(tree), auctionBookmarks: findAuctionBookmarks(tree) };
 }
 
 let bookmarkBroadcastTimer = null;
@@ -356,6 +358,7 @@ function broadcastGoogleAdsResourceBookmarks() {
           bookmarks: snapshot.bookmarks,
           campaignBookmarks: snapshot.campaignBookmarks,
           managerBookmarks: snapshot.managerBookmarks,
+          auctionBookmarks: snapshot.auctionBookmarks,
         });
       } catch { /* A Hub tab may close or be reloading. */ }
     }));

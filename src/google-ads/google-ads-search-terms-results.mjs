@@ -13,13 +13,13 @@ export const GOOGLE_ADS_SEARCH_TERM_DAILY_PURCHASE_COLUMNS = Object.freeze([
 export const GOOGLE_ADS_SEARCH_TERM_RECOMMENDATION_COLUMNS = Object.freeze([
   ['mcc', 'MCC'], ['account', 'Conta'], ['campaign', 'Campanha'], ['searchTerm', 'Termo pesquisado'],
   ['keywords', 'Palavras-chave acionadoras'], ['impressions', 'Impressões'], ['clicks', 'Cliques'], ['ctr', 'CTR'],
-  ['cost', 'Custo'], ['conversions', 'Conversões'], ['cpa', 'CPA'], ['recommendation', 'Sugestão do Hub'],
+  ['cost', 'Custo'], ['conversions', 'Conversões'], ['cpa', 'CPA'],
   ['aiRecommendation', 'Avaliação IA'], ['negativeAction', 'Ação'],
 ]);
 export const GOOGLE_ADS_SEARCH_TERM_RECOMMENDATION_PURCHASE_COLUMNS = Object.freeze([
-  ...GOOGLE_ADS_SEARCH_TERM_RECOMMENDATION_COLUMNS.slice(0, -4),
+  ...GOOGLE_ADS_SEARCH_TERM_RECOMMENDATION_COLUMNS.slice(0, -3),
   ['purchaseConversions', 'Compras'], ['purchaseValue', 'Valor de compras'], ['purchaseCpa', 'CPA de compra'],
-  ...GOOGLE_ADS_SEARCH_TERM_RECOMMENDATION_COLUMNS.slice(-4),
+  ...GOOGLE_ADS_SEARCH_TERM_RECOMMENDATION_COLUMNS.slice(-3),
 ]);
 export const GOOGLE_ADS_SEARCH_TERM_RECOMMENDATION_DAILY_COLUMNS = Object.freeze([
   ['date', 'Data'], ...GOOGLE_ADS_SEARCH_TERM_RECOMMENDATION_COLUMNS.map(([key, label]) => [key, key === 'aiRecommendation' ? 'Avaliação IA · período' : label]),
@@ -208,7 +208,6 @@ export function renderGoogleAdsSearchTermsResults({
       return `<span class="google-ads-search-trigger-keyword">${escapeHtml(detail.text)}<small>${escapeHtml(matchTypeLabels.join(' · ') || 'Desconhecida')}</small></span>`;
     }).join('') + (keywordMatchDetails.length > 3 ? `<small class="google-ads-search-trigger-keyword-more">+${keywordMatchDetails.length - 3} outras palavras-chave</small>` : '');
     const cpa = group.cpaMicros == null ? '—' : money(group.cpaMicros, group.currencyCode);
-    const recommendationDescription = recommendationDetail(group);
     const ai = aiRecommendations instanceof Map ? aiRecommendations.get(group.termId) : aiRecommendations?.[group.termId];
     const savedReview = reviewStates instanceof Map ? reviewStates.get(group.termId) : reviewStates?.[group.termId];
     const activeReview = savedReview?.status === 'monitor'
@@ -224,6 +223,7 @@ export function renderGoogleAdsSearchTermsResults({
     const reviewStatusText = activeReview?.status === 'monitor'
       ? `Monitorando · até ${new Date(activeReview.expiresAtUtc).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`
       : activeReview?.status === 'keep' ? 'Revisado · Mantido'
+        : activeReview?.status === 'positive' ? activeReview.reasonCode === 'already_present' ? 'Palavra-chave positiva já presente' : 'Palavra-chave positiva adicionada'
         : activeReview?.status === 'negative' ? activeReview.reasonCode === 'manual_negative' ? 'Negativado manualmente' : 'Revisado · Negativado'
           : '';
     const aiDecisionLabel = ai
@@ -240,14 +240,15 @@ export function renderGoogleAdsSearchTermsResults({
       : ai
         ? `<span class="google-ads-search-terms-ai-decision ${aiDecisionClass}">${aiDecisionLabel}</span>`
         : '<span class="google-ads-search-terms-ai-empty">Sem análise importada</span>';
-    const actionMarkup = `<button class="btn google-ads-search-terms-negative-button" type="button" data-google-ads-search-terms-negative data-term-id="${escapeHtml(group.termId)}" data-term="${escapeHtml(group.searchTerm)}" data-manager-id="${escapeHtml(managerId)}" data-customer-id="${escapeHtml(group.customerId)}" data-campaign-id="${escapeHtml(group.campaignId)}" data-campaign-name="${escapeHtml(group.campaignName)}" data-product="${escapeHtml(parsedCampaign.ok ? parsedCampaign.product : '')}" data-suggested-match-type="${escapeHtml(ai?.negative_match_type || '')}" title="${escapeHtml(actionTitle)}" ${actionDisabled ? 'disabled' : ''}>Negativar</button>`;
+    const actionButton = `<button class="btn google-ads-search-terms-negative-button" type="button" data-google-ads-search-terms-negative data-term-id="${escapeHtml(group.termId)}" data-term="${escapeHtml(group.searchTerm)}" data-manager-id="${escapeHtml(managerId)}" data-customer-id="${escapeHtml(group.customerId)}" data-campaign-id="${escapeHtml(group.campaignId)}" data-campaign-name="${escapeHtml(group.campaignName)}" data-product="${escapeHtml(parsedCampaign.ok ? parsedCampaign.product : '')}" data-suggested-match-type="${escapeHtml(ai?.negative_match_type || '')}" title="${escapeHtml(actionTitle)}" ${actionDisabled ? 'disabled' : ''}>Negativar</button>`;
+    const actionMarkup = actionButton.replace('data-google-ads-search-terms-negative', 'data-google-ads-search-terms-actions').replace('>Negativar</button>', '>Ações</button>');
     const reviewClass = activeReview ? ' class="google-ads-search-terms-reviewed-row"' : '';
     return `<tr${reviewClass}>
       ${activeGroupingMode === 'day' ? `<td>${escapeHtml(group.date || '—')}</td>` : ''}
       <td>${escapeHtml(group.managerName)}</td>
       <td><span class="google-ads-search-account-id">${escapeHtml(accountSuffix(group.customerId))}</span></td>
       <td><strong>${escapeHtml(displayCampaignName(group.campaignName))}</strong></td>
-      <td class="google-ads-search-term-text">${escapeHtml(group.searchTerm)}<small>${escapeHtml(searchTermMatchLabel(group.searchTermMatchType))}</small></td>
+      <td class="google-ads-search-term-text">${escapeHtml(group.searchTerm)}<small>${escapeHtml(searchTermMatchLabel(group.searchTermMatchType))}</small>${activeReview?.status === 'positive' ? `<small class="google-ads-search-terms-positive-result">${escapeHtml(reviewStatusText)}</small>` : ''}</td>
       <td class="google-ads-search-triggered-keywords">${keywordMarkup || escapeHtml(keywordLabel || '—')}</td>
       <td class="num">${integer(group.impressions)}</td>
       <td class="num">${integer(group.clicks)}</td>
@@ -257,7 +258,6 @@ export function renderGoogleAdsSearchTermsResults({
       ${showPurchaseMetrics ? `<td class="num">${decimalMetric(group.purchaseMetricsAvailable ? group.purchaseConversions : null)}</td><td class="num">${escapeHtml(moneyAmount(group.purchaseMetricsAvailable ? group.purchaseValue : null, group.currencyCode))}</td>` : ''}
       ${showPurchaseMetrics ? `<td class="num"${group.purchaseMetricsAvailable ? ' title="Sem compras atribuídas no agrupamento exibido."' : ' title="Métricas de compra indisponíveis para esta consulta."'}>${escapeHtml(!group.purchaseMetricsAvailable ? 'N/D' : group.purchaseCpaMicros == null ? '—' : money(group.purchaseCpaMicros, group.currencyCode))}</td>` : ''}
       <td class="num">${escapeHtml(cpa)}</td>
-      <td><span class="google-ads-search-recommendation is-${escapeHtml(group.recommendation?.kind || 'low-data')}">${escapeHtml(group.recommendation?.label || 'Avaliação indisponível')}</span>${recommendationDescription ? `<small class="google-ads-search-recommendation-detail">${escapeHtml(recommendationDescription)}</small>` : ''}</td>
       <td class="google-ads-search-terms-ai-cell">${aiMarkup}</td>
       <td>${actionMarkup}</td>
     </tr>`;

@@ -7,8 +7,14 @@ export const GOOGLE_ADS_READONLY_ENDPOINT = 'https://track.travenzo.shop/google-
 export async function fetchGoogleAdsGeographicDetailTest({managerCustomerId,customerId,campaignId,dateFrom,dateTo}, options) {
   if (!/^\d{10}$/.test(String(managerCustomerId)) || !/^\d{10}$/.test(String(customerId)) || !/^[1-9]\d{0,19}$/.test(String(campaignId)) || !/^\d{4}-\d{2}-\d{2}$/.test(String(dateFrom)) || !/^\d{4}-\d{2}-\d{2}$/.test(String(dateTo))) throw new Error('Campanha ou período inválido.');
   const payload=await request('geographic_detail_test',{manager_customer_id:managerCustomerId,customer_id:customerId,campaign_id:campaignId,date_from:dateFrom,date_to:dateTo},options);
-  if(payload?.ok!==true||payload.operation!=='geographic_detail_test'||payload.query_complete!==true||payload.customer_id!==customerId||payload.manager_customer_id!==managerCustomerId||payload.campaign_id!==campaignId||payload.date_from!==dateFrom||payload.date_to!==dateTo||!Array.isArray(payload.baseline)||!Array.isArray(payload.details))throw new Error('Resposta geográfica incompleta ou de outra campanha.');
+  if(payload?.ok!==true||payload.operation!=='geographic_detail_test'||payload.query_complete!==true||payload.customer_id!==customerId||payload.manager_customer_id!==managerCustomerId||payload.campaign_id!==campaignId||payload.date_from!==dateFrom||payload.date_to!==dateTo||!Array.isArray(payload.baseline)||!Array.isArray(payload.regions)||!Array.isArray(payload.details))throw new Error('Resposta geográfica incompleta ou de outra campanha.');
   return payload;
+}
+
+export async function fetchGoogleAdsDeviceReport({managerCustomerId,customerId,campaignId,dateFrom,dateTo}, options){
+  if(!/^\d{10}$/.test(String(managerCustomerId))||!/^\d{10}$/.test(String(customerId))||!/^[1-9]\d{0,19}$/.test(String(campaignId))||!/^\d{4}-\d{2}-\d{2}$/.test(String(dateFrom))||!/^\d{4}-\d{2}-\d{2}$/.test(String(dateTo)))throw new Error('Campanha ou período inválido.');
+  const result=await request('device_report',{manager_customer_id:managerCustomerId,customer_id:customerId,campaign_id:campaignId,date_from:dateFrom,date_to:dateTo},options);
+  if(result?.ok!==true||result.operation!=='device_report'||result.query_complete!==true||result.manager_customer_id!==managerCustomerId||result.customer_id!==customerId||result.campaign_id!==campaignId||result.date_from!==dateFrom||result.date_to!==dateTo||!Array.isArray(result.rows))throw new Error('Resposta de dispositivos incompleta ou de outra campanha.');return result;
 }
 
 const errorMessages = Object.freeze({

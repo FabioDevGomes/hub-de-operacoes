@@ -1,0 +1,92 @@
+.presell-agent-card { border: 0; }
+/* Destaque discreto apenas nos botões disponíveis da tela de pré-sell. */
+@media (hover: hover) {
+  #copyFichaView button:not(:disabled):not([aria-disabled="true"]) { transition: filter 140ms ease; }
+  #copyFichaView button:not(:disabled):not([aria-disabled="true"]):hover { filter: brightness(1.18); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #copyFichaView button { transition: none; }
+}
+.presell-agent-section + .presell-agent-section { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px; }
+.presell-agent-section h3 { margin: 0 0 10px; font-size: .95rem; }
+.presell-agent-card [data-exchange-import].is-loading::before { content:''; display:inline-block; width:12px; height:12px; margin-right:7px; vertical-align:-1px; border:2px solid #47617e; border-top-color:#8ddfff; border-radius:50%; animation:presell-response-spin .8s linear infinite; }
+@keyframes presell-response-spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion:reduce) { .presell-agent-card [data-exchange-import].is-loading::before { animation:none; } }
+.presell-agent-section .copy-ficha-field:has(> #agent-manager) { align-self: start; }
+.presell-agent-section .copy-ficha-hpanel-row.is-multi { grid-template-columns: minmax(0, 1fr) minmax(220px, 1fr); border: 0; margin-top: 4px; padding: 4px 10px; }
+.presell-agent-card [data-agent-affiliate-link], .presell-agent-card [data-agent-affiliate-link]:visited { color: #7dc5ff; }
+.presell-agent-card [data-agent-affiliate-link]:hover { color: #b8e2ff; }
+.presell-agent-card [data-agent-affiliate-link]:focus-visible { outline: 2px solid #7dc5ff; outline-offset: 3px; }
+.presell-accounts-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 1fr); gap: 12px; padding: 8px 10px 0; color: #a8c5e4; font-size: .75rem; font-weight: 700; }
+.presell-agent-section .copy-ficha-hpanel-choice { justify-content: flex-start; text-align: left; min-width: 0; overflow-wrap: anywhere; }
+.presell-agent-section summary { cursor: pointer; font-weight: 700; }
+.presell-agent-section details .copy-ficha-grid { margin-top: 12px; }
+@media (max-width: 620px) {
+  .presell-accounts-head { display: none; }
+  .presell-agent-section .copy-ficha-hpanel-row.is-multi { grid-template-columns: minmax(0, 1fr); }
+  .presell-agent-section .copy-ficha-hpanel-row.is-multi .copy-ficha-input { grid-column: 1; }
+}
+
+.presell-progress { background:#0a1a2e; border-radius:14px; padding:16px; margin-bottom:20px; }
+.presell-progress h3 { margin:0 0 8px; font-size:1rem; }
+.presell-progress-version,.presell-progress-next { margin:8px 0 12px; font-size:.8rem; }
+.presell-progress-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; }
+.presell-progress-item { background:#10243d; border-radius:9px; padding:12px; display:flex; flex-direction:column; gap:6px; min-width:0; }
+.presell-progress-item small,.presell-progress details small { color:#a8c5e4; overflow-wrap:anywhere; }
+.presell-progress-state { font-weight:700; font-size:.85rem; }
+.presell-progress-state.is-done { color:#56d9ab; }
+.presell-progress-state.is-active { color:#7dc5ff; }
+.presell-progress-state.is-pending { color:#ffcf7a; }
+.presell-progress details summary { cursor:pointer; font-size:.8rem; }
+.presell-progress details button,.presell-progress details small { display:block; margin-top:8px; }
+@media(max-width:900px) { .presell-progress-grid { grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); } }
+#copyFichaModuleRoot .copy-ficha-shell { width: 100%; max-width: none; }
+
+.presell-agent-card .presell-manual-pending { border-color: #d4767d; background-color: #281d2c; }
+.presell-agent-card .presell-accounts-pending:not(:empty) { background: rgba(189, 78, 88, .10); border-radius: 9px; padding: 6px; }
+
+.presell-capture-preview { display:flex; flex-wrap:wrap; gap:16px; margin:10px 0; }
+.presell-images-block { margin: 14px 0; padding: 16px; border-radius: 12px; background: #0b1c30; }
+.presell-images-row { display: grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap: 10px; }
+.presell-images-row .presell-capture-preview { display:contents; }
+.presell-images-row > .presell-images-heading, .presell-images-row > .presell-assets-grid { grid-column:1 / -1; }
+.presell-images-heading { margin: 12px 0 0; font-size: .9rem; }
+.presell-assets-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; align-items:stretch; }
+.presell-images-row .presell-image-tile { display:flex; flex-direction:column; align-items:flex-start; gap:8px; min-width:0; padding:12px; border-radius:9px; background:#12263e; }
+.presell-images-row .presell-image-tile .copy-ficha-note { margin:0; }
+.presell-images-row .presell-image-tile .copy-ficha-btn { max-width:100%; white-space:normal; text-align:left; }
+.presell-asset-preview { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; box-sizing:border-box; width:100%; min-height:120px; padding:8px; border-radius:7px; background:#0b1d31; }
+.presell-asset-preview img { max-width:100%!important; max-height:160px!important; }
+.presell-asset-preview .copy-ficha-note { align-self:stretch; }
+.presell-images-row .copy-ficha-note { overflow-wrap: anywhere; }
+.presell-normalization-images { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:22px; }
+.presell-normalization-images > * { min-width:0; }
+.presell-normalization-images [data-normalized-preview] { display:flex; flex-wrap:wrap; gap:16px; }
+.presell-normalization-images [data-normalized-preview] > div { min-width:0; max-width:100%; }
+@media(max-width:620px) { .presell-normalization-images { grid-template-columns:minmax(0,1fr); } }
+.presell-capture-item { display:flex; flex-direction:column; align-items:center; gap:8px; min-width:0; padding:12px; border-radius:9px; background:#12263e; text-align:center; }
+.presell-capture-item .copy-ficha-btn { max-width:100%; white-space:normal; margin-top:auto; }
+.presell-capture-image { display:flex; align-items:center; justify-content:center; width:100%; height:125px; }
+.presell-capture-item img { max-width:100%; max-height:125px; object-fit:contain; }
+@media(max-width:760px) { .presell-assets-grid { grid-template-columns:1fr; } .presell-images-row { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(max-width:430px) { .presell-images-row { grid-template-columns:1fr; } }
+.presell-capture-dialog { width: min(96vw, 1900px); height: 95vh; max-width:none; max-height:none; padding:12px; border:1px solid #355272; border-radius:12px; background:#0b1b2d; }
+.presell-capture-dialog::backdrop { background:#000b; }
+.presell-capture-dialog form { display:flex; justify-content:flex-end; margin-bottom:8px; }
+.presell-capture-dialog img { display:block; max-width:100%; max-height:calc(100% - 50px); width:auto; height:auto; object-fit:contain; margin:auto; }
+
+.presell-ads-image-content { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:10px; width:100%; align-items:start; }
+.presell-ads-image-content [data-ads-image-preview] { height:140px; min-width:0; display:flex; align-items:flex-start; }
+.presell-ads-image-info { min-width:0; display:grid; gap:8px; }
+
+.presell-desktop-image-content { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; width:100%; align-items:start; }
+.presell-desktop-image-content [data-modal-image-preview] { height:160px; min-height:160px; overflow:hidden; }
+.presell-desktop-image-content [data-modal-image-preview] img { max-height:144px!important; }
+.presell-desktop-image-info { min-width:0; display:grid; gap:8px; }
+.presell-desktop-image-info [data-desktop-image-details] { max-height:68px; overflow:auto; overflow-wrap:anywhere; }
+
+@media(min-width:851px) {
+  .robust-full-layout [data-product-editor],
+  .robust-full-layout [data-ingredients-editor],
+  .robust-full-layout [data-review-images-panel] { width:441px!important; }
+}

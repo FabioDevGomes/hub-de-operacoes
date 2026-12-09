@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFile} from 'node:fs/promises';
+const context=vm.createContext({window:{}});
+for(const name of ['post-sale-spend','post-sale-commission'])vm.runInContext(await readFile(new URL(`../src/tested-products/${name}.js`,import.meta.url),'utf8'),context);
+const model=context.window.TestedProductPostSaleCommission;
+const base={saleSourcesReady:true,firstSaleDate:'2026-12-01',totals:{investment:30},days:[{date:'2026-12-01',cost:10},{date:'2026-12-02',cost:10},{date:'2026-12-03',cost:10}]};
+test('exclui o dia da primeira venda e soma vendas posteriores no período do gasto',()=>{const r=model.campaign({...base,commissionByDate:new Map([['2026-12-01',{mcc:500}],['2026-12-02',{mcc:100}],['2026-12-03',{mcc:200}]])});assert.equal(r.value,300);assert.equal(r.partial,false);assert.equal(r.start,'2026-12-02');assert.equal(r.end,'2026-12-03')});
+test('uma única venda permite zero somente quando os dias posteriores registram zero',()=>{const r=model.campaign({...base,commissionByDate:new Map([['2026-12-02',{mcc:0}],['2026-12-03',{mcc:0}]])});assert.equal(r.value,0);assert.equal(r.partial,false)});
+test('dados ausentes tornam o valor parcial ou indisponível',()=>{let r=model.campaign({...base,commissionByDate:new Map([['2026-12-02',{mcc:80}]])});assert.equal(r.value,80);assert.equal(r.partial,true);r=model.campaign({...base,commissionByDate:new Map()});assert.equal(r.value,null)});
+test('fontes sobrepostas não são somadas duas vezes e são sinalizadas',()=>{const day=model.reconcile({mcc:100,billing:100,guru:100});assert.equal(day.value,100);assert.equal(day.partial,true)});
+test('somente inclui comissões dos dias em que há gasto observado',()=>{const r=model.campaign({...base,days:[{date:'2026-12-01',cost:10},{date:'2026-12-03',cost:10}],commissionByDate:new Map([['2026-12-02',{mcc:500}],['2026-12-03',{mcc:25}]])});assert.equal(r.value,25);assert.equal(r.partial,true)});
+test('produto consolida apenas valores identificados e sinaliza campanhas ausentes',()=>{const good={...base,commissionByDate:new Map([['2026-12-02',{mcc:25}],['2026-12-03',{mcc:0}]])};const r=model.product([good,{...base,firstSaleDate:null}]);assert.equal(r.value,25);assert.equal(r.covered,1);assert.equal(r.total,2);assert.equal(r.status,'parcial')});

@@ -42,14 +42,24 @@
     return[...byId.values()].sort((a,b)=>Date.parse(b.occurredAtUtc)-Date.parse(a.occurredAtUtc));
   }
   function validIsoDate(date){return typeof date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&Number.isFinite(Date.parse(date+'T00:00:00Z'))&&new Date(date+'T00:00:00Z').toISOString().slice(0,10)===date}
-  function appendEvent(base,storedCampaignId,date,event,now){
+  function appendEvent(base,storedCampaignId,date,event,now,{copyChangedOnly=false}={}){
     const previous=observationFor(base,storedCampaignId,date);
     if((previous?.eventos||[]).some(item=>item?.id===event.id))return base;
-    const updated=structuredClone(base),record=previous?{...previous,eventos:[...(previous.eventos||[]),event],atualizado_em:now}:{campanha_id:storedCampaignId,data:date,texto:'',revisao:0,atualizado_em:now,historico:[],eventos:[event]};
+    const updated=copyChangedOnly?{...base}:structuredClone(base),record=previous?{...previous,eventos:[...(previous.eventos||[]),event],atualizado_em:now}:{campanha_id:storedCampaignId,data:date,texto:'',revisao:0,atualizado_em:now,historico:[],eventos:[event]};
     updated.observacoes_diario=(updated.observacoes_diario||[]).filter(item=>String(item.campanha_id)!==String(storedCampaignId)||item.data!==date);updated.observacoes_diario.push(record);updated.atualizado_em=now;
     return updated;
   }
-  function appendAutomaticPauseEvent(base,{campaignId,occurredAtUtc,rule,thresholdDays,maxImpressions,thresholdClicks},now=new Date().toISOString()){
+  function appendPauseExceptionEvent(base,{campaignId,occurredAtUtc,addedRules,removedRules},now=new Date().toISOString()){
+    const matches=(base?.campanhas||[]).filter(item=>String(item.id)===String(campaignId));
+    if(matches.length!==1)throw new Error('Campanha não identificada na base local.');
+    const instant=new Date(occurredAtUtc),known=['negative_remaining','product_performance','reference_competitor','campaign_age','campaign_zero_impressions','clicks_without_sale'];
+    if(!occurredAtUtc||!Number.isFinite(instant.getTime()))throw new Error('Horário da exceção inválido.');
+    const normalize=items=>[...new Set((Array.isArray(items)?items:[]).filter(id=>known.includes(id)))].sort(),added=normalize(addedRules),removed=normalize(removedRules);
+    if(!added.length&&!removed.length)return base;
+    const at=instant.toISOString(),id=`google-ads-pause-exceptions:${matches[0].id}:${at}`;
+    return appendEvent(base,matches[0].id,campaignDateForInstant(at),{id,tipo:'google_ads_pause_exceptions',ocorrido_em_utc:at,regras_adicionadas:added,regras_removidas:removed},now);
+  }
+  function appendAutomaticPauseEvent(base,{campaignId,occurredAtUtc,rule,thresholdDays,maxImpressions,thresholdClicks,remainingAtEvaluation},now=new Date().toISOString()){
     const matchingCampaigns=(base?.campanhas||[]).filter(item=>String(item.id)===String(campaignId));
     if(matchingCampaigns.length!==1)throw new Error('Campanha não identificada na base local.');
     const storedCampaignId=matchingCampaigns[0].id;
@@ -59,15 +69,16 @@
     if(existing){
       const effectiveRule=existing.regra||(knownRules.includes(rule)?rule:''),additions={};
       if(!existing.regra&&knownRules.includes(rule))additions.regra=rule;
+      if(effectiveRule==='negative_remaining'&&existing.saldo_avaliacao_brl==null&&typeof remainingAtEvaluation==='number'&&Number.isFinite(remainingAtEvaluation)&&remainingAtEvaluation<0)additions.saldo_avaliacao_brl=remainingAtEvaluation;
       if(effectiveRule==='clicks_without_sale'&&existing.limite_cliques==null&&Number.isSafeInteger(thresholdClicks)&&thresholdClicks>=0&&thresholdClicks<=99)additions.limite_cliques=thresholdClicks;
-      if(effectiveRule==='campaign_age'&&existing.limite_dias==null&&Number.isSafeInteger(thresholdDays)&&thresholdDays>0)additions.limite_dias=thresholdDays;
+      if(['campaign_age','campaign_zero_impressions'].includes(effectiveRule)&&existing.limite_dias==null&&Number.isSafeInteger(thresholdDays)&&thresholdDays>0)additions.limite_dias=thresholdDays;
       if(effectiveRule==='campaign_age'&&existing.limite_impressoes==null&&Number.isSafeInteger(maxImpressions)&&maxImpressions>=0)additions.limite_impressoes=maxImpressions;
       if(!Object.keys(additions).length)return base;
       const updated=structuredClone(base),observation=observationFor(updated,storedCampaignId,date),event=observation?.eventos?.find(item=>item?.id===eventId&&item?.tipo==='google_ads_auto_pause');
       if(!event)return base;
       Object.assign(event,additions);observation.atualizado_em=now;updated.atualizado_em=now;return updated;
     }
-    const event={id:eventId,tipo:'google_ads_auto_pause',ocorrido_em_utc:confirmedAtUtc};if(knownRules.includes(rule))event.regra=rule;if(rule==='clicks_without_sale'&&Number.isSafeInteger(thresholdClicks)&&thresholdClicks>=0&&thresholdClicks<=99)event.limite_cliques=thresholdClicks;if(rule==='campaign_age'&&Number.isSafeInteger(thresholdDays)&&thresholdDays>0)event.limite_dias=thresholdDays;if(rule==='campaign_age'&&Number.isSafeInteger(maxImpressions)&&maxImpressions>=0)event.limite_impressoes=maxImpressions;
+    const event={id:eventId,tipo:'google_ads_auto_pause',ocorrido_em_utc:confirmedAtUtc};if(rule==='negative_remaining'&&typeof remainingAtEvaluation==='number'&&Number.isFinite(remainingAtEvaluation)&&remainingAtEvaluation<0)event.saldo_avaliacao_brl=remainingAtEvaluation;if(knownRules.includes(rule))event.regra=rule;if(rule==='clicks_without_sale'&&Number.isSafeInteger(thresholdClicks)&&thresholdClicks>=0&&thresholdClicks<=99)event.limite_cliques=thresholdClicks;if(['campaign_age','campaign_zero_impressions'].includes(rule)&&Number.isSafeInteger(thresholdDays)&&thresholdDays>0)event.limite_dias=thresholdDays;if(rule==='campaign_age'&&Number.isSafeInteger(maxImpressions)&&maxImpressions>=0)event.limite_impressoes=maxImpressions;
     return appendEvent(base,storedCampaignId,date,event,now);
   }
   function appendObservedAutomaticPauseEvent(base,{campaignId,observedFromUtc,observedToUtc,captureRecordId},now=new Date().toISOString()){
@@ -83,20 +94,35 @@
     const matchingCampaigns=(base?.campanhas||[]).filter(item=>String(item.id)===String(campaignId));
     if(matchingCampaigns.length!==1)throw new Error('Campanha não identificada na base local.');
     const instant=new Date(verifiedAtUtc),recorded=new Date(now),previousMicros=safeInteger(previousTargetCpaMicros),nextMicros=safeInteger(targetCpaMicros),commissionCents=safeInteger(commissionTargetCents),currency=String(currencyCode||'').toUpperCase();
-    if(!Number.isFinite(instant.getTime())||!Number.isFinite(recorded.getTime())||previousMicros==null||previousMicros<=0||nextMicros==null||nextMicros<=0||commissionCents==null||commissionCents<=0||!/^([A-Z]{3})$/.test(currency)||!['increase','decrease'].includes(direction)||![2,4].includes(stepPercentagePoints)||(direction==='increase'?nextMicros<=previousMicros:nextMicros>=previousMicros))throw new Error('A confirmação do ajuste de CPA não contém valores válidos para o Diário.');
-    const storedCampaignId=matchingCampaigns[0].id,occurredAtUtc=instant.toISOString(),date=campaignDateForInstant(occurredAtUtc),eventId=`google-ads-cpa-adjustment:${storedCampaignId}:${occurredAtUtc}:${previousMicros}:${nextMicros}${stepPercentagePoints===2?'':':4'}`,denominator=commissionCents*10_000;
+    if(!Number.isFinite(instant.getTime())||!Number.isFinite(recorded.getTime())||previousMicros==null||previousMicros<=0||nextMicros==null||nextMicros<=0||commissionCents==null||commissionCents<=0||!/^([A-Z]{3})$/.test(currency)||!['increase','decrease'].includes(direction)||![2,4,6,8].includes(stepPercentagePoints)||(direction==='decrease'&&stepPercentagePoints===8)||(direction==='increase'?nextMicros<=previousMicros:nextMicros>=previousMicros))throw new Error('A confirmação do ajuste de CPA não contém valores válidos para o Diário.');
+    const storedCampaignId=matchingCampaigns[0].id,occurredAtUtc=instant.toISOString(),date=campaignDateForInstant(occurredAtUtc),eventId=`google-ads-cpa-adjustment:${storedCampaignId}:${occurredAtUtc}:${previousMicros}:${nextMicros}${stepPercentagePoints===2?'':`:${stepPercentagePoints}`}`,denominator=commissionCents*10_000;
     if(!Number.isSafeInteger(denominator)||denominator<=0)throw new Error('A comissão usada para registrar o ajuste de CPA é inválida.');
     const event={id:eventId,tipo:'google_ads_cpa_adjustment',ocorrido_em_utc:occurredAtUtc,origem_horario:timeSource==='google_ads_api'?'google_ads_api':'confirmacao_hub',direcao:direction,valor_anterior_micros:String(previousMicros),valor_novo_micros:String(nextMicros),comissao_total_centavos:commissionCents,moeda:currency,percentual_anterior:previousMicros/denominator*100,percentual_novo:nextMicros/denominator*100,passo_pontos_percentuais:stepPercentagePoints};
-    return appendEvent(base,storedCampaignId,date,event,recorded.toISOString());
+    return appendEvent(base,storedCampaignId,date,event,recorded.toISOString(),{copyChangedOnly:true});
+  }
+  function appendDeviceBidEvent(base,{campaignId,verifiedAtUtc,device,previousMultiplier,multiplier},now=new Date().toISOString()){
+    const matches=(base?.campanhas||[]).filter(item=>String(item.id)===String(campaignId)),instant=new Date(verifiedAtUtc),recorded=new Date(now);
+    if(matches.length!==1||!verifiedAtUtc||!Number.isFinite(instant.getTime())||!Number.isFinite(recorded.getTime())||!['MOBILE','DESKTOP','TABLET'].includes(device)||![previousMultiplier,multiplier].every(value=>typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=10))throw new Error('A confirmação do ajuste por dispositivo é inválida.');
+    const at=instant.toISOString(),id=`google-ads-device-bid:${matches[0].id}:${device}:${at}:${previousMultiplier}:${multiplier}`;
+    return appendEvent(base,matches[0].id,campaignDateForInstant(at),{id,tipo:'google_ads_device_bid',ocorrido_em_utc:at,dispositivo:device,multiplicador_anterior:previousMultiplier,multiplicador_novo:multiplier},recorded.toISOString(),{copyChangedOnly:true});
+  }
+  function latestDeviceBidAdjustments(observations=[]){
+    const result={};
+    for(const observation of Array.isArray(observations)?observations:[])for(const event of Array.isArray(observation?.eventos)?observation.eventos:[]){
+      const time=Date.parse(event?.ocorrido_em_utc||''),value=event?.multiplicador_novo,device=event?.dispositivo;
+      if(event?.tipo!=='google_ads_device_bid'||!['MOBILE','DESKTOP','TABLET'].includes(device)||!Number.isFinite(time)||typeof value!=='number'||!Number.isFinite(value)||value<0||value>10)continue;
+      if(!result[device]||time>result[device].time)result[device]={time,multiplier:value};
+    }
+    return result;
   }
   function appendBudgetAdjustmentEvent(base,{campaignId,verifiedAtUtc,direction,previousBudgetAmountMicros,budgetAmountMicros,currencyCode,percentage=5},now=new Date().toISOString()){
     const matchingCampaigns=(base?.campanhas||[]).filter(item=>String(item.id)===String(campaignId));
     if(matchingCampaigns.length!==1)throw new Error('Campanha não identificada na base local.');
     const instant=new Date(verifiedAtUtc),recorded=new Date(now),previousMicros=safeInteger(previousBudgetAmountMicros),nextMicros=safeInteger(budgetAmountMicros),currency=String(currencyCode||'').toUpperCase(),preview=global.ProductDiaryBudgetAdjustmentDomain?.createPreview({budgetAmountMicros:previousMicros,currencyCode:currency},direction,percentage);
-    if(!Number.isFinite(instant.getTime())||!Number.isFinite(recorded.getTime())||previousMicros==null||nextMicros==null||!/^([A-Z]{3})$/.test(currency)||!['increase','decrease'].includes(direction)||![5,10].includes(percentage)||!preview||preview.targetBudgetMicros!==nextMicros)throw new Error('A confirmação do ajuste de orçamento não contém valores válidos para o Diário.');
+    if(!Number.isFinite(instant.getTime())||!Number.isFinite(recorded.getTime())||previousMicros==null||nextMicros==null||!/^([A-Z]{3})$/.test(currency)||!['increase','decrease'].includes(direction)||!preview||preview.targetBudgetMicros!==nextMicros)throw new Error('A confirmação do ajuste de orçamento não contém valores válidos para o Diário.');
     const storedCampaignId=matchingCampaigns[0].id,occurredAtUtc=instant.toISOString(),date=campaignDateForInstant(occurredAtUtc),eventId=`google-ads-budget-adjustment:${storedCampaignId}:${occurredAtUtc}:${previousMicros}:${nextMicros}`;
     const event={id:eventId,tipo:'google_ads_budget_adjustment',ocorrido_em_utc:occurredAtUtc,origem_horario:'google_ads_api',direcao:direction,orcamento_anterior_micros:String(previousMicros),orcamento_novo_micros:String(nextMicros),moeda:currency,percentual_ajuste:percentage};
-    return appendEvent(base,storedCampaignId,date,event,recorded.toISOString());
+    return appendEvent(base,storedCampaignId,date,event,recorded.toISOString(),{copyChangedOnly:true});
   }
   function appendSearchTermsAnalysisEvent(base,{campaignId,occurredAtUtc},now=new Date().toISOString()){
     const matchingCampaigns=(base?.campanhas||[]).filter(item=>String(item.id)===String(campaignId));
@@ -148,12 +174,12 @@
       else if(event.tipo==='google_ads_cpa_adjustment'&&['increase','decrease'].includes(event.direcao)){
         const previous=safeInteger(event.valor_anterior_micros),next=safeInteger(event.valor_novo_micros),commission=safeInteger(event.comissao_total_centavos),currency=String(event.moeda||'').toUpperCase();
         const step=event.passo_pontos_percentuais==null?2:event.passo_pontos_percentuais;
-        if(previous==null||previous<=0||next==null||next<=0||commission==null||commission<=0||!/^([A-Z]{3})$/.test(currency)||![2,4].includes(step)||(event.direcao==='increase'?next<=previous:next>=previous))continue;
+        if(previous==null||previous<=0||next==null||next<=0||commission==null||commission<=0||!/^([A-Z]{3})$/.test(currency)||![2,4,6,8].includes(step)||(event.direcao==='decrease'&&step===8)||(event.direcao==='increase'?next<=previous:next>=previous))continue;
         action=event.direcao==='increase'?`CPA aumentado em ${step}%`:`CPA reduzido em ${step}%`;
       }
       else if(event.tipo==='google_ads_budget_adjustment'&&['increase','decrease'].includes(event.direcao)){
         const percentage=event.percentual_ajuste==null?5:event.percentual_ajuste,previous=safeInteger(event.orcamento_anterior_micros),next=safeInteger(event.orcamento_novo_micros),currency=String(event.moeda||'').toUpperCase(),preview=global.ProductDiaryBudgetAdjustmentDomain?.createPreview({budgetAmountMicros:previous,currencyCode:currency},event.direcao,percentage);
-        if(previous==null||next==null||!/^([A-Z]{3})$/.test(currency)||![5,10].includes(percentage)||!preview||preview.targetBudgetMicros!==next)continue;
+        if(previous==null||next==null||!/^([A-Z]{3})$/.test(currency)||!preview||preview.targetBudgetMicros!==next)continue;
         action=event.direcao==='increase'?`Orçamento diário aumentado em ${percentage}%`:`Orçamento diário reduzido em ${percentage}%`;
       }
       if(!action)continue;
@@ -163,5 +189,5 @@
     return[...latestByCampaign.values()].map(({eventId,...item})=>item).sort((a,b)=>a.campaignId.localeCompare(b.campaignId));
   }
   function safeInteger(value){const number=Number(value);return Number.isSafeInteger(number)&&number>=0?number:null}
-  global.ProductDiaryObservations=Object.freeze({observationFor,saveObservation,hasAutomaticPauseEvent,automaticPauseCampaignIds,listAutomaticPauseEvents,appendAutomaticPauseEvent,appendObservedAutomaticPauseEvent,appendCpaAdjustmentEvent,appendBudgetAdjustmentEvent,appendSearchTermsAnalysisEvent,appendCampaignListOpenedEvent,appendCampaignKeywordAddedEvent,latestVerifiedBudgetAdjustment,campaignAnalysisIndicators});
+  global.ProductDiaryObservations=Object.freeze({observationFor,saveObservation,hasAutomaticPauseEvent,automaticPauseCampaignIds,listAutomaticPauseEvents,appendAutomaticPauseEvent,appendObservedAutomaticPauseEvent,appendPauseExceptionEvent,appendCpaAdjustmentEvent,appendDeviceBidEvent,latestDeviceBidAdjustments,appendBudgetAdjustmentEvent,appendSearchTermsAnalysisEvent,appendCampaignListOpenedEvent,appendCampaignKeywordAddedEvent,latestVerifiedBudgetAdjustment,campaignAnalysisIndicators});
 })(typeof window==='object'?window:globalThis);

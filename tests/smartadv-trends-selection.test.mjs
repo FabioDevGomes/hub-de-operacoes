@@ -257,7 +257,7 @@ test('SmartAdv header saves the current draft, keeps the sheet open and skips id
   assert.equal(f.calls[0][2].term,'Edited synthetic term');
   assert.deepEqual(f.calls[0][2].countries,[]);
   assert.equal(f.node('#offerSheet').classList.contains('hidden'),false);
-  assert.match(f.node('#trendResultMessage').textContent,/salva/);
+  assert.match(f.node('#trendResultMessage').textContent,/Salvo\./);
 });
 
 test('SmartAdv header blocks concurrent submits and preserves the draft when persistence fails',async t=>{
@@ -267,10 +267,11 @@ test('SmartAdv header blocks concurrent submits and preserves the draft when per
   let reject;f.actions.saveTrend=(...args)=>{f.calls.push(args);return new Promise((_resolve,fail)=>{reject=fail;});};
   const pending=action.save();
   assert.equal(button.disabled,true);
-  assert.equal(await action.save(),false);
+  const concurrent=action.save();
   assert.equal(f.calls.length,1);
   reject(new Error('synthetic failure'));
   assert.equal(await pending,false);
+  assert.equal(await concurrent,false);
   assert.equal(button.disabled,false);
   assert.equal(f.node('#trendsTerm').value,'Synthetic retry');
   assert.equal(f.node('#offerSheet').classList.contains('hidden'),false);

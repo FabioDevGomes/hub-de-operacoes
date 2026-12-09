@@ -1,0 +1,11 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Leitura local TrackVita</title><body><h1>Leitura local do lote TrackVita</h1><p>Somente leitura no navegador; não consulta o Google Ads nem modifica registros.</p><pre id="resultado">Lendo…</pre><script>
+(()=>{ 'use strict';
+ const out=document.getElementById('resultado');
+ try{
+  const raw=localStorage.getItem('hub.google-ads.campaign-creation.batches:v1');
+  if(!raw){out.textContent='Nenhum lote encontrado no armazenamento local deste navegador.';return;}
+  const data=JSON.parse(raw),bs=(Array.isArray(data.batches)?data.batches:[]).filter(b=>(b.campaigns||[]).some(c=>/^26\/11 - TrackVita \d+ \(GM-BB-US\)/i.test(c.campaignName||'')));
+  const result=bs.map(b=>({id:b.id,draftId:b.draftId,deliveryId:b.formSnapshot?.__hub_campaign_delivery_source?.deliveryId||null,updatedAt:b.updatedAt,campaigns:(b.campaigns||[]).map(c=>({name:c.campaignName,account:c.customerId,id:c.campaignId,group:c.adGroupId,source:c.source,hasDeliverySettings:!!c.deliverySettingsResult,verificationKeys:Object.keys(c).filter(k=>/verif|history|sitelink|image/i.test(k))})),historyFields:Object.fromEntries(Object.entries(b).filter(([k])=>/history|reconcil/i.test(k)).map(([k,v])=>[k,Array.isArray(v)?{count:v.length,entries:v}:v])),workflowConfirmations:b.workflowConfirmations||null,imageUploadConfirmed:b.imageUploadConfirmed,imageUploadConfirmedAccountIds:b.imageUploadConfirmedAccountIds}));
+  out.textContent=JSON.stringify(result,null,2);
+ }catch(e){out.textContent='Leitura indisponível: '+e.message;}
+})();</script></body></html>

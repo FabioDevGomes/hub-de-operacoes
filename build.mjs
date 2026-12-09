@@ -47,13 +47,17 @@ for (const file of ['system-version.js', 'system-version.css']) {
   await cp(resolve(root, 'src', file), resolve(root, 'dist', file));
 }
 await writeFile(resolve(root, "dist/database.js"), databaseModule, "utf8");
+await writeFile(resolve(root, "dist/product-catalog.js"), productCatalogModule, "utf8");
 await writeFile(resolve(root, "dist/favicon.png"), Buffer.from(faviconBase64, "base64"));
 await cp(resolve(root, "src/brand-logo.png"), resolve(root, "dist/brand-logo.png"));
 await cp(resolve(root, "src/flowtracking-copy-guide.png"), resolve(root, "dist/flowtracking-copy-guide.png"));
 await cp(resolve(root, "src/overview-info-icon.png"), resolve(root, "dist/overview-info-icon.png"));
 await cp(resolve(root, "src/sidebar-component.js"), resolve(root, "dist/sidebar-component.js"));
+await cp(resolve(root, "src/gpt-quota-reference.mjs"), resolve(root, "dist/gpt-quota-reference.mjs"));
 await cp(resolve(root, "src/navigation-controller.js"), resolve(root, "dist/navigation-controller.js"));
 await cp(resolve(root, "src/sidebar-component.css"), resolve(root, "dist/sidebar-component.css"));
+await cp(resolve(root, "src/hub-dialogs.js"), resolve(root, "dist/hub-dialogs.js"));
+await cp(resolve(root, "src/hub-dialogs.css"), resolve(root, "dist/hub-dialogs.css"));
 await cp(resolve(root, "src/hub-scrollbars.css"), resolve(root, "dist/hub-scrollbars.css"));
 await cp(resolve(root, "src/theme-colors.css"), resolve(root, "dist/theme-colors.css"));
 await cp(resolve(root, "src/control-surfaces.css"), resolve(root, "dist/control-surfaces.css"));

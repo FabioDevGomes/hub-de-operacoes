@@ -53,7 +53,7 @@ export function versionPage(html, version) {
   version = parseVersion(version);
   // Fragments used by SPA views are not independent browser documents.
   if (!/<html(?:\s|>)/i.test(html)) return html;
-  const clean = html.replace(/<!-- hub-system-version:start -->[\s\S]*?<!-- hub-system-version:end -->\s*/g, '');
+  const clean = html.replace(/<!-- hub-system-version:start -->[\s\S]*?<!-- hub-system-version:end -->\s*/g, '').replace(/(sidebar-component\.(?:js|css))\?v=[^"']+/g, `$1?v=${version}`);
   if (!/<title>[\s\S]*?<\/title>/i.test(clean) || !/<\/head>/i.test(clean)) {
     throw new Error('Página completa sem title/head: não é possível publicar a versão.');
   }

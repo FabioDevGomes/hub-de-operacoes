@@ -5,7 +5,7 @@ import { readTrackingHubToken } from '../tracking/tracking-token-storage.mjs?v=2
 import { listDrafts } from '../copy-ficha/copy-ficha-draft.mjs?v=4';
 import { buildStructuredFicha } from '../copy-ficha/copy-ficha-structured.mjs?v=4';
 import { preparePresellTrackingBatch } from '../copy-ficha/copy-ficha-tracking-service.mjs?v=3';
-import { mountPresellDeployWorkflow, openPresellDeployWorkflow, queuePresellDeployJob, readPresellDeployJobs, PRESELL_DEPLOY_JOBS_UPDATED_EVENT } from '../copy-ficha/copy-ficha-deploy.mjs?v=48';
+import { mountPresellDeployWorkflow, openPresellDeployWorkflow, queuePresellDeployJob, readPresellDeployJobs, PRESELL_DEPLOY_JOBS_UPDATED_EVENT } from '../copy-ficha/copy-ficha-deploy.mjs?v=66';
 import { createPresellBatch } from '../presell/presell-service.mjs?v=8';
 import { accountDomainUrl } from '../accounts/accounts-domain.mjs?v=13';
 import {

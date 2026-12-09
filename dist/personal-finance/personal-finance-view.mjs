@@ -1,5 +1,5 @@
-import * as Domain from './personal-finance-domain.mjs?v=38';
-import * as Storage from './personal-finance-storage.mjs?v=28';
+import * as Domain from './personal-finance-domain.mjs?v=39';
+import * as Storage from './personal-finance-storage.mjs?v=29';
 import { subscribeToPersonalFinanceUpdates } from './personal-finance-sync.mjs?v=1';
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, character => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[character]);
@@ -105,7 +105,7 @@ export async function mount({ root, toast = () => {}, now = new Date() }) {
         : state.viewMode === 'consolidated' ? Domain.consolidatedPeriod(state.monthKey, state.periodMonthCount).monthKeys : [state.monthKey];
       const currentMonthKey = localMonth(new Date());
       const reserveThroughMonthKey = currentMonthKey;
-      const [periodMonths, currentMonthSnapshot, groups, categories, reserveLedger, globalExpenseTotals, latestExpenseMonthKey] = await Promise.all([
+      const [periodMonths, currentMonthSnapshot, groups, categories, reserveLedger, initialExpenseTotals, latestExpenseMonthKey] = await Promise.all([
         Promise.all(monthKeys.map(key => Storage.readMonth(key))),
         monthKeys.includes(currentMonthKey) ? Promise.resolve(null) : Storage.readMonth(currentMonthKey),
         Storage.listGroups(),
@@ -128,6 +128,16 @@ export async function mount({ root, toast = () => {}, now = new Date() }) {
           currentMonthData.entries = currentMonthData.entries.map(entry => updatedById.get(entry.entry_id) || entry);
         }
       }
+      const nextMonthKey=shiftMonth(currentMonthKey,1),firstWeek=Domain.monthWeekRange(nextMonthKey,1);
+      const nextMonthData=periodMonths.find(period=>period.month?.month_key===nextMonthKey) || (todayKey>=firstWeek.start_date && todayKey<`${nextMonthKey}-01` ? await Storage.readMonth(nextMonthKey) : null);
+      let earlyWeekChanged=false;
+      if(nextMonthData?.month && todayKey>=firstWeek.start_date && todayKey<`${nextMonthKey}-01` && nextMonthData.month.weekly_actual_targets_applied_on!==todayKey){
+        const entries=Domain.dailyActualTargetUpdates(nextMonthData.entries,nextMonthKey,todayDate,{includeMeals:false,includeWeeks:true});
+        const result=await Storage.applyDailyActualTargets({monthKey:nextMonthKey,dayKey:todayKey,entries,applyMeals:false,applyWeeks:true});
+        nextMonthData.month=result.month;
+        if(result.applied&&result.entries.length){const updated=new Map(result.entries.map(entry=>[entry.entry_id,entry]));nextMonthData.entries=nextMonthData.entries.map(entry=>updated.get(entry.entry_id)||entry);earlyWeekChanged=true}
+      }
+      const globalExpenseTotals=earlyWeekChanged || (currentMonthData?.month && (needsMealTargets || needsWeekTargets)) ? await Storage.readGlobalExpenseTotals() : initialExpenseTotals;
       state.periodMonths = periodMonths;
       state.currentMonthSnapshot = currentMonthData;
       state.month = state.viewMode === 'month' ? periodMonths[0]?.month || null : null;
@@ -348,7 +358,7 @@ export async function mount({ root, toast = () => {}, now = new Date() }) {
       return `<div class="pf-month-total-currency ${usdClass(code)}"><strong>${code}</strong><span title="Despesas previstas em aberto"><b>${plannedOpen == null ? '—' : money(plannedOpen, code)}</b></span><span title="Gasto no mês"><b>${values.actual == null ? '—' : money(values.actual, code)}</b></span>${hasTotals ? '' : '<small class="pf-month-total-empty">Sem valores lançados</small>'}</div>`;
     }).filter(Boolean).join('') || '<span class="muted">—</span>';
     const monthlyTotalsFooter = consolidated
-      ? `<tfoot class="pf-month-totals"><tr><th scope="row"><div class="pf-month-total-labels"><span>Despesas previstas em aberto</span><span>Gasto no mês</span></div></th>${period.monthKeys.map((monthKey, monthIndex) => `<td class="pf-quarter-month ${monthKey === currentMonthKey ? 'pf-quarter-current-month' : ''} ${monthIndex === period.monthKeys.length - 1 ? 'pf-period-end-divider' : ''}" data-month="${monthKey}">${monthlyTotalsCell(monthKey)}</td>`).join('')}</tr></tfoot>`
+      ? `<tfoot class="pf-month-totals"><tr><th scope="row"><div class="pf-month-total-labels"><span>Despesas previstas em aberto</span><span>Gasto no mês</span></div></th>${period.monthKeys.map((monthKey) => `<td class="pf-quarter-month ${monthKey === currentMonthKey ? 'pf-quarter-current-month' : ''} ${monthKey === '2027-05' ? 'pf-period-end-divider' : ''}" data-month="${monthKey}">${monthlyTotalsCell(monthKey)}</td>`).join('')}</tr></tfoot>`
       : '';
     const rowMarkup = row => {
       const isNubankCard = isNubankCardCategory(row);
@@ -396,7 +406,7 @@ export async function mount({ root, toast = () => {}, now = new Date() }) {
         const cellContent = consolidated && isCurrentMonth
           ? `<div class="pf-consolidated-current-values">${plannedMarkup}${actualMarkup}</div>`
           : `${plannedMarkup}${actualMarkup}`;
-        return `<td class="pf-quarter-month ${isCurrentMonth ? 'pf-quarter-current-month' : ''} ${consolidated && monthIndex === period.monthKeys.length - 1 ? 'pf-period-end-divider' : ''}" data-month="${monthKey}">${cellContent}</td>`;
+        return `<td class="pf-quarter-month ${isCurrentMonth ? 'pf-quarter-current-month' : ''} ${consolidated && monthKey === '2027-05' ? 'pf-period-end-divider' : ''}" data-month="${monthKey}">${cellContent}</td>`;
       }).join('');
       const periodTotalLabel = consolidated ? 'período' : 'tri.';
       const totalMarkup = row.currencyRows
@@ -418,12 +428,12 @@ export async function mount({ root, toast = () => {}, now = new Date() }) {
     const groupColumnCount = period.monthKeys.length + (consolidated ? 1 : 5);
     const groupRows = groups.map(group => {
       const headingCells = consolidated
-        ? `<th scope="row">${esc(group)}</th>${period.monthKeys.map((monthKey, monthIndex) => `<td class="pf-quarter-month ${monthIndex === period.monthKeys.length - 1 ? 'pf-period-end-divider' : ''}" data-month="${monthKey}" aria-hidden="true"></td>`).join('')}`
+        ? `<th scope="row">${esc(group)}</th>${period.monthKeys.map((monthKey) => `<td class="pf-quarter-month ${monthKey === '2027-05' ? 'pf-period-end-divider' : ''}" data-month="${monthKey}" aria-hidden="true"></td>`).join('')}`
         : `<th colspan="${groupColumnCount}">${esc(group)}</th>`;
       return `<tr class="pf-group-row">${headingCells}</tr>${rows.filter(row => row.group_name === group).map(rowMarkup).join('')}`;
     }).join('');
     const currencyHeader = consolidated ? '' : '<th>Moeda</th>';
-    return `<div class="pf-table-scroll"><table class="pf-table pf-quarter-table ${consolidated ? 'pf-consolidated-table' : ''}"><thead><tr><th>Categoria</th>${currencyHeader}${period.monthKeys.map((monthKey, monthIndex) => `<th class="${monthKey === currentMonthKey ? 'pf-quarter-current-month' : ''} ${consolidated && monthIndex === period.monthKeys.length - 1 ? 'pf-period-end-divider' : ''}">${quarterMonthLabel(monthKey)}<small class="pf-quarter-month-count">${monthKey > currentMonthKey ? (Domain.canEditActualForEntry({ month_key:monthKey, category_name:'semana 1' }, now) ? 'Semana 1 liberada' : 'Só planejado') : 'Planejado · realizado'}</small></th>`).join('')}${consolidated ? '' : `<th>${totalTitle}</th><th>Saldo do planejado</th><th>Situação</th>`}</tr></thead><tbody>${groupRows}</tbody>${monthlyTotalsFooter}</table></div>`;
+    return `<div class="pf-table-scroll"><table class="pf-table pf-quarter-table ${consolidated ? 'pf-consolidated-table' : ''}"><thead><tr><th>Categoria</th>${currencyHeader}${period.monthKeys.map((monthKey) => `<th class="${monthKey === currentMonthKey ? 'pf-quarter-current-month' : ''} ${consolidated && monthKey === '2027-05' ? 'pf-period-end-divider' : ''}">${quarterMonthLabel(monthKey)}<small class="pf-quarter-month-count">${monthKey > currentMonthKey ? (Domain.canEditActualForEntry({ month_key:monthKey, category_name:'semana 1' }, now) ? 'Semana 1 liberada' : 'Só planejado') : 'Planejado · realizado'}</small></th>`).join('')}${consolidated ? '' : `<th>${totalTitle}</th><th>Saldo do planejado</th><th>Situação</th>`}</tr></thead><tbody>${groupRows}</tbody>${monthlyTotalsFooter}</table></div>`;
   }
   function managementMarkup() {
     const reserveRows = state.funds.filter(item => item.type === 'reserve');

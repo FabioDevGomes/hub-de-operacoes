@@ -22,7 +22,9 @@ export function createRealProgressQuery(db){
    const args={delivery:matches[0],jobs,batches,drafts};let progress=deliveryProgress(args),expansionBlocked=false;
    if(progress.batch){try{expansionBlocked=cpaExpansionBlocksSharedSteps(readCpaExpansion(progress.batch.id,storage))}catch{expansionBlocked=true}}
    progress=deliveryProgress({...args,expansionBlocked});
-   db.exec('COMMIT');return {revision:state.version,progress:{...progress,expansionBlocked}};
+   const hasLinkedDraft=drafts.some(draft=>draft?.values?.__hub_campaign_delivery_source?.deliveryId===id);
+   const hasLinkedJob=jobs.some(job=>job?.campaignDeliveryId===id);
+   db.exec('COMMIT');return {revision:state.version,deliveryId:id,progress:{...progress,expansionBlocked,hasLinkedDraft,hasLinkedJob}};
   }catch(error){db.exec('ROLLBACK');throw error}
  };
 }

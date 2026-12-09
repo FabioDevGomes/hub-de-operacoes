@@ -23,27 +23,30 @@
       if(totals.investment!==null)totals.investment=Math.round((totals.investment+Number.EPSILON)*100)/100;
       return totals;
     }
-    // Sum observed totals and average observed daily costs in the displayed series.
+    // CPC in BRL uses observed investment and clicks; USD uses click-weighted daily CPC.
     function productDiaryTableTotals(rows){
-      const totals={B:null,C:null,F:null,I:null,J:null,O:null,P:null},averageCounts={I:0,J:0};
+      const totals={B:null,C:null,F:null,I:null,J:null,O:null,P:null};
+      let usdCost=0,usdClicks=0,usdComplete=true,brlComplete=true;
+      const number=value=>{if((typeof value!=='number'&&typeof value!=='string')||String(value).trim()==='')return null;const n=Number(value);return Number.isFinite(n)?n:null};
       for(const row of rows||[]){
-        for(const column of Object.keys(totals)){
+        const clicks=number(row?.cells?.C?.value),spend=number(row?.cells?.O?.value),cpc=number(row?.cells?.I?.value);
+        if(clicks===null){if(spend!==null&&spend!==0)brlComplete=false;if(cpc!==null)usdComplete=false}
+        else if(clicks<0){brlComplete=false;usdComplete=false}
+        else if(clicks>0){if(spend===null)brlComplete=false;if(cpc===null||cpc<0)usdComplete=false;else{usdCost+=cpc*clicks;usdClicks+=clicks}}
+        for(const column of ['B','C','F','O','P']){
           const raw=row?.cells?.[column]?.value;
           if((typeof raw!=='number'&&typeof raw!=='string')||String(raw).trim()==='')continue;
           const value=Number(raw);if(!Number.isFinite(value))continue;
           totals[column]=(totals[column]??0)+value;
-          if(Object.hasOwn(averageCounts,column))averageCounts[column]+=1;
         }
       }
       for(const column of Object.keys(totals)){
         if(totals[column]===null)continue;
-        if(Object.hasOwn(averageCounts,column)){
-          totals[column]=Math.round((totals[column]/averageCounts[column]+Number.EPSILON)*1e12)/1e12;
-          continue;
-        }
         const scale=['O','P'].includes(column)?100:1e12;
         totals[column]=Math.round((totals[column]+Number.EPSILON)*scale)/scale;
       }
+      if(brlComplete&&totals.C>0&&totals.O!==null)totals.J=totals.O/totals.C;
+      if(usdComplete&&totals.C>0&&usdClicks===totals.C)totals.I=usdCost/usdClicks;
       return totals;
     }
     function isoDateInTimeZone(timestamp,timeZone){
@@ -80,6 +83,38 @@
       const selectedTimeZone=timeZoneObservations.at(-1)?.timeZone||'America/Sao_Paulo',today=isoDateInTimeZone(now,selectedTimeZone)||isoDateInTimeZone(now,'America/Sao_Paulo');
       return{points,dates:[...new Set(points.map(point=>point.date))].sort((a,b)=>b.localeCompare(a)),today,timeZone:selectedTimeZone,timeZoneKnown:timeZoneObservations.length>0};
     }
+    function geographicConversionKey(info,row){const manager=String(info?.managerCustomerId||''),customer=String(info?.customerId||''),campaign=String(info?.campaignId||'');if(!/^\d{10}$/.test(manager)||!/^\d{10}$/.test(customer)||!/^[1-9]\d{0,19}$/.test(campaign)||!/^\d{4}-\d{2}-\d{2}$/.test(row?.date||''))return'';return 'hub:geographic-conversion:v1:'+JSON.stringify([manager,customer,campaign,row.date,...['country','region','city'].map(key=>String(row[key+'Id']||row[key]||'').trim())])}
+    function geographicAttentionKey(info,row){const key=geographicConversionKey(info,row);return key?key.replace('hub:geographic-conversion:v1:','hub:geographic-attention:v1:'):''}
+    function geographicExclusionKey(info,type,locationId){const manager=String(info?.managerCustomerId||''),customer=String(info?.customerId||''),campaign=String(info?.campaignId||''),id=String(locationId||'').replace(/^geoTargetConstants\//,'');if(!/^\d{10}$/.test(manager)||!/^\d{10}$/.test(customer)||!/^[1-9]\d{0,19}$/.test(campaign)||!/^[1-9]\d{0,19}$/.test(id)||!['city','region','country'].includes(type))return'';return 'hub:geographic-exclusion:v1:'+JSON.stringify([manager,customer,campaign,type,id])}
+    function geographicAutomaticAttention(rows){
+      const eligible=(Array.isArray(rows)?rows:[]).filter(row=>/^(?:geoTargetConstants\/)?[1-9]\d*$/.test(String(row?.cityId||''))&&typeof row.city==='string'&&!/^não (identificad[ao]|informado)$/i.test(row.city)&&Number.isSafeInteger(row.clicks)&&row.clicks>0&&Number.isFinite(row.cost)&&row.cost>0);
+      if(!eligible.length)return new Set();
+      const maxCost=Math.max(...eligible.map(row=>row.cost)),maxCpc=Math.max(...eligible.map(row=>row.cost/row.clicks));
+      return new Set(eligible.filter(row=>row.cost===maxCost||row.cost/row.clicks===maxCpc));
+    }
+    const geographicSortPreferenceKey='hub:product-diary:geographic-sort:v1',geographicSortKeys=new Set(['date','country','region','city','clicks','cost','cpc']);
+    function readGeographicSort(preferences){try{const value=JSON.parse(preferences.getItem(geographicSortPreferenceKey)||'null');if(value&&geographicSortKeys.has(value.key)&&['asc','desc'].includes(value.direction))return value}catch{}return {key:'cost',direction:'desc'}}
+    function saveGeographicSort(preferences,key,direction){if(!geographicSortKeys.has(key)||!['asc','desc'].includes(direction))return false;try{preferences.setItem(geographicSortPreferenceKey,JSON.stringify({key,direction}));return true}catch{return false}}
+    function geographicReportForDate(report,date){return {...report,baseline:report.baseline.filter(row=>row?.segments?.date===date),...(Array.isArray(report.regions)?{regions:report.regions.filter(row=>row?.segments?.date===date)}:{}),details:report.details.filter(row=>row?.segments?.date===date)}}
+    function guruMediaConversionsUrl(now=new Date()){
+      const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now),value=type=>parts.find(part=>part.type===type)?.value,day=`${value('year')}-${value('month')}-${value('day')}`;
+      return 'https://stats.gurumedia.com/reporting/conversions?'+new URLSearchParams({report:`$timezone_id:80&from=${day}&to=${day}&show_events:true&show_conversions:true&query$filters@;&search_terms@`}).toString();
+    }
+    function sortGeographicRows(rows,key='cost',direction='desc'){
+      const fields=new Set(['date','country','region','city','clicks','cost','cpc']),field=fields.has(key)?key:'cost',sign=direction==='asc'?1:-1;
+      const value=row=>field==='cpc'?(row.clicks>0?row.cost/row.clicks:null):row[field];
+      return (Array.isArray(rows)?rows:[]).map((row,index)=>({row,index})).sort((a,b)=>{const left=value(a.row),right=value(b.row),missing=v=>v==null||v===''||(typeof v==='number'&&!Number.isFinite(v));if(missing(left)||missing(right))return missing(left)===missing(right)?a.index-b.index:missing(left)?1:-1;const order=typeof left==='number'&&typeof right==='number'?left-right:String(left).localeCompare(String(right),'pt-BR',{numeric:true,sensitivity:'base'});return order?sign*order:a.index-b.index}).map(item=>item.row);
+    }
+    function reconcileGeographicReport(report){
+      const makeKey=(row,region)=>JSON.stringify([String(row?.segments?.date||''),String(row?.userLocationView?.countryCriterionId||''),...(region?[String(row?.segments?.geoTargetRegion||'')]:[])]),sum=(map,key,row)=>{const clicks=Number(row?.metrics?.clicks),cost=Number(row?.metrics?.costMicros);if(!Number.isSafeInteger(clicks)||clicks<0||!Number.isSafeInteger(cost)||cost<0)throw Error('Métricas geográficas inválidas.');const v=map.get(key)||{clicks:0,cost:0};v.clicks+=clicks;v.cost+=cost;map.set(key,v)},aggregate=(rows,region)=>{const map=new Map();for(const row of rows)sum(map,makeKey(row,region),row);return map},output=[...report.details];
+      if(!Array.isArray(report.regions))return{rows:output,complete:false};
+      let complete=true;const subtract=(parent,children,region)=>{const p=aggregate(parent,region),c=aggregate(children,region);for(const [key,total] of p){const child=c.get(key)||{clicks:0,cost:0},clicks=total.clicks-child.clicks,cost=total.cost-child.cost;if(clicks<0||cost<0||(clicks===0&&cost!==0)){complete=false;continue}if(clicks>0){const [date,country,state]=JSON.parse(key);output.push({segments:{date,...(region&&state?{geoTargetRegion:state}:{})},userLocationView:{countryCriterionId:country},metrics:{clicks:String(clicks),costMicros:String(cost)},geographicResidual:true})}}for(const key of c.keys())if(!p.has(key))complete=false};
+      subtract(report.regions,report.details,true);subtract(report.baseline,report.regions,false);return{rows:output,complete};
+    }
+    function productDiaryDailyChartRows(snapshot){
+      const source=Array.isArray(snapshot?.displayRows)?snapshot.displayRows:(snapshot?.rows||[]),sales=snapshot?.manualSalesByDate instanceof Map?snapshot.manualSalesByDate:new Map(),rows=productDiaryRowsThroughDate(productDiaryRowsWithManualSales(source,sales),snapshot?.pauseConfirmedAt,snapshot?.pauseReactivatedAt),read=(row,col)=>{const raw=row?.cells?.[col]?.value;if(raw==null||String(raw).trim()==='')return null;const value=Number(raw);return Number.isFinite(value)&&value>=0?value:null};
+      return rows.map(row=>{const conversions=read(row,'F'),pending=productDiaryManualSaleCount(row,sales);return{date:productDiaryRowDate(row),clicks:read(row,'C'),impressions:read(row,'B'),conversions:pending?(conversions??0)+pending:conversions}}).filter(row=>row.date).sort((a,b)=>a.date.localeCompare(b.date));
+    }
     const productColumns=[['A','Data'],['B','Impr.'],['C','Cliques Google'],['D','Cliques plataforma'],['E','Avanço presell'],['F','Conv.'],['G','CTR'],['H','Checkout'],['I','Custo médio US$'],['J','Custo médio R$'],['K','% 1ª posição'],['L','% parte sup.'],['R','Parc. impr. pesquisa'],['M','Orçam. diário'],['N','Estratégia'],['O','Investimento'],['P','Comissão'],['Q','Observações']];
-  global.ProductDiaryDomain=Object.freeze({excelDate,sheetDailyRows,productDiaryRowDate,productDiaryHasSales,productDiaryManualSaleCount,productDiaryRowsWithManualSales,productDiaryRowsThroughDate,productDiaryTotals,productDiaryTableTotals,productDiaryD0CaptureSeries,productColumns});
+  global.ProductDiaryDomain=Object.freeze({excelDate,sheetDailyRows,productDiaryRowDate,productDiaryHasSales,productDiaryManualSaleCount,productDiaryRowsWithManualSales,productDiaryRowsThroughDate,productDiaryTotals,productDiaryTableTotals,productDiaryD0CaptureSeries,geographicConversionKey,geographicAttentionKey,geographicExclusionKey,geographicAutomaticAttention,readGeographicSort,saveGeographicSort,geographicReportForDate,guruMediaConversionsUrl,reconcileGeographicReport,sortGeographicRows,productDiaryDailyChartRows,productColumns});
 })(typeof window==='object'?window:globalThis);

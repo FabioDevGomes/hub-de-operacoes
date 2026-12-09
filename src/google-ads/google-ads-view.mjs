@@ -1,3 +1,5 @@
+import {hubTestUrl} from '../tracking/presell-test-url.mjs?v=1';
+import {hideRoutineD1Review, showCaptureHistoryRecord} from './google-ads-history-visibility.mjs?v=2';
 import { fetchGoogleAdsCampaignTrackingCoverage, fetchGoogleAdsConfiguration, fetchGoogleAdsDailyReport, fetchGoogleAdsSaoPauloDayReport, fetchGoogleAdsReport } from './google-ads-service.mjs?v=17';
 import { normalizeGoogleAdsDailyReport, normalizeGoogleAdsReport, validateGoogleAdsDailyDateRange, validateGoogleAdsDateRange } from './google-ads-domain.mjs?v=7';
 import { GOOGLE_ADS_ACCOUNTS_DIRECTORY_UPDATED_EVENT, refreshGoogleAdsAccountsDirectory } from './google-ads-accounts-directory-service.mjs?v=3';
@@ -11,14 +13,18 @@ import { captureHistoryChangeIndicatesPause, findGoogleAdsAutomaticPauseForChang
 import { compareGoogleAdsD0Snapshots } from './google-ads-d0-compare-domain.mjs?v=2';
 import { readTrackingHubToken } from '../tracking/tracking-token-storage.mjs?v=2';
 import {policyReviewRows} from './google-ads-policy-review-domain.mjs?v=1';
+import {policyAdKey,selectedPolicyAds,removePolicyAdsSequentially} from './policy-bulk-remove.mjs?v=1';
 import { loadGoogleAdsAccountsCache } from './google-ads-accounts-cache.mjs?v=4';
 import { readGoogleAdsCaptureSnapshotRetention, writeGoogleAdsCaptureSnapshotRetention, normalizeGoogleAdsCaptureSnapshotRetention } from './google-ads-capture-snapshot-retention.mjs?v=1';
 import { readGoogleAdsD1ReviewEnabled, writeGoogleAdsD1ReviewEnabled } from './google-ads-auto-update.mjs?v=16';
-import { syncGoogleAdsFinalUrlHostCache } from './google-ads-final-url-host-cache.mjs?v=2';
+import { syncGoogleAdsFinalUrlHostCache, readGoogleAdsFinalUrlHostCache } from './google-ads-final-url-host-cache.mjs?v=2';
+import { historyFinalHostResult } from './google-ads-history-final-host.mjs?v=1';
+import { observedClicksWithoutBaseline, observedClickIndicator, isConfirmedFirstCampaignClick } from './google-ads-history-observed-clicks.mjs?v=3';
+import { historyClickCost } from './google-ads-history-click-cost.mjs?v=1';
 import { googleAdsCampaignBatchFinalUrlIndex, googleAdsCentralFinalUrlIndex } from './google-ads-campaign-batch-final-urls.mjs?v=2';
 import { mountGoogleAdsQuotaObservability } from './google-ads-quota-observability-view.mjs?v=6';
 import { refreshHostingerSitesDirectory } from '../hostinger/hostinger-sites-directory-service.mjs?v=1';
-import { mountGoogleAdsGeographicReportsView } from './google-ads-geographic-reports-view.mjs?v=4';
+import { createHistoryRenderScheduler } from './history-render-scheduler.mjs?v=1';
 
 const mountedRoots = new WeakMap();
 const GOOGLE_ADS_INITIAL_RENDER_ROWS = 20;
@@ -189,7 +195,7 @@ function mergeGoogleAdsCaptureHistory(captureHistory, deliveryRecords) {
   ];
 }
 
-export function mount({ root, onOpenSettings = () => {}, onOpenCampaignList = null, getComparisonSnapshot = () => null, getApiCapturesSnapshot = () => [], getApiCaptureHistorySnapshot = () => [], getApiCaptureSnapshotsSnapshot = () => [], getCampaignDeliveryHistorySnapshot = () => [], getCampaignBatchSnapshot = () => ({ batches: [] }), onCaptureSnapshotRetentionChange = null, onPreviewDailyCaptures = null, onSaveDailyCaptures = null, getApiCaptureDateRange = null, getGoogleAdsAutoUpdateStatus = () => null, getGoogleAdsSourceMode = () => 'api', onGoogleAdsAutoUpdateToggle = () => {}, onGoogleAdsRunNow = async () => {}, onGoogleAdsAutoUpdateIntervalChange = () => {}, onGoogleAdsHttp502RetryIntervalChange = () => {}, getUnreadCaptureHistoryIds = () => [], onCaptureHistoryOpened = () => {}, onRecordObservedPause = async () => {} } = {}) {
+export function mount({ root, onOpenSettings = () => {}, onOpenCampaignList = null, onOpenCampaignDiary = null, getComparisonSnapshot = () => null, getOverviewCampaignStatus = () => null, getApiCapturesSnapshot = () => [], getApiCaptureHistorySnapshot = () => [], getApiCaptureSnapshotsSnapshot = () => [], getCampaignDeliveryHistorySnapshot = () => [], getCampaignBatchSnapshot = () => ({ batches: [] }), onCaptureSnapshotRetentionChange = null, onPreviewDailyCaptures = null, onSaveDailyCaptures = null, getApiCaptureDateRange = null, getGoogleAdsAutoUpdateStatus = () => null, getGoogleAdsSourceMode = () => 'api', onGoogleAdsAutoUpdateToggle = () => {}, onGoogleAdsRunNow = async () => {}, onGoogleAdsAutoUpdateIntervalChange = () => {}, onGoogleAdsHttp502RetryIntervalChange = () => {}, getUnreadCaptureHistoryIds = () => [], onCaptureHistoryOpened = () => {}, onRecordObservedPause = async () => {} } = {}) {
   if (!root) throw new Error('A área da integração Google Ads não foi encontrada.');
   const existing = mountedRoots.get(root);
   if (existing) {
@@ -336,7 +342,6 @@ export function mount({ root, onOpenSettings = () => {}, onOpenCampaignList = nu
           <button id="googleAdsD0Save" class="btn primary" type="button">Atualizar base</button>
         </div>
         <section id="googleAdsCaptureHistory" class="google-ads-capture-history" aria-label="Histórico de atividades e capturas"></section>
-        <div id="googleAdsGeographicReports"></div>
         <div id="googleAdsQuotaObservability"></div>
         <section class="google-ads-tracking-audit" aria-labelledby="googleAdsTrackingAuditTitle">
           <div class="google-ads-tracking-audit-heading"><div><h3 id="googleAdsTrackingAuditTitle">Cobertura do rastreamento de vendas por campanha</h3><p>Consulta somente de leitura às contas selecionadas e consome cota da API. Procura <code>utm_campaign={campaignid}</code> nas rotas ativas; não confirma chegada ao Track nem venda.</p></div><button id="googleAdsTrackingAuditRun" class="btn primary" type="button">Consultar cobertura</button></div>
@@ -427,9 +432,15 @@ export function mount({ root, onOpenSettings = () => {}, onOpenCampaignList = nu
   const d0SaveButton = $('#googleAdsD0Save');
   const d0ComparisonArea = $('#googleAdsD0ComparisonArea');
   mountGoogleAdsQuotaObservability({ root: $('#googleAdsQuotaObservability') });
-  mountGoogleAdsGeographicReportsView({ root: $('#googleAdsGeographicReports'), getSourceMode: getGoogleAdsSourceMode, getAutomaticEnabled: () => getGoogleAdsAutoUpdateStatus()?.enabled === true, getCampaignBatchSnapshot });
   const captureHistoryArea = $('#googleAdsCaptureHistory');
   let centralFinalUrls = new Map();
+  let historyFinalHostCache = null, historyFinalHostRead = null;
+  function refreshHistoryFinalHosts(){
+    if(historyFinalHostRead)return historyFinalHostRead;
+    historyFinalHostRead=readGoogleAdsFinalUrlHostCache().then(cache=>{historyFinalHostCache=cache;if(root.isConnected&&state.captureHistorySelectedId)renderCaptureHistory()}).catch(()=>{historyFinalHostCache=null}).finally(()=>{historyFinalHostRead=null});
+    return historyFinalHostRead;
+  }
+  void refreshHistoryFinalHosts();
   void googleAdsCentralFinalUrlIndex().then(index => { centralFinalUrls = index; renderCaptureHistory(); }).catch(() => {});
   const captureSnapshotRetentionArea = $('#googleAdsSnapshotRetentionArea');
   const queryDiagnosticsArea = $('#googleAdsQueryDiagnostics');
@@ -1667,20 +1678,6 @@ export function mount({ root, onOpenSettings = () => {}, onOpenCampaignList = nu
     return findGoogleAdsAutomaticPauseForChange(change, record, state.captureHistory);
   }
 
-  function captureHistoryShowsAlreadyPausedReasonChange(change) {
-    const fields = Array.isArray(change?.fields) ? change.fields : [];
-    const reasonField = fields.find(field => field?.key === 'primaryStatusReasons');
-    if (!reasonField) return false;
-    const containsPausedReason = value => {
-      const reasons = Array.isArray(value) ? value : String(value ?? '').split(/[;,|]/);
-      return reasons.some(reason => String(reason ?? '').trim().toUpperCase() === 'CAMPAIGN_PAUSED');
-    };
-    if (!containsPausedReason(reasonField.before) || !containsPausedReason(reasonField.after)) return false;
-    const campaignStatusField = fields.find(field => field?.key === 'campaignStatus');
-    return !campaignStatusField || [campaignStatusField.before, campaignStatusField.after]
-      .every(status => String(status ?? '').trim().toUpperCase() === 'PAUSED');
-  }
-
   function captureHistoryObservedPauseForChange(change, record) {
     return findGoogleAdsObservedPauseForChange(change, record, state.captureHistory);
   }
@@ -1819,21 +1816,52 @@ export function mount({ root, onOpenSettings = () => {}, onOpenCampaignList = nu
     return `<div class="google-ads-history-failure-info"><p class="google-ads-history-empty google-ads-history-failure">Falha na execução automática${businessDate ? ` para os dados de ${escapeHtml(businessDate)}` : ''}. ${escapeHtml(reason)} Nenhuma métrica parcial foi aplicada à base operacional.</p>${directoryChange}${lines || overflow ? `<ul class="google-ads-history-failure-list">${lines}${overflow}</ul>` : ''}<p class="google-ads-history-failure-footnote">O histórico guarda apenas o motivo classificado, códigos e IDs de diagnóstico; não guarda a resposta bruta da API nem credenciais.</p></div>`;
   }
 
-  const policySnapshots=new Map();
+  const policySnapshots=new Map(),removedPolicyAds=new Set(),policyBulkSelections=new Map();let policyBulkBusy=false;
+  let policyFirstObservationPromise=null;
+  function loadPolicyFirstObservations(client){
+    if(!policyFirstObservationPromise)policyFirstObservationPromise=client.getFirstObservations().catch(()=>{policyFirstObservationPromise=null;return null});
+    return policyFirstObservationPromise;
+  }
+  const policyRefreshes=new Set(),policyOpenStates=new Map();
+  const schedulePolicyHistoryRender = createHistoryRenderScheduler({ render: () => renderCaptureHistory(), isConnected: () => root.isConnected });
+  function refreshPolicySnapshot(id){
+    id=String(id||'');if(!id||policyRefreshes.has(id))return;
+    policyRefreshes.add(id);
+    import('./google-ads-policy-central.mjs?v=4').then(async module=>{const client=module.createPolicyCentral();const [results,reviews,firstObserved]=await Promise.all([client.getSnapshot(id),client.getReviews(),loadPolicyFirstObservations(client)]);const next={results,reviews,firstObserved},previous=policySnapshots.get(id);if(JSON.stringify(previous)!==JSON.stringify(next)){policySnapshots.set(id,next);schedulePolicyHistoryRender()}}).catch(()=>{}).finally(()=>policyRefreshes.delete(id));
+  }
   function loadPolicySnapshot(id){
     if(!id||policySnapshots.has(id))return;
     policySnapshots.set(id,{loading:true});
-    import('./google-ads-policy-central.mjs?v=2').then(async module=>{const client=module.createPolicyCentral();const [results,reviews]=await Promise.all([client.getSnapshot(String(id)),client.getReviews()]);policySnapshots.set(id,{results,reviews})}).catch(()=>policySnapshots.set(id,{error:true})).finally(()=>renderCaptureHistory());
+    import('./google-ads-policy-central.mjs?v=4').then(async module=>{const client=module.createPolicyCentral();const [results,reviews,firstObserved]=await Promise.all([client.getSnapshot(String(id)),client.getReviews(),loadPolicyFirstObservations(client)]);policySnapshots.set(id,{results,reviews,firstObserved})}).catch(()=>policySnapshots.set(id,{error:true})).finally(()=>schedulePolicyHistoryRender());
   }
   function renderPolicySnapshot(id){
     const saved=policySnapshots.get(id);if(!saved){loadPolicySnapshot(id);return '<p class="google-ads-history-empty">Consultando detalhes de reprovação salvos…</p>'}if(saved.loading)return '<p class="google-ads-history-empty">Consultando detalhes de reprovação salvos…</p>';
     if(saved.error)return '<p class="google-ads-history-empty">Não foi possível carregar os detalhes de reprovação da base central.</p>';
     if(!saved.results?.length)return '';
     const entries=policyReviewRows(saved.results,saved.reviews),pending=entries.filter(row=>!row.reviewedAtUtc).length;
-    const rows=entries.map((row,index)=>{const {item,ad,topic,reviewedAtUtc}=row,label=topic.topic==='DESTINATION_NOT_WORKING'?'Destino que não funciona':topic.topic,customerId=String(item.customerId||'').replace(/\D/g,''),accountLabel=escapeHtml(customerId.slice(-4)),accountLink=/^\d{10}$/.test(customerId)&&typeof onOpenCampaignList==='function'?`<a href="#" class="google-ads-history-campaign-link" data-google-ads-open-account="${escapeHtml(customerId)}" data-account-name="${escapeHtml(item.accountName||'')}">${accountLabel}</a>`:accountLabel;return `<tr><td>${escapeHtml(item.campaignName||item.campaignId)}</td><td>${accountLink}</td><td>${escapeHtml(label)}</td><td>Grupo ${escapeHtml(ad.adGroupId)} · anúncio ${escapeHtml(ad.adId)}</td><td>${escapeHtml(item.readAtUtc?captureHistoryTimestamp(item.readAtUtc):'—')}${item.status==='failed'?' · última consulta falhou':''}</td><td>${reviewedAtUtc?'Analisado':`<button type="button" class="btn google-ads-policy-review-button" data-policy-review="${index}">Marcar como analisado</button>`}</td></tr>`}).join('');
+    const selection=policyBulkSelections.get(String(id))||new Set();policyBulkSelections.set(String(id),selection);
+    const localCampaigns=getComparisonSnapshot()?.campaigns||[];
+    const rows=entries.map((row,index)=>{const {item,ad,topic,reviewedAtUtc}=row,key=policyAdKey(row),removed=removedPolicyAds.has([item.customerId,ad.adGroupId,ad.adId].join(':'));const matches=localCampaigns.filter(c=>String(c.google_ads_campaign_id||'')===String(item.campaignId||'')&&String(c.conta_id||'').replace(/\D/g,'')===String(item.customerId||'').replace(/\D/g,''));const campaign=matches.length===1?matches[0]:null,status=campaign?getOverviewCampaignStatus(campaign.id):null,campaignState=status==='ativa'?'Ativa':status==='pausada'?'Pausada':'Indisponível';const label=topic.topic==='DESTINATION_NOT_WORKING'?'Destino que não funciona':topic.topic,customerId=String(item.customerId||'').replace(/\D/g,''),accountLabel=escapeHtml(customerId.slice(-4)),accountLink=/^\d{10}$/.test(customerId)&&typeof onOpenCampaignList==='function'?`<a href="#" class="google-ads-history-campaign-link" data-google-ads-open-account="${escapeHtml(customerId)}" data-account-name="${escapeHtml(item.accountName||'')}">${accountLabel}</a>`:accountLabel;return `<tr><td><input type="checkbox" data-policy-select="${index}" aria-label="Selecionar anúncio ${escapeHtml(ad.adId)}" ${selection.has(key)?'checked':''} ${!key||removed||policyBulkBusy?'disabled':''}></td><td>${escapeHtml(item.campaignName||item.campaignId)}</td><td>${accountLink}</td><td title="Status salvo no Hub; pode não refletir alteração recente no Google Ads.">${escapeHtml(campaignState)}</td><td>${escapeHtml(label)}</td><td>Grupo ${escapeHtml(ad.adGroupId)} · anúncio ${escapeHtml(ad.adId)}</td><td title="Primeira ocorrência encontrada nas consultas salvas pelo Hub; a data da reprovação no Google pode ser anterior.">${escapeHtml(saved.firstObserved?.[row.key]?captureHistoryTimestamp(saved.firstObserved[row.key]):'—')}</td><td>${escapeHtml(item.readAtUtc?captureHistoryTimestamp(item.readAtUtc):'—')}${item.status==='failed'?' · última consulta falhou':''}</td><td>${reviewedAtUtc?'Analisado':`<button type="button" class="btn google-ads-policy-review-button" data-policy-review="${index}">Marcar como analisado</button>`}</td><td><button type="button" class="btn google-ads-policy-review-button" data-policy-remove="${index}" ${removedPolicyAds.has([item.customerId,ad.adGroupId,ad.adId].join(':'))?'disabled':''}>${removedPolicyAds.has([item.customerId,ad.adGroupId,ad.adId].join(':'))?'Removido':'Remover anúncio'}</button></td></tr>`}).join('');
     const unavailable=saved.results.filter(item=>item.status==='failed'||item.status==='pending'||!(item.ads||[]).some(ad=>(ad.topics||[]).length)).map(item=>`<p>${escapeHtml(item.campaignName||item.campaignId)} · ${item.status==='failed'?'Consulta falhou':item.status==='pending'?'Consulta pendente':'Detalhe não informado pelo Google'}</p>`).join('');
-    return `<details class="google-ads-policy-details" open><summary>Motivos de reprovação · ${integer(pending)} pendente(s)</summary>${rows?`<div class="google-ads-table-wrap"><table class="google-ads-table"><thead><tr><th>Campanha</th><th>Conta</th><th>Motivo</th><th>Anúncio</th><th>Consultado em</th><th>Análise</th></tr></thead><tbody>${rows}</tbody></table></div>`:''}${unavailable}</details>`;
+    return `<details class="google-ads-policy-details" ${policyOpenStates.get(String(id))===false?'':'open'}><summary>Motivos de reprovação · ${integer(pending)} pendente(s)</summary><p class="google-ads-history-empty">Primeiro recebido no Hub considera somente o histórico salvo disponível; a reprovação no Google pode ser anterior.</p>${rows?`<div class="google-ads-policy-bulk-actions"><button type="button" class="btn" data-policy-bulk-remove ${!selectedPolicyAds(entries,selection).length||policyBulkBusy?'disabled':''}>Remover anúncios selecionados (${selectedPolicyAds(entries,selection).length})</button></div><div class="google-ads-table-wrap"><table class="google-ads-table"><thead><tr><th><input type="checkbox" data-policy-select-all aria-label="Selecionar todos os anúncios" ${entries.some(row=>policyAdKey(row)&&!removedPolicyAds.has([row.item.customerId,row.ad.adGroupId,row.ad.adId].join(':')))&&entries.filter(row=>policyAdKey(row)&&!removedPolicyAds.has([row.item.customerId,row.ad.adGroupId,row.ad.adId].join(':'))).every(row=>selection.has(policyAdKey(row)))?'checked':''} ${policyBulkBusy?'disabled':''}></th><th>Campanha</th><th>Conta</th><th>Status da campanha</th><th>Motivo</th><th>Anúncio</th><th>Primeiro recebido no Hub</th><th>Consultado em</th><th>Análise</th><th>Ação</th></tr></thead><tbody>${rows}</tbody></table></div>`:''}${unavailable}</details>`;
   }
+  function renderCaptureReferenceDiagnostics(record) {
+    const snapshot = captureHistorySnapshot(record);
+    if (!snapshot || !Array.isArray(snapshot.accounts)) return '';
+    const baselines = Array.isArray(record.comparisonBaselines) ? record.comparisonBaselines : null;
+    const digits = value => String(value || '').replace(/\D/g, '');
+    const rows = snapshot.accounts.map(account => {
+      const customer = digits(account.customerId), manager = digits(account.managerCustomerId);
+      const reference = baselines?.find(item => digits(item.customerId) === customer && digits(item.managerCustomerId) === manager);
+      const name = String(account.accountName || `Conta ${customer.slice(-4) || 'não identificada'}`);
+      const status = !baselines ? 'Referências não disponíveis neste histórico'
+        : !reference ? 'Sem referência válida registrada para comparação'
+          : `Referência: ${reference.capturedAtUtc ? captureHistoryTimestamp(reference.capturedAtUtc) + ' (São Paulo)' : 'horário indisponível'} · dados de ${reference.referenceDate || 'data indisponível'}`;
+      return `<li><strong>${escapeHtml(name)} · ${escapeHtml(customer.slice(-4) || '—')}</strong> — ${escapeHtml(status)}</li>`;
+    }).join('');
+    return `<details class="google-ads-history-empty"><summary>Diagnóstico das referências por conta</summary><p>Referências registradas para a comparação desta captura. A existência de referência não garante que todas as campanhas ou métricas sejam comparáveis; dados não disponíveis não significam zero.</p><ul>${rows}</ul></details>`;
+  }
+
   function renderCaptureHistoryDetails(record) {
     if (record.eventType === 'clickbank_sale_detected') {
       const saleAt = captureHistoryTimestamp(record.saleOccurredAtUtc || record.completedAtUtc);
@@ -1854,9 +1882,19 @@ export function mount({ root, onOpenSettings = () => {}, onOpenCampaignList = nu
     }
     if (record.status === 'failed') return renderCaptureHistoryFailureDetails(record);
     const snapshotSummary = ['D0', 'D-1'].includes(record.periodType) ? renderCaptureHistoryMetricSummary(record) : '';
+    const referenceDiagnostics = ['D0', 'D-1'].includes(record.periodType) ? renderCaptureReferenceDiagnostics(record) : '';
     const policyDetails = ['D0', 'D-1'].includes(record.periodType) ? renderPolicySnapshot(record.id) : '';
     const pageLimit = state.captureHistoryPageLimits.get(record.id) || 20;
     const changes = Array.isArray(record.changes) ? record.changes : [];
+    const observedClicks = ['D0', 'D-1'].includes(record.periodType) ? observedClicksWithoutBaseline(record, captureHistorySnapshot(record)) : [];
+    let clickHistory = null;
+    try { clickHistory = getComparisonSnapshot(); } catch { /* A captura permanece visível mesmo sem histórico do Diário. */ }
+    const observedCards = observedClicks.map((campaign, index) => {
+      const name = String(campaign.campaignName || 'Campanha não identificada');
+      const canOpen = Boolean(campaign.campaignInternalId && campaign.campaignName && typeof onOpenCampaignDiary === 'function');
+      const firstClick = isConfirmedFirstCampaignClick(campaign, clickHistory);
+      return `<article class="google-ads-history-card has-clicks"><div class="google-ads-history-card-campaign"><span class="google-ads-history-card-badge">Cliques observados</span><strong>${escapeHtml(name)}</strong><small>${escapeHtml(campaign.date || '')} · ${escapeHtml(campaign.managerName || 'MCC não identificada')} · Conta: ${escapeHtml(String(campaign.customerId || '').replace(/\D/g, '').slice(-4) || '—')}</small></div><div class="google-ads-history-card-changes"><div class="google-ads-history-field"><strong>Cliques no dia até esta captura</strong><span>${integer(campaign.clicks)}</span></div><small>${firstClick ? 'Primeiro clique da campanha, conforme o histórico confirmado até esta captura. ' : ''}Sem captura anterior válida desta conta para a mesma data e período; não é possível calcular a variação. Cliques de outros dias constam no Diário.</small></div><div class="google-ads-history-card-actions"><button class="btn google-ads-history-diary-button" type="button" data-google-ads-history-observed-diary="${index}" ${canOpen ? '' : 'disabled title="Diário indisponível: campanha sem vínculo confirmado"'} aria-label="Abrir Diário de ${escapeHtml(name)}">Abrir Diário</button></div></article>`;
+    }).join('');
     const directoryChange = record.triggerReason === 'account_directory_change'
       ? `<p class="google-ads-history-empty">Execução disparada por ${integer(record.triggerAccountCount)} conta(s) nova(s) ou alterada(s); consultou ${integer(record.accountCount)} conta(s).</p>`
       : '';
@@ -1878,57 +1916,77 @@ export function mount({ root, onOpenSettings = () => {}, onOpenCampaignList = nu
         : missingBaselineCount
           ? `Sem captura válida anterior da mesma data e período para ${integer(missingBaselineCount)} conta/data(s); os totais atuais continuam no resumo acima.`
           : 'Consulta registrada sem campanhas comparáveis nesta execução.';
-      return `${snapshotSummary}${directoryChange}${baselineNote}<p class="google-ads-history-empty">${detail}</p><p class="google-ads-history-empty">O resumo mostra os totais observados no snapshot. A tabela de diferenças não é exibida quando não há alterações comparáveis; ausência de métrica não significa zero.</p>${policyDetails}`;
+      return `${snapshotSummary}${directoryChange}${baselineNote}${referenceDiagnostics}${observedCards ? `<div class="google-ads-history-cards">${observedCards}</div>` : ''}<p class="google-ads-history-empty">${detail}</p><p class="google-ads-history-empty">O resumo mostra os totais observados no snapshot. A lista de diferenças não é exibida quando não há alterações comparáveis; ausência de métrica não significa zero.</p>${policyDetails}`;
     }
-    const rows = changes.slice(0, pageLimit).map((change, index) => {
+    const orderedChanges = changes.map((change, index) => {
+      const fields = Array.isArray(change?.fields) ? change.fields : [];
+      const priority = fields.some(field => field?.key === 'clicks') ? 0 : fields.some(field => field?.key === 'impressions') ? 1 : 2;
+      return { change, index, priority };
+    }).sort((a, b) => a.priority - b.priority || a.index - b.index);
+    const rows = orderedChanges.slice(0, pageLimit).map(({change, index}) => {
       const fields = (change.fields || []).map(field => {
         const delta = captureHistoryDelta(field, change.currencyCode);
         return `<div class="google-ads-history-field"><strong>${escapeHtml(historyFieldLabels[field.key] || field.key)}</strong><span>${escapeHtml(captureHistoryValue(field.key, field.before, change.currencyCode))} <b aria-hidden="true">→</b> ${escapeHtml(captureHistoryValue(field.key, field.after, change.currencyCode))}${delta ? ` <em>(${escapeHtml(delta)})</em>` : ''}</span></div>`;
       }).join('');
-      const pauseTimingNote = captureHistoryShowsAlreadyPausedReasonChange(change)
-        ? '<small class="google-ads-history-pause-context">A campanha já aparecia pausada na captura de referência. Este registro mostra a mudança do motivo, mas não confirma que a pausa ocorreu na data do snapshot nem informa quando ela aconteceu.</small>'
-        : '';
       const customerId = String(change.customerId || '').replace(/\D/g, '');
       const campaignId = String(change.campaignId || '');
       const hasDayClicks = (change.fields || []).some(field => field.key === 'clicks' && Number(field.after) > 0);
       const campaignFinalUrl = campaignFinalUrls.get(`${customerId}:${campaignId}`) || centralFinalUrls.get(`${customerId}:${campaignId}`) || '';
+      const cachedHosts = campaignFinalUrl ? null : historyFinalHostResult(historyFinalHostCache, change);
       const campaignFinalUrlLabel = campaignFinalUrl
-        ? `<a class="google-ads-history-campaign-link" href="${escapeHtml(campaignFinalUrl)}" target="_blank" rel="noopener noreferrer" title="URL final da Pre-Sell registrada no Hub">${escapeHtml(campaignFinalUrl)}</a>`
-        : 'URL final não encontrada nos registros disponíveis';
+        ? `<a class="google-ads-history-campaign-link" href="${escapeHtml(hubTestUrl(campaignFinalUrl))}" target="_blank" rel="noopener noreferrer" title="URL final da Pre-Sell registrada no Hub">${escapeHtml(campaignFinalUrl)}</a>`
+        : cachedHosts.status === 'found'
+          ? `Domínio${cachedHosts.hosts.length === 1 ? '' : 's'} de anúncio ativo: ${cachedHosts.hosts.map(escapeHtml).join(' · ')} <span title="O cache contém somente o domínio, sem caminho ou parâmetros; a consulta contempla anúncios ativos.">(URL completa indisponível)</span>`
+          : cachedHosts.status === 'not_found'
+            ? 'URL completa indisponível · nenhum domínio encontrado nos anúncios ativos consultados.'
+            : cachedHosts.status === 'expired'
+              ? 'URL completa indisponível · cache de domínios vencido.'
+              : 'URL completa indisponível · cache de domínios não consultado ou indisponível.';
       const accountIdLabel = String(change.customerId || '').replace(/\D/g, '').slice(-4);
       const baselineLabel = change.baselineDate && change.baselineDate !== change.date
         ? `<small>Referência: dados de ${escapeHtml(change.baselineDate)}${change.baselineCapturedAtUtc ? ` · captura ${escapeHtml(captureHistoryTimestamp(change.baselineCapturedAtUtc))}` : ''}</small>`
         : '';
       const automaticPause = renderCaptureHistoryAutomaticPauseDetail(change, record);
       const reason = change.reason && !automaticPause ? `<small class="google-ads-history-event-reason">Motivo: ${escapeHtml(change.reason)}</small>` : '';
-      const hasSearchActivity = (change.fields || []).some(field => ['impressions', 'clicks'].includes(field.key) && Number(field.after) > 0);
       const managerCustomerId = String(change.managerCustomerId || '').replace(/\D/g, '');
       const campaignName = String(change.campaignName || '').trim();
-      const canOpenSearchTerms = hasSearchActivity && /^\d{10}$/.test(managerCustomerId) && /^\d{10}$/.test(customerId) && /^[1-9]\d{0,19}$/.test(campaignId) && campaignName;
-      const searchTermsButton = canOpenSearchTerms
-        ? `<button class="btn google-ads-history-search-terms-button" type="button" data-google-ads-history-search-terms="${index}" aria-label="Consultar termos de pesquisa de ${escapeHtml(campaignName)} para ontem e hoje" title="Consultar termos de pesquisa · ontem e hoje">Termos · ontem + hoje</button>`
-        : '';
+      const internalId = String(change.campaignInternalId || '').trim();
+      const canOpenDiary = Boolean(internalId && campaignName && typeof onOpenCampaignDiary === 'function');
+      const diaryButton = `<button class="btn google-ads-history-diary-button" type="button" data-google-ads-history-diary="${index}" ${canOpenDiary ? '' : 'disabled title="Diário indisponível: campanha sem vínculo confirmado"'} aria-label="Abrir Diário de ${escapeHtml(campaignName || 'campanha')}">Abrir Diário</button>`;
       const observedPauseButton = captureHistoryCanRecordObservedPause(change, record)
         ? `<button class="btn google-ads-history-search-terms-button google-ads-history-observed-pause-button" type="button" data-google-ads-record-observed-pause="${index}" aria-label="Registrar pausa relatada por snapshots de ${escapeHtml(campaignName)}" title="Registra no Diário e no histórico como pausa relatada; não confirma a origem na API">Registrar pausa relatada</button>`
         : '';
       const managerDisplayName = String(change.managerName || '').trim().replace(managerCustomerId, '').replace(/[\s·•:–—-]+$/, '').trim() || 'MCC não identificada';
       const accountLabel = `Conta: ${escapeHtml(accountIdLabel || '—')}${change.currencyCode ? ` · ${escapeHtml(change.currencyCode)}` : ''}`;
       const accountLink = /^\d{10}$/.test(customerId) && typeof onOpenCampaignList === 'function' ? `<a href="#" class="google-ads-history-campaign-link" data-google-ads-open-account="${escapeHtml(customerId)}" data-account-name="${escapeHtml(change.accountName || '')}">${accountLabel}</a>` : accountLabel;
-      return `<tr${hasDayClicks ? ' class="google-ads-history-row-has-clicks"' : ''}><td>${escapeHtml(change.date)}${baselineLabel}<small>${escapeHtml(managerDisplayName)}</small><small>${accountLink}</small></td><td><strong>${escapeHtml(campaignName || 'Campanha não identificada')}</strong><small>${campaignFinalUrlLabel}</small></td><td>${fields}${pauseTimingNote}${reason}${automaticPause}</td><td>${searchTermsButton}${observedPauseButton}</td></tr>`;
+      const badge = automaticPause ? 'Pausa automática' : (change.fields || []).length === 1 ? (historyFieldLabels[change.fields[0].key] || change.fields[0].key) : 'Alterações';
+      return `<article class="google-ads-history-card${hasDayClicks ? ' has-clicks' : ''}"><div class="google-ads-history-card-campaign"><span class="google-ads-history-card-badge${automaticPause ? ' is-pause' : ''}">${escapeHtml(badge)}</span><strong>${escapeHtml(campaignName || 'Campanha não identificada')}</strong><small>${escapeHtml(change.date)} · ${escapeHtml(managerDisplayName)} · ${accountLink}</small>${baselineLabel}<small>${campaignFinalUrlLabel}</small></div><div class="google-ads-history-card-changes">${fields}${reason}${automaticPause}</div><div class="google-ads-history-card-actions">${diaryButton}${observedPauseButton}</div></article>`;
+
     }).join('');
     const more = pageLimit < changes.length ? `<div class="google-ads-load-more-wrap"><button class="btn google-ads-load-more" type="button" data-google-ads-history-more="${escapeHtml(record.id)}">Carregar mais ${integer(Math.min(20, changes.length - pageLimit))} · ${integer(pageLimit)} de ${integer(changes.length)}</button></div>` : '';
-    return `${snapshotSummary}${directoryChange}${baselineNote}<div class="google-ads-table-wrap"><table class="google-ads-table google-ads-history-table"><thead><tr><th>Data · MCC / conta</th><th>Campanha</th><th>Campos alterados · anterior → atual</th><th>Ação</th></tr></thead><tbody>${rows}</tbody></table></div>${more}<p class="google-ads-history-empty">O resumo mostra impressões, cliques e custo acumulados no snapshot (ou subtotal quando a cobertura é parcial). A tabela lista somente campos diferentes da referência; por isso, cliques sem variação podem não aparecer como linha. A seta compara com o snapshot usado como referência e o valor entre parênteses é a variação, não o total histórico da campanha.</p>${policyDetails}`;
+    return `${snapshotSummary}${directoryChange}${baselineNote}${referenceDiagnostics}<div class="google-ads-history-cards">${observedCards}${rows}</div>${more}<p class="google-ads-history-empty">O resumo mostra impressões, cliques e custo acumulados no snapshot (ou subtotal quando a cobertura é parcial). Sem referência, cliques observados mostram o total da captura; nas demais linhas, a seta compara com a referência e o valor entre parênteses é a variação.</p>${policyDetails}`;
   }
 
   let reconciledCaptureHistoryCache = null;
+  const historyPerfEnabled = globalThis.HubOverviewPerformanceDiagnostics?.requested === true;
+  const historyPerfSamples = [];
+  let historyPerfOutput = null;
+  let historyFirstWithSnapshotsMs = null;
   function renderCaptureHistory() {
+    const perfStartedAt = historyPerfEnabled ? performance.now() : 0;
+    const perfCacheHit = reconciledCaptureHistoryCache !== null;
+    const perfStages = { clickIndicatorsMs: 0, cardsMs: 0, detailsMs: 0, domMs: 0 };
+    try {
+    const existingPolicy=captureHistoryArea.querySelector('.google-ads-policy-details');
+    const existingId=captureHistoryArea.querySelector('[data-google-ads-history-selected-details]')?.dataset.googleAdsHistorySelectedDetails;
+    if(existingPolicy&&existingId)policyOpenStates.set(String(existingId),existingPolicy.open);
     const historyStartedAt = performance.now();
     const reconciliationStartedAt = performance.now();
     const usedCache = reconciledCaptureHistoryCache !== null;
     const reconciledHistory = reconciledCaptureHistoryCache ?? (reconciledCaptureHistoryCache = globalThis.CampaignDatabase?.reconcileGoogleAdsCaptureHistoryComparisons?.(state.captureHistory, state.captureSnapshots, getApiCapturesSnapshot()) || state.captureHistory || []);
     const reconciliationMs = performance.now() - reconciliationStartedAt;
-    const records = [...reconciledHistory].filter(item => item && item.id && item.completedAtUtc).sort((a, b) => String(b.completedAtUtc).localeCompare(String(a.completedAtUtc)));
-    const visible = records.slice(0, state.captureHistoryDisplayLimit);
+    const records = [...reconciledHistory].filter(showCaptureHistoryRecord).sort((a, b) => String(b.completedAtUtc).localeCompare(String(a.completedAtUtc)));
+    const visible = records.filter(record => !hideRoutineD1Review(record, captureHistorySnapshotTotals(record)) || String(record.id) === String(state.captureHistorySelectedId || '')).slice(0, state.captureHistoryDisplayLimit);
     const currentUnreadIds = getUnreadCaptureHistoryIds();
     const unreadNotificationHistoryIds = new Set((Array.isArray(currentUnreadIds) ? currentUnreadIds : []).map(id => String(id || '')).filter(Boolean));
     const historyById = new Map((state.captureHistory || []).filter(item => item?.id).map(item => [String(item.id), item]));
@@ -1953,6 +2011,7 @@ export function mount({ root, onOpenSettings = () => {}, onOpenCampaignList = nu
       captureHistoryArea.innerHTML = '<div class="google-ads-history-empty">Ainda não há gravações registradas.</div>';
       return;
     }
+    const cardsStartedAt = historyPerfEnabled ? performance.now() : 0;
     const runs = visible.map(record => {
       const failed = record.status === 'failed';
       const campaignDelivery = record.eventType === 'campaign_delivery_started';
@@ -1993,36 +2052,68 @@ export function mount({ root, onOpenSettings = () => {}, onOpenCampaignList = nu
       const directoryChange = record.triggerReason === 'account_directory_change';
       const automaticD0 = record.executionMode === 'automatic' && record.periodType === 'D0';
       const saleEvent = record.eventType === 'clickbank_sale_detected';
-      const period = saleEvent ? 'Venda realizada' : campaignDelivery ? `Entrega iniciada · ${record.productName}` : record.eventType === 'automatic_pause' ? 'Pausa automática' : record.eventType === 'automatic_pause_observed' ? 'Pausa relatada por snapshots' : record.eventType === 'manual_pause' ? 'Ação manual' : failed ? `Falha · ${periodType}${review} · automática${directoryChange ? ' · contas novas/alteradas' : ''}` : automaticD0 ? `Atualização automática${review}${scope}${directoryChange ? ' · contas novas/alteradas' : ''}` : `${periodType}${review}${scope}${execution}${directoryChange ? ' · contas novas/alteradas' : ''}`;
+      const period = saleEvent ? 'Venda realizada' : campaignDelivery ? `Entrega iniciada · ${record.productName}` : record.eventType === 'automatic_pause' ? 'Pausa automática' : record.eventType === 'automatic_pause_observed' ? 'Pausa relatada por snapshots' : record.eventType === 'manual_pause' ? 'Ação manual' : failed ? `Falha · ${periodType}${review} · automática${directoryChange ? ' · contas novas/alteradas' : ''}` : automaticD0 ? `Atualização${review}${scope}${directoryChange ? ' · contas novas/alteradas' : ''}` : `${periodType}${review}${scope}${execution}${directoryChange ? ' · contas novas/alteradas' : ''}`;
       const timestamp = captureHistoryTimestamp(saleEvent ? record.saleOccurredAtUtc || record.completedAtUtc : record.completedAtUtc);
       const businessDate = record.periodType === 'D-1' ? captureHistoryBusinessDate(record.dateTo || record.dateFrom) : '';
       const directoryChangeLabel = directoryChange ? `${integer(record.triggerAccountCount)} conta(s) nova(s)/alterada(s) · ${integer(record.accountCount)} consultada(s)` : '';
       const saleCommission = record.commissionTotal == null ? 'comissão indisponível' : clickBankSaleCommission(record);
       const cardDiffLabel = saleEvent ? `${record.productName || 'Produto não identificado'} · ${saleCommission} · campanha não atribuída` : campaignDelivery ? diffLabel : [businessDate ? `Dados de ${businessDate}` : '', directoryChangeLabel, diffLabel].filter(Boolean).join(' · ');
+      const clickStartedAt = historyPerfEnabled ? performance.now() : 0;
       const snapshotClickDetails = captureHistorySnapshotClickDetails(record);
       const clickDelta = Number.isFinite(Number(snapshotClickDetails?.delta)) ? Number(snapshotClickDetails.delta) : null;
       const clickMagnitude = clickDelta == null ? 0 : Math.abs(clickDelta);
       const isCaptureRecord = !failed && !campaignDelivery && ['D0', 'D-1'].includes(record.periodType) && !['automatic_pause', 'automatic_pause_observed'].includes(record.eventType);
       const clickComparisonUnavailable = isCaptureRecord && !snapshotClickDetails;
-      const clickDescription = clickDelta == null ? (clickComparisonUnavailable ? 'Variação de cliques indisponível' : '') : (clickDelta === 0 ? 'Sem variação de cliques' : (clickDelta > 0 ? '+' : '−') + integer(clickMagnitude) + ' clique' + (clickMagnitude === 1 ? '' : 's')) + ' desde a captura válida anterior' + (snapshotClickDetails.partial ? ' · comparação parcial; ' + integer(snapshotClickDetails.completeAccounts) + '/' + integer(snapshotClickDetails.totalAccounts) + ' contas comparáveis' : '');
+      const observedClicks = isCaptureRecord ? observedClicksWithoutBaseline(record, captureHistorySnapshot(record)) : [];
+      const observedClickCount = observedClicks.length, observedIndicatorData = observedClickIndicator(observedClicks);
+      if (historyPerfEnabled) perfStages.clickIndicatorsMs += performance.now() - clickStartedAt;
+      const comparisonDescription = clickDelta == null ? (clickComparisonUnavailable ? 'Variação de cliques indisponível' : '') : (clickDelta === 0 ? 'Sem variação de cliques' : (clickDelta > 0 ? '+' : '−') + integer(clickMagnitude) + ' clique' + (clickMagnitude === 1 ? '' : 's')) + ' desde a captura válida anterior' + (snapshotClickDetails.increased && snapshotClickDetails.decreased ? ' · ' + integer(snapshotClickDetails.decreased) + ' clique(s) a menos em outras campanhas' : '') + (snapshotClickDetails.partial ? ' · comparação parcial; ' + integer(snapshotClickDetails.completeAccounts) + '/' + integer(snapshotClickDetails.totalAccounts) + ' contas comparáveis' : '');
+      const clickDescription = [comparisonDescription, observedClickCount ? `${integer(observedIndicatorData.total)} clique(s) acumulados em ${integer(observedClickCount)} campanha(s) sem referência anterior; não representam variação` : ''].filter(Boolean).join(' · ');
+      const clickCost = isCaptureRecord ? historyClickCost(changes) : { totals: [], missing: 0 };
+      const costLabel = clickCost.totals.map(item => moneyAmount(item.micros / 1_000_000, item.currency)).join(' · ');
+      const costTitle = 'Variação do custo nas campanhas com novos cliques desde a captura anterior' + (clickCost.missing ? ` · valor indisponível em ${integer(clickCost.missing)} campanha(s)` : '');
+      const costIndicator = costLabel ? `<span class="google-ads-history-click-cost" title="${escapeHtml(costTitle)}">${escapeHtml(costLabel)}${clickCost.missing ? '*' : ''}</span>` : '';
       const ariaLabel = `${saleEvent ? `Venda registrada de ${record.productName || 'produto não identificado'} em ${timestamp}` : campaignDelivery ? `Mostrar snapshot de entrega de ${record.productName || 'produto'} em ${timestamp}` : record.eventType === 'automatic_pause' ? `Mostrar registro de pausa automática confirmada em ${timestamp}` : record.eventType === 'automatic_pause_observed' ? `Mostrar pausa relatada por snapshots em ${timestamp}` : record.eventType === 'manual_pause' ? `Mostrar ação manual confirmada em ${timestamp}` : failed ? `Falha automática de ${periodType}${businessDate ? ` para os dados de ${businessDate}` : ''} em ${timestamp}` : `Mostrar diferenças de ${period}${businessDate ? ` para os dados de ${businessDate}` : ''} em ${timestamp}`}${clickDescription ? ` · ${clickDescription}` : ''}`;
       const clickDots = Array.from({ length: Math.min(5, clickMagnitude) }, () => '<span class="google-ads-history-click-dot"></span>').join('');
       const clickMinus = clickDelta < 0 ? '<span class="google-ads-history-click-minus">−</span>' : '';
       const clickPlus = clickMagnitude > 5 ? '<span class="google-ads-history-click-plus">+</span>' : '';
-      const clickIndicator = clickMagnitude > 0 ? `<span class="google-ads-history-click-indicator${clickDelta < 0 ? ' is-decrease' : ''}" title="${escapeHtml(clickDescription)}" aria-hidden="true">${clickMinus}${clickDots}${clickPlus}</span>` : clickComparisonUnavailable ? `<span class="google-ads-history-click-unavailable" title="${escapeHtml(clickDescription)}">Cliques indisponíveis</span>` : '';
+      const observedDots = Array.from({ length: observedIndicatorData.dots }, () => '<span class="google-ads-history-click-dot"></span>').join('');
+      const observedIndicator = observedIndicatorData.total ? `<span class="google-ads-history-click-indicator" title="${escapeHtml(clickDescription)}" aria-hidden="true">${observedDots}${observedIndicatorData.overflow ? '<span class="google-ads-history-click-plus">+</span>' : ''}</span>` : '';
+      const clickIndicator = (clickMagnitude > 0 ? `<span class="google-ads-history-click-indicator${clickDelta < 0 ? ' is-decrease' : ''}" title="${escapeHtml(clickDescription)}" aria-hidden="true">${clickMinus}${clickDots}${clickPlus}</span>` : clickComparisonUnavailable && !observedClickCount ? `<span class="google-ads-history-click-unavailable" title="${escapeHtml(clickDescription)}">Cliques indisponíveis</span>` : '') + observedIndicator;
       if(automaticD0)loadPolicySnapshot(String(record.id));
       const policy=policySnapshots.get(String(record.id)),policyCount=policy?.results?policyReviewRows(policy.results,policy.reviews).filter(row=>!row.reviewedAtUtc).length:0,policyIndicator=policyCount?`<span class="google-ads-history-policy-dot" title="${integer(policyCount)} motivo(s) de reprovação pendentes de análise" aria-label="${integer(policyCount)} motivo(s) de reprovação pendentes de análise"></span>`:'';
       const automaticPauseIndicator = record.eventType === 'automatic_pause' ? '<span class="google-ads-history-auto-pause-icon" aria-hidden="true"><svg viewBox="0 0 20 20" focusable="false"><rect x="4" y="2.5" width="4.5" height="15" rx="2.25"></rect><rect x="11.5" y="2.5" width="4.5" height="15" rx="2.25"></rect></svg></span>' : '';
-      return `<button class="google-ads-history-button${failed ? ' is-failed' : ''}${saleEvent ? ' is-sale' : ''}${record.eventType === 'automatic_pause_observed' ? ' is-observed' : ''}${isUnread ? ' is-unread' : ''}${isSelected ? ' is-selected' : ''}" type="button" data-google-ads-history-select="${escapeHtml(record.id)}" aria-pressed="${isSelected}" aria-label="${escapeHtml(ariaLabel+(policyCount?` · ${policyCount} motivos de reprovação pendentes de análise`:''))}"><span class="google-ads-history-button-title"><strong${campaignDelivery ? ` class="google-ads-history-operation-title" title="${escapeHtml(period)}"` : ''}>${escapeHtml(period)}</strong>${automaticPauseIndicator}${clickIndicator}${policyIndicator}</span><span class="google-ads-history-button-time">${escapeHtml(timestamp)}</span><span class="google-ads-history-button-diff">${escapeHtml(cardDiffLabel)}</span></button>`;
+      return `<button class="google-ads-history-button${failed ? ' is-failed' : ''}${saleEvent ? ' is-sale' : ''}${record.eventType === 'automatic_pause_observed' ? ' is-observed' : ''}${isUnread ? ' is-unread' : ''}${isSelected ? ' is-selected' : ''}" type="button" data-google-ads-history-select="${escapeHtml(record.id)}" aria-pressed="${isSelected}" aria-label="${escapeHtml(ariaLabel+(costLabel ? ` · ${costTitle}: ${costLabel}` : '')+(policyCount?` · ${policyCount} motivos de reprovação pendentes de análise`:''))}"><span class="google-ads-history-button-title"><strong${campaignDelivery ? ` class="google-ads-history-operation-title" title="${escapeHtml(period)}"` : ''}>${escapeHtml(period)}</strong>${automaticPauseIndicator}${clickIndicator}${policyIndicator}${costIndicator}</span><span class="google-ads-history-button-time">${escapeHtml(timestamp)}</span><span class="google-ads-history-button-diff">${escapeHtml(cardDiffLabel)}</span></button>`;
     }).join('');
+    if (historyPerfEnabled) perfStages.cardsMs = performance.now() - cardsStartedAt;
     const historyColumns = Math.min(6, visible.length);
     const selectedRecord = records.find(record => String(record.id) === String(state.captureHistorySelectedId));
     if (state.captureHistorySelectedId && !selectedRecord) state.captureHistorySelectedId = null;
+    const detailsStartedAt = historyPerfEnabled ? performance.now() : 0;
     const selectedDetails = selectedRecord
       ? `<div class="google-ads-history-selected" data-google-ads-history-selected-details="${escapeHtml(selectedRecord.id)}" aria-live="polite">${renderCaptureHistoryDetails(selectedRecord)}</div>`
       : '';
+    if (historyPerfEnabled) perfStages.detailsMs = performance.now() - detailsStartedAt;
+    const domStartedAt = historyPerfEnabled ? performance.now() : 0;
     captureHistoryArea.innerHTML = `<div class="google-ads-history-runs" style="--google-ads-history-columns:${historyColumns}">${runs}</div>${selectedDetails}`;
+    if (historyPerfEnabled && snapshots.length && historyFirstWithSnapshotsMs === null) historyFirstWithSnapshotsMs = performance.now();
+    if (historyPerfEnabled) perfStages.domMs = performance.now() - domStartedAt;
     globalThis.hubGoogleAdsLoadingDiagnostics = { ...(globalThis.hubGoogleAdsLoadingDiagnostics || {}), historico: { reconciliacaoMs: Math.round(reconciliationMs), montagemMs: Math.round(performance.now() - historyStartedAt), cacheUtilizado: usedCache } };
+    } finally {
+      if (historyPerfEnabled) {
+        historyPerfSamples.push({ atMs: Math.round(performance.now()), snapshotCount: state.captureSnapshots.length, durationMs: Math.round((performance.now() - perfStartedAt) * 10) / 10, cacheHit: perfCacheHit, stagesMs: Object.fromEntries(Object.entries(perfStages).map(([key, value]) => [key, Math.round(value * 10) / 10])) });
+        if (historyPerfSamples.length > 180) historyPerfSamples.shift();
+        if (!historyPerfOutput) {
+          const details = document.createElement('details');
+          const summary = document.createElement('summary');
+          summary.textContent = 'Diagnóstico temporário do histórico';
+          historyPerfOutput = document.createElement('pre');
+          details.append(summary, historyPerfOutput);
+          root.prepend(details);
+        }
+        historyPerfOutput.textContent = JSON.stringify({ format: 'hub-snapshots-history-performance-v1', base: globalThis.hubGoogleAdsLoadingDiagnostics?.base || null, snapshotCampaignSync: globalThis.hubGoogleAdsLoadingDiagnostics?.snapshotCampaignSync || null, cardsRecoveryDetails: globalThis.hubGoogleAdsLoadingDiagnostics?.cardsRecoveryDetails || [], startupTimeline: globalThis.hubGoogleAdsLoadingDiagnostics?.startupTimeline || {}, renderTimeline: globalThis.hubGoogleAdsLoadingDiagnostics?.renderTimeline || [], viewTimeline: globalThis.hubGoogleAdsLoadingDiagnostics?.viewTimeline || [], firstHistoryWithSnapshotsMs: historyFirstWithSnapshotsMs === null ? null : Math.round(historyFirstWithSnapshotsMs), samples: historyPerfSamples }, null, 2);
+      }
+    }
   }
 
   function refreshCaptureHistory(base) {
@@ -2048,7 +2139,7 @@ export function mount({ root, onOpenSettings = () => {}, onOpenCampaignList = nu
     state.captureHistorySelectedId = String(record.id);
     if (!['campaign_delivery_started', 'clickbank_sale_detected'].includes(record.eventType)) onCaptureHistoryOpened(String(record.id));
     renderCaptureHistory();
-    captureHistoryArea.querySelector('[data-google-ads-history-selected-details]')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     return true;
   }
 
@@ -2116,16 +2207,53 @@ export function mount({ root, onOpenSettings = () => {}, onOpenCampaignList = nu
     }
   });
 
+  captureHistoryArea.addEventListener('change',event=>{
+    const select=event.target.closest('[data-policy-select]'),all=event.target.closest('[data-policy-select-all]');if(!select&&!all)return;
+    const id=String(state.captureHistorySelectedId),saved=policySnapshots.get(id),rows=saved?.results?policyReviewRows(saved.results,saved.reviews):[],selection=policyBulkSelections.get(id)||new Set();policyBulkSelections.set(id,selection);
+    const eligible=row=>policyAdKey(row)&&!removedPolicyAds.has([row.item.customerId,row.ad.adGroupId,row.ad.adId].join(':'));
+    if(all){for(const row of rows)if(eligible(row)){const key=policyAdKey(row);if(all.checked)selection.add(key);else selection.delete(key)}}
+    else{const row=rows[Number(select.dataset.policySelect)];if(row&&eligible(row)){const key=policyAdKey(row);if(select.checked)selection.add(key);else selection.delete(key)}}
+    renderCaptureHistory();
+  });
   captureHistoryArea.addEventListener('click', event => {
+    const bulkButton=event.target.closest('[data-policy-bulk-remove]');
+    if(bulkButton){
+      if(policyBulkBusy)return;const snapshotId=String(state.captureHistorySelectedId),saved=policySnapshots.get(snapshotId),rows=saved?.results?policyReviewRows(saved.results,saved.reviews):[],selection=policyBulkSelections.get(snapshotId)||new Set(),items=selectedPolicyAds(rows,selection).filter(item=>!removedPolicyAds.has([item.identity.customerId,item.identity.adGroupId,item.identity.adId].join(':')));if(!items.length)return;
+      const dialog=document.createElement('dialog');dialog.className='google-ads-auto-update-dialog';
+      dialog.innerHTML=`<div class="google-ads-auto-update-dialog-content"><h2>Remover anúncios selecionados</h2><p>A remoção é definitiva. Serão removidos ${items.length} anúncio(s), com uma confirmação para cada resultado. A execução será interrompida se houver falha ou resultado incerto.</p><ul>${items.map(item=>`<li>${escapeHtml(item.campaignName)} · conta ${escapeHtml(item.identity.customerId)} · grupo ${escapeHtml(item.identity.adGroupId)} · anúncio ${escapeHtml(item.identity.adId)}</li>`).join('')}</ul><p role="status" aria-live="polite"></p><div class="google-ads-auto-update-dialog-actions"><button type="button" class="btn" data-cancel>Cancelar</button><button type="button" class="btn primary" data-confirm>Confirmar remoção</button></div></div>`;
+      document.body.append(dialog);const cancel=dialog.querySelector('[data-cancel]'),confirm=dialog.querySelector('[data-confirm]'),status=dialog.querySelector('[role="status"]');const preventCancel=e=>e.preventDefault();dialog.addEventListener('close',()=>dialog.remove(),{once:true});cancel.addEventListener('click',()=>dialog.close());
+      confirm.addEventListener('click',async()=>{if(policyBulkBusy)return;policyBulkBusy=true;confirm.disabled=true;cancel.disabled=true;dialog.addEventListener('cancel',preventCancel);try{
+        const [service,central]=await Promise.all([import('./google-ads-campaign-actions-service.mjs?v=14'),import('./google-ads-policy-central.mjs?v=4')]);const client=central.createPolicyCentral();
+        const outcome=await removePolicyAdsSequentially({items,remove:async identity=>{await service.removeGoogleAdsPolicyAd(identity);removedPolicyAds.add([identity.customerId,identity.adGroupId,identity.adId].join(':'));selection.delete(JSON.stringify(Object.values(identity)))},markReviewed:async identity=>{saved.reviews=await client.markAdReviewed(snapshotId,identity)},onProgress:({item,status:stage,results})=>{status.textContent=`${stage==='removido'?'Confirmado':'Processando'} ${stage==='removido'?results.length:results.length+1} de ${items.length}: ${item.campaignName}…`}});
+        const removed=outcome.results.filter(result=>result.status==='removido').length,partial=outcome.results.find(result=>result.status!=='removido');status.textContent=partial?`${removed} anúncio(s) removido(s) e analisado(s). ${partial.status==='registro_pendente'?'Anúncio removido, mas análise não registrada.':'Remoção não confirmada; confira o anúncio no Google Ads antes de repetir.'} ${outcome.notRun.length} não enviado(s). ${partial.message}`:`Remoção concluída: ${removed} anúncio(s) removido(s) e analisado(s).`;
+        document.dispatchEvent(new CustomEvent('google-ads-policy-review-updated',{detail:{snapshotId}}));
+      }catch(error){status.textContent=`Não foi possível concluir o lote. Confira os resultados antes de repetir. ${String(error?.message||'')}`}finally{policyBulkBusy=false;confirm.remove();cancel.disabled=false;cancel.textContent='Fechar';dialog.removeEventListener('cancel',preventCancel);renderCaptureHistory()}});
+      dialog.showModal();return;
+    }
+    const removeButton=event.target.closest('[data-policy-remove]');
+    if(removeButton){
+      const saved=policySnapshots.get(String(state.captureHistorySelectedId)),rows=saved?.results?policyReviewRows(saved.results,saved.reviews):[],row=rows[Number(removeButton.dataset.policyRemove)];
+      if(!row)return;
+      const {item,ad}=row,manager=String(item.managerCustomerId||''),customer=String(item.customerId||''),campaign=String(item.campaignId||''),group=String(ad.adGroupId||''),adId=String(ad.adId||'');
+      if(!/^\d{10}$/.test(manager)||!/^\d{10}$/.test(customer)||![campaign,group,adId].every(id=>/^[1-9]\d{0,19}$/.test(id))){void globalThis.HubDialogs.alert('A MCC, conta ou anúncio não têm identificadores suficientes para remoção segura.');return}
+      const reasons=[...new Set(rows.filter(other=>String(other.item.customerId)===customer&&String(other.item.campaignId)===campaign&&String(other.ad.adGroupId)===group&&String(other.ad.adId)===adId).map(other=>other.topic.topic))];
+      const dialog=document.createElement('dialog');dialog.className='google-ads-auto-update-dialog';
+      dialog.innerHTML=`<div class="google-ads-auto-update-dialog-content"><h2>Remover anúncio</h2><p>A remoção é definitiva para este anúncio e afeta todos os motivos vinculados a ele.</p><p><strong>Campanha:</strong> ${escapeHtml(item.campaignName||campaign)}<br><strong>Conta:</strong> ${escapeHtml(customer)} · <strong>Grupo:</strong> ${escapeHtml(group)} · <strong>Anúncio:</strong> ${escapeHtml(adId)}</p><p><strong>Motivos nesta captura:</strong> ${reasons.map(escapeHtml).join(', ')}</p><p role="status" aria-live="polite"></p><div class="google-ads-auto-update-dialog-actions"><button type="button" class="btn" data-cancel>Cancelar</button><button type="button" class="btn primary" data-confirm>Remover anúncio</button></div></div>`;
+      document.body.append(dialog);const cancel=dialog.querySelector('[data-cancel]'),confirm=dialog.querySelector('[data-confirm]'),status=dialog.querySelector('[role="status"]');
+      dialog.addEventListener('close',()=>dialog.remove(),{once:true});cancel.addEventListener('click',()=>dialog.close());
+      confirm.addEventListener('click',async()=>{confirm.disabled=true;cancel.disabled=true;dialog.addEventListener('cancel',preventCancel);status.textContent='Solicitando remoção e verificando no Google Ads…';try{const service=await import('./google-ads-campaign-actions-service.mjs?v=14');await service.removeGoogleAdsPolicyAd({managerCustomerId:manager,customerId:customer,campaignId:campaign,adGroupId:group,adId});removedPolicyAds.add([customer,group,adId].join(':'));status.textContent='Remoção confirmada. Registrando análise…';try{const central=await import('./google-ads-policy-central.mjs?v=3');saved.reviews=await central.createPolicyCentral().markAdReviewed(String(state.captureHistorySelectedId),{managerCustomerId:manager,customerId:customer,campaignId:campaign,adGroupId:group,adId});document.dispatchEvent(new CustomEvent('google-ads-policy-review-updated',{detail:{snapshotId:state.captureHistorySelectedId}}));dialog.close();renderCaptureHistory()}catch(markError){status.textContent='Anúncio removido, mas não foi possível marcar os motivos como analisados. Use Marcar como analisado nas linhas correspondentes.';cancel.disabled=false;cancel.textContent='Fechar';dialog.removeEventListener('cancel',preventCancel);renderCaptureHistory()}}catch(error){status.textContent='Não foi possível confirmar a remoção. Confira o anúncio no Google Ads antes de repetir. '+String(error?.message||'');confirm.disabled=true;cancel.disabled=false;cancel.textContent='Fechar';dialog.removeEventListener('cancel',preventCancel)}});
+      function preventCancel(e){e.preventDefault()}
+      dialog.showModal();return;
+    }
     const reviewButton=event.target.closest('[data-policy-review]');
-    if(reviewButton){const id=state.captureHistorySelectedId,saved=policySnapshots.get(id),row=saved?.results?policyReviewRows(saved.results,saved.reviews)[Number(reviewButton.dataset.policyReview)]:null;if(!row||row.reviewedAtUtc)return;reviewButton.disabled=true;import('./google-ads-policy-central.mjs?v=2').then(module=>module.createPolicyCentral().markReviewed(String(id),row.key)).then(reviews=>{saved.reviews=reviews;document.dispatchEvent(new CustomEvent('google-ads-policy-review-updated',{detail:{snapshotId:id}}));if(typeof BroadcastChannel!=='undefined'){const channel=new BroadcastChannel('painel-campanhas');channel.postMessage({type:'google-ads-policy-review-updated',snapshotId:id});channel.close()}renderCaptureHistory()}).catch(()=>{reviewButton.disabled=false;window.alert('Não foi possível salvar a análise na base central.')});return}
+    if(reviewButton){const id=state.captureHistorySelectedId,saved=policySnapshots.get(id),row=saved?.results?policyReviewRows(saved.results,saved.reviews)[Number(reviewButton.dataset.policyReview)]:null;if(!row||row.reviewedAtUtc)return;reviewButton.disabled=true;import('./google-ads-policy-central.mjs?v=4').then(module=>module.createPolicyCentral().markReviewed(String(id),row.key)).then(reviews=>{saved.reviews=reviews;document.dispatchEvent(new CustomEvent('google-ads-policy-review-updated',{detail:{snapshotId:id}}));if(typeof BroadcastChannel!=='undefined'){const channel=new BroadcastChannel('painel-campanhas');channel.postMessage({type:'google-ads-policy-review-updated',snapshotId:id});channel.close()}renderCaptureHistory()}).catch(()=>{reviewButton.disabled=false;void globalThis.HubDialogs.alert('Não foi possível salvar a análise na base central.')});return}
     const accountLink = event.target.closest('[data-google-ads-open-account]');
     if (accountLink) {
       event.preventDefault();
       const customerId=accountLink.dataset.googleAdsOpenAccount;
       const captures=typeof getApiCapturesSnapshot==='function'?getApiCapturesSnapshot():[];
       const accountName=accountLink.dataset.accountName||(Array.isArray(captures)?[...captures].reverse().find(item=>String(item?.customerId||'').replace(/\D/g,'')===customerId&&item?.accountName)?.accountName:'')||'';
-      Promise.resolve(onOpenCampaignList({customerId,accountName})).catch(error => { window.alert(String(error?.message || 'Não foi possível abrir a lista de campanhas.')); });
+      Promise.resolve(onOpenCampaignList({customerId,accountName})).catch(error => { void globalThis.HubDialogs.alert(String(error?.message || 'Não foi possível abrir a lista de campanhas.')); });
       return;
     }
     const select = event.target.closest('[data-google-ads-history-select]');
@@ -2141,20 +2269,21 @@ export function mount({ root, onOpenSettings = () => {}, onOpenCampaignList = nu
       renderCaptureHistory();
       return;
     }
-    const searchTermsButton = event.target.closest('[data-google-ads-history-search-terms]');
-    if (searchTermsButton) {
+    const observedDiary = event.target.closest('[data-google-ads-history-observed-diary]');
+    if (observedDiary) {
+      const record = (reconciledCaptureHistoryCache || state.captureHistory).find(item => item.id === state.captureHistorySelectedId);
+      const index = Number(observedDiary.dataset.googleAdsHistoryObservedDiary);
+      const campaign = Number.isInteger(index) && index >= 0 ? observedClicksWithoutBaseline(record, captureHistorySnapshot(record))[index] : null;
+      if (campaign?.campaignInternalId && campaign.campaignName && typeof onOpenCampaignDiary === 'function') onOpenCampaignDiary({campaignInternalId:campaign.campaignInternalId,campaignName:campaign.campaignName});
+      return;
+    }
+    const diaryButton = event.target.closest('[data-google-ads-history-diary]');
+    if (diaryButton) {
       const record = (reconciledCaptureHistoryCache || state.captureHistory).find(item => item.id === state.captureHistorySelectedId)
         || state.captureHistory.find(item => item.id === state.captureHistorySelectedId);
-      const changeIndex = Number(searchTermsButton.dataset.googleAdsHistorySearchTerms);
-      const change = Number.isInteger(changeIndex) && changeIndex >= 0 ? record?.changes?.[changeIndex] : null;
-      if (!change) return;
-      document.dispatchEvent(new CustomEvent('google-ads-history-search-terms', { detail: {
-        managerCustomerId: change.managerCustomerId,
-        customerId: change.customerId,
-        campaignId: change.campaignId,
-        campaignName: change.campaignName,
-        autoQuery: true,
-      } }));
+      const index = Number(diaryButton.dataset.googleAdsHistoryDiary);
+      const change = Number.isInteger(index) && index >= 0 ? record?.changes?.[index] : null;
+      if (change && typeof onOpenCampaignDiary === 'function') onOpenCampaignDiary({campaignInternalId:change.campaignInternalId,campaignName:change.campaignName});
       return;
     }
     const observedPauseButton = event.target.closest('[data-google-ads-record-observed-pause]');
@@ -2202,9 +2331,9 @@ export function mount({ root, onOpenSettings = () => {}, onOpenCampaignList = nu
     const record = state.captureHistory.find(item => item.id === recordId);
     if (record && state.captureHistorySelectedId === recordId) renderCaptureHistory();
   });
-  document.addEventListener('google-ads-policy-snapshot-updated',event=>{const id=String(event.detail?.snapshotId||'');policySnapshots.delete(id);if(id){loadPolicySnapshot(id);renderCaptureHistory()}});
-  document.addEventListener('google-ads-policy-review-updated',()=>{policySnapshots.clear();renderCaptureHistory()});
-  window.addEventListener('focus',()=>{policySnapshots.clear();renderCaptureHistory()});
+  document.addEventListener('google-ads-policy-snapshot-updated',event=>{policyFirstObservationPromise=null;const id=String(event.detail?.snapshotId||'');if(id)refreshPolicySnapshot(id)});
+  document.addEventListener('google-ads-policy-review-updated',()=>{for(const id of policySnapshots.keys())refreshPolicySnapshot(id)});
+  window.addEventListener('focus',()=>{for(const id of policySnapshots.keys())refreshPolicySnapshot(id);if(root.isConnected&&state.captureHistorySelectedId)void refreshHistoryFinalHosts()});
 
   root.addEventListener('change', event => {
     const historyLimitInput = event.target.closest('#googleAdsCaptureHistoryDisplayLimit');
@@ -3274,7 +3403,9 @@ export function mount({ root, onOpenSettings = () => {}, onOpenCampaignList = nu
   document.addEventListener('google-ads-capture-history-updated', event => {
     if (!root.isConnected || !Array.isArray(event.detail?.history)) return;
     refreshCaptureHistory({ google_ads_api_change_history: event.detail.history });
+    void refreshHistoryFinalHosts();
   });
+  window.addEventListener('google-ads-final-url-host-cache-updated', () => { if (root.isConnected) void refreshHistoryFinalHosts(); });
   window.addEventListener('storage', event => {
     if (!root.isConnected || event.key !== 'hub:campaign-delivery:records:v1') return;
     refreshCaptureHistory();

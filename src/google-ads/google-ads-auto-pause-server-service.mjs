@@ -1,5 +1,6 @@
 import { readTrackingHubToken } from '../tracking/tracking-token-storage.mjs?v=2';
 import { readGoogleAdsCaptureSnapshotRetention } from './google-ads-capture-snapshot-retention.mjs?v=1';
+import { cleanConfirmedAutoPauseCache } from './google-ads-auto-pause-cache-cleanup.mjs?v=1';
 
 export const GOOGLE_ADS_AUTO_PAUSE_SERVER_ENDPOINT = 'https://track.travenzo.shop/google-ads-auto-pause.php';
 export const GOOGLE_ADS_AUTO_PAUSE_SERVER_REVISION_KEY = 'hub:google-ads:auto-pause-server-policy-revision:v1';
@@ -39,11 +40,13 @@ function buildEvaluationInputs(snapshot, database, storage, remainingValues = ne
     || typeof globalThis.CampaignDatabase?.campaignTotalsMap !== 'function'
     || typeof globalThis.CampaignDatabase?.consecutiveZeroImpressionDays !== 'function') return null;
   const sourceId = String(snapshot?.id || '');
-  let cached = {};
+  let cached = {}, originalCache;
   try {
-    const saved = JSON.parse(storage?.getItem(GOOGLE_ADS_AUTO_PAUSE_SERVER_EVALUATION_INPUTS_KEY) || '{}');
-    if (saved && typeof saved === 'object' && !Array.isArray(saved)) cached = saved;
-  } catch { /* Recalcula se o cache estiver indisponível ou inválido. */ }
+    originalCache = storage?.getItem(GOOGLE_ADS_AUTO_PAUSE_SERVER_EVALUATION_INPUTS_KEY) ?? null;
+    const saved = JSON.parse(originalCache || '{}');
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw new Error('cache inválido');
+    cached = saved;
+  } catch { throw new Error('Não foi possível ler os dados de avaliação existentes; os registros foram preservados.'); }
   if (cached[sourceId]?.version === 2 && Array.isArray(cached[sourceId]?.campaigns)) return cached[sourceId];
   const campaignById = new Map(database.campanhas.map(campaign => [String(campaign.id), campaign]));
   const totalsById = globalThis.CampaignDatabase.campaignTotalsMap(database, true);
@@ -84,14 +87,10 @@ function buildEvaluationInputs(snapshot, database, storage, remainingValues = ne
   const result = { version: 2, generatedAtUtc: new Date(snapshot.completedAtUtc).toISOString(), campaigns };
   delete cached[sourceId];
   cached[sourceId] = result;
-  let entries = Object.entries(cached).slice(-20);
-  let serialized = JSON.stringify(Object.fromEntries(entries));
-  while (entries.length > 1 && serialized.length > 1_500_000) {
-    entries.shift();
-    serialized = JSON.stringify(Object.fromEntries(entries));
-  }
+  const serialized = JSON.stringify(cached);
   try {
     if (typeof storage?.setItem !== 'function') throw new Error('armazenamento local indisponível');
+    if ((storage.getItem(GOOGLE_ADS_AUTO_PAUSE_SERVER_EVALUATION_INPUTS_KEY) ?? null) !== originalCache) throw new Error('os dados mudaram durante a preparação');
     storage.setItem(GOOGLE_ADS_AUTO_PAUSE_SERVER_EVALUATION_INPUTS_KEY, serialized);
     const saved = JSON.parse(storage.getItem(GOOGLE_ADS_AUTO_PAUSE_SERVER_EVALUATION_INPUTS_KEY) || '{}');
     if (JSON.stringify(saved?.[sourceId]) !== JSON.stringify(result)) throw new Error('não foi possível confirmar o cache dos dados da avaliação');
@@ -208,12 +207,13 @@ function serverSnapshotId(snapshotId, storage, cryptoApi) {
   let ids = {};
   try {
     const parsed = JSON.parse(storage?.getItem(GOOGLE_ADS_AUTO_PAUSE_SERVER_SNAPSHOT_IDS_KEY) || '{}');
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ids = parsed;
-  } catch { /* Recria o mapa se a preferência estiver inválida. */ }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || Object.values(parsed).some(value => !validUuid(value))) throw new Error('mapa inválido');
+    ids = parsed;
+  } catch { throw new Error('Não foi possível ler os IDs locais das capturas; os registros foram preservados.'); }
   if (validUuid(ids[source])) return ids[source];
   const mapped = makeUuid(cryptoApi);
   ids[source] = mapped;
-  const entries = Object.entries(ids).filter(([, value]) => validUuid(value)).slice(-200);
+  const entries = Object.entries(ids);
   try {
     if (typeof storage?.setItem !== 'function') throw new Error('armazenamento local indisponível');
     storage.setItem(GOOGLE_ADS_AUTO_PAUSE_SERVER_SNAPSHOT_IDS_KEY, JSON.stringify(Object.fromEntries(entries)));
@@ -310,19 +310,32 @@ export async function publishPendingGoogleAdsAutoPauseServerSnapshots(snapshots 
   const eligible = source.filter(item => item?.scope === 'ALL' && Array.isArray(item?.accounts) && item.accounts.length
     && Number(item.accountCount) === item.accounts.length
     && item.accounts.every(account => account?.scope === 'ALL' && account.queryComplete === true && account.configurationComplete === true));
-  let received = [];
-  try {
-    const saved = JSON.parse(storage?.getItem(GOOGLE_ADS_AUTO_PAUSE_SERVER_RECEIVED_SNAPSHOTS_KEY) || '[]');
-    if (Array.isArray(saved)) received = saved.filter(item => typeof item === 'string');
-  } catch { /* O servidor ainda protege reenvios idempotentes pelo ID e hash. */ }
+  function readReceived() {
+    const raw = storage?.getItem(GOOGLE_ADS_AUTO_PAUSE_SERVER_RECEIVED_SNAPSHOTS_KEY);
+    const saved = JSON.parse(raw || '[]');
+    if (!Array.isArray(saved) || saved.some(item => typeof item !== 'string' || !item.trim())) throw new Error('As confirmações locais são inválidas.');
+    return saved;
+  }
+  let received;
+  try { received = readReceived(); }
+  catch { return { ok:false, attempted:0, sent:0, pending:eligible.length, deferredIncomplete:source.length-eligible.length, error:'Não foi possível ler as confirmações locais; os dados foram preservados.' }; }
   const receivedSet = new Set(received), pending = eligible.filter(item => !receivedSet.has(String(item.id || '')));
+  // Do not modify the cache ahead of a pending upload; failed retries keep their input.
+  if (!pending.length) {
+    try { cleanConfirmedAutoPauseCache(storage, {now: options.cacheRetentionNow ?? Date.now()}); } catch { /* Keep all records on uncertainty. */ }
+  }
   let sent = 0, lastError = '';
   for (const snapshot of pending) {
     try {
       await publishGoogleAdsAutoPauseServerSnapshot(snapshot, options);
+      const current = readReceived();
+      const updated = [...new Set([...current, String(snapshot.id)])];
+      if (typeof storage?.setItem !== 'function') throw new Error('Armazenamento local indisponível para confirmar o recebimento.');
+      storage.setItem(GOOGLE_ADS_AUTO_PAUSE_SERVER_RECEIVED_SNAPSHOTS_KEY, JSON.stringify(updated));
+      if (!readReceived().includes(String(snapshot.id))) throw new Error('Não foi possível confirmar o recebimento local.');
       receivedSet.add(String(snapshot.id)); sent++;
-      try { storage?.setItem(GOOGLE_ADS_AUTO_PAUSE_SERVER_RECEIVED_SNAPSHOTS_KEY, JSON.stringify([...receivedSet].slice(-200))); }
-      catch { /* A próxima captura pode reenviar; o endpoint trata duplicidade. */ }
+      // A retenção é oportunista: falhas não alteram nem invalidam o envio confirmado.
+      try { cleanConfirmedAutoPauseCache(storage, {now: options.cacheRetentionNow ?? Date.now()}); } catch { /* Preserva o cache e tenta novamente após outra confirmação. */ }
     } catch (error) {
       lastError = String(error?.message || 'Falha ao enviar snapshot ao servidor.').slice(0, 240);
       break;

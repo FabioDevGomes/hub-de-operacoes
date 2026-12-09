@@ -1,3 +1,4 @@
+import {hubTestUrl} from '../tracking/presell-test-url.mjs?v=1';
 import {
   GOOGLE_ADS_PRESELL_HANDOFF_ACK_KEY,
   GOOGLE_ADS_PRESELL_HANDOFF_JOB_QUERY_PARAM,
@@ -8,7 +9,10 @@ import {
   googleAdsPresellCampaignHandoffFingerprint,
   readGoogleAdsPresellCampaignHandoffAcknowledgement,
   writeGoogleAdsPresellCampaignHandoff,
-} from '../google-ads/google-ads-presell-campaign-handoff.mjs?v=4';
+} from '../google-ads/google-ads-presell-campaign-handoff.mjs?v=6';
+import {listAgentReviews} from './presell-agent-review.mjs';
+import {orderAgentReviewVersions} from './presell-agent-progress.mjs?v=2';
+import {readAgentSelection} from './presell-agent-selection.mjs';
 import {refreshHostingerSitesDirectory} from '../hostinger/hostinger-sites-directory-service.mjs?v=1';
 
 const JOBS_KEY='hub:presell-deploy-jobs:v1';
@@ -18,6 +22,7 @@ const VALID_PREFIX=/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const plans=new Map();
 let mountedRoot=null;
 let mountedDraftGetter=()=>null;
+let mountedDeliveryGetter=()=>null;
 let activeDeployModalOpener=null;
 const CURRENT_DRAFT_ID='__current_presell_draft__';
 
@@ -32,7 +37,7 @@ function writeJobs(jobs,storage=globalThis.localStorage){
   try{storage.setItem(JOBS_KEY,JSON.stringify(jobs));globalThis.dispatchEvent?.(new CustomEvent(JOBS_EVENT));return true}catch{return false}
 }
 function notify(storage){
-  if(mountedRoot)renderRequiredAction(mountedRoot,readJobs(storage),mountedDraftGetter());
+  if(mountedRoot)renderRequiredAction(mountedRoot,readJobs(storage),mountedDraftGetter(),mountedDeliveryGetter(),storage);
 }
 
 function isTargetSuperseded(target){return target?.status==='superseded'||target?.deploymentState==='superseded'}
@@ -123,6 +128,15 @@ function updateJob(jobId,mutator,storage){
   writeJobs(jobs,storage);notify(storage);return jobs;
 }
 
+export function copyReviewConfirmedForJob(jobId, {storage=globalThis.localStorage}={}) {
+  return readJobs(storage).find(job=>job.id===String(jobId||''))?.copyReviewConfirmed===true;
+}
+export function setCopyReviewConfirmedForJob(jobId, checked, {storage=globalThis.localStorage, now=()=>new Date().toISOString()}={}) {
+  const id=String(jobId||'');
+  if(!readJobs(storage).some(job=>job.id===id)) return false;
+  updateJob(id,job=>({...job,copyReviewConfirmed:checked===true,copyReviewedAtUtc:checked===true?now():null}),storage);
+  return copyReviewConfirmedForJob(id,{storage})===(checked===true);
+}
 export function confirmManualDeployVerification(jobId,targetId,{storage=globalThis.localStorage,confirmedAtUtc=new Date().toISOString()}={}){
   const jobs=readJobs(storage),jobIndex=jobs.findIndex(job=>job.id===String(jobId||''));
   if(jobIndex<0)return false;
@@ -159,7 +173,7 @@ function hasUnconfirmedRemoteOutcome(target){
   const latest=Array.isArray(target?.deploymentHistory)?target.deploymentHistory.at(-1):null;
   return latest?.remoteState==='unknown'||/falha de comunicação|resposta de rede indisponível|sem resposta HTTP/i.test(String(latest?.error||target?.error||''));
 }
-function isJobComplete(job){return Array.isArray(job?.targets)&&job.targets.length>0&&job.targets.every(isTargetPublished)}
+function isJobComplete(job){return Array.isArray(job?.targets)&&job.targets.length>0&&job.targets.every(target=>isTargetPublished(target)||isTargetManuallyVerified(target))}
 function isJobSuperseded(job){return Array.isArray(job?.targets)&&job.targets.length>0&&job.targets.every(isTargetSuperseded)}
 function pendingJobs(jobs){return (Array.isArray(jobs)?jobs:[]).filter(job=>Array.isArray(job.targets)&&job.targets.some(target=>!isTargetResolved(target)))}
 export function countPendingDeployTargets(jobs){return (Array.isArray(jobs)?jobs:[]).reduce((total,job)=>total+(Array.isArray(job?.targets)?job.targets.filter(target=>!isTargetResolved(target)).length:0),0)}
@@ -244,7 +258,26 @@ function renderRemoteInventoryQueryDetails(verification){
   const content=rows?'<ul>'+rows+'</ul>':'<p>A API não retornou itens nesta consulta.</p>';
   return '<details class="copy-ficha-deploy-inventory-details"><summary>Detalhes da consulta à Hostinger</summary><p>Domínio consultado: <code>'+esc(verification.queryDomain)+'</code> · pasta: <code>'+esc(queryPath)+'</code> · '+Math.max(0,Number(verification.returnedEntryCount)||0)+' item(ns) retornado(s). Amostra da resposta:</p>'+content+'</details>';
 }
-function renderRequiredAction(root,jobs,draft=null){
+export function scopeDeployJobsForDelivery(jobs,deliveryContext){
+  const items=Array.isArray(jobs)?jobs:[];
+  const deliveryId=String(deliveryContext?.id||'').trim();
+  return deliveryId?items.filter(job=>String(job?.campaignDeliveryId||'').trim()===deliveryId&&(job?.presellType||'popup')===(deliveryContext?.presellType||'popup')&&job?.status!=='superseded'&&!isJobSuperseded(job)):items;
+}
+export function currentDeliveryDeployJobs(jobs, deliveryContext, reviews) {
+  const scoped = scopeDeployJobsForDelivery(jobs, deliveryContext);
+  if (!deliveryContext?.id || !Array.isArray(reviews)) return scoped;
+  const current = orderAgentReviewVersions(reviews.filter(review=>(review?.presellType||'popup')===(deliveryContext.presellType||'popup')), deliveryContext.id).at(-1);
+  if (!current) return scoped;
+  const jobId = current.jobId || current.id;
+  return scoped.filter(job => job.id === jobId);
+}
+function deliveryReviews(storage,deliveryContext){
+  if(!deliveryContext?.id)return null;
+  try{return listAgentReviews(globalThis.localStorage || storage)}catch{return []}
+}
+function renderRequiredAction(root,jobs,draft=null,deliveryContext=null,storage=globalThis.localStorage){
+  jobs=currentDeliveryDeployJobs(jobs,deliveryContext,deliveryReviews(storage,deliveryContext));
+  if(deliveryContext?.id)draft=null;
   const section=by(root,'#copyPresellDeployTask'),button=by(root,'#copyPresellDeployOpen'),status=by(root,'#copyPresellDeployStatus');
   if(!section||!button||!status)return;
   const activeDraft=draft?.targets?.length&&!matchingDraftJob(jobs,draft)?draft:null;
@@ -281,16 +314,16 @@ function latestJob(jobs){
 }
 
 export function resolveCampaignHandoffSelection(jobs,storage,deliveryContext,draft,selectedId=''){
-  const candidates=campaignHandoffCandidates(jobs);
+  const candidates=campaignHandoffCandidates(deliveryContext?.id?scopeDeployJobsForDelivery(jobs,deliveryContext):jobs);
   if(deliveryContext?.id){
     const product=normalizedProduct(deliveryContext.productName||draft?.product);
-    const linked=latestJob((Array.isArray(jobs)?jobs:[]).filter(job=>String(job?.campaignDeliveryId||'')===String(deliveryContext.id)&&!isJobSuperseded(job)));
+    const linked=latestJob((Array.isArray(jobs)?jobs:[]).filter(job=>String(job?.campaignDeliveryId||'')===String(deliveryContext.id)&&(job?.presellType||'popup')===(deliveryContext.presellType||'popup')&&!isJobSuperseded(job)));
     let job=linked,reason='';
-    if(!job&&draft?.targets?.length){
+    if(!job&&(deliveryContext.presellType||'popup')==='popup'&&draft?.targets?.length){
       const matched=matchingDraftJob(jobs,draft);
       if(matched&&product&&normalizedProduct(matched.product)===product)job=matched;
     }
-    if(!job&&product){
+    if(!job&&(deliveryContext.presellType||'popup')==='popup'&&product){
       const deliveryTime=Date.parse(deliveryContext.createdAt||'');
       const legacyJobs=(Array.isArray(jobs)?jobs:[]).filter(item=>!item?.campaignDeliveryId&&!isJobSuperseded(item)
         &&normalizedProduct(item?.product)===product&&Number.isFinite(deliveryTime)
@@ -316,7 +349,24 @@ export function resolveCampaignHandoffSelection(jobs,storage,deliveryContext,dra
   return{candidates,current,job:current?.job||null,prepared:current?.prepared||null,reason:''};
 }
 
-function renderCampaignHandoff(root,jobs,storage,deliveryContext=null,draft=null){
+export function trackingReadyForCampaignHandoff(job, prepared, storage){
+  try {
+    const deliveryId=String(job?.campaignDeliveryId||'');
+    if(!deliveryId||!prepared?.ok)return false;
+    const current=orderAgentReviewVersions(listAgentReviews(storage),deliveryId).at(-1);
+    if(!current||String(current.jobId||current.id)!==String(job.id))return false;
+    const validation=readAgentSelection(deliveryId,storage).trackingValidation;
+    if(validation?.reviewId!==current.id||validation.scope!=='page_view_and_outbound_click'||!Array.isArray(validation.hosts))return false;
+    const normalize=value=>String(value||'').trim().replace(/\/$/,'');
+    const reviewUrls=current.targets.map(target=>normalize(target.publicUrl||target.hostname));
+    const checkedUrls=validation.hosts.map(normalize);
+    const handoffUrls=(prepared.payload?.targets||[]).map(target=>normalize(target.url));
+    const same=(a,b)=>a.length>0&&a.length===b.length&&new Set(a).size===a.length&&a.every(value=>value&&b.includes(value));
+    return same(reviewUrls,checkedUrls)&&same(reviewUrls,handoffUrls);
+  }catch{return false}
+}
+
+function renderCampaignHandoff(root,jobs,storage,deliveryContext=null,draft=null,trackingStorage=storage){
   const section=by(root,'#copyPresellCampaignHandoff'),select=by(root,'#copyPresellCampaignHandoffJob'),button=by(root,'#copyPresellCampaignHandoffSend'),status=by(root,'#copyPresellCampaignHandoffStatus');
   if(!section||!select||!button||!status)return;
   const hasDeliveryContext=Boolean(deliveryContext?.id),label=section.querySelector('label[for="copyPresellCampaignHandoffJob"]');
@@ -358,7 +408,8 @@ function renderCampaignHandoff(root,jobs,storage,deliveryContext=null,draft=null
   const complete=Boolean(current&&ack?.fingerprint===current.prepared.fingerprint);
   section.classList.toggle('is-complete',complete);
   section.classList.toggle('is-required',!complete);
-  button.disabled=!current;
+  const trackingReady=current&&trackingReadyForCampaignHandoff(current.job,current.prepared,trackingStorage);
+  button.disabled=!current||!trackingReady;
   button.className='copy-ficha-btn copy-ficha-campaign-handoff-button '+(complete?'is-complete':'is-required');
   button.textContent=complete?'Enviar novamente para criar campanha':hasDeliveryContext?'Continuar para criação de campanha':'Enviar para criar campanha';
   if(hasDeliveryContext&&!current){status.textContent=selection.reason||'Conclua a Pre-Sell da entrega atual para liberar a transferência.';return}
@@ -370,6 +421,7 @@ function renderCampaignHandoff(root,jobs,storage,deliveryContext=null,draft=null
       :'Nenhuma Pre-Sell com páginas publicadas ou confirmadas manualmente está pronta para envio.';
     return;
   }
+  if(!trackingReady){status.textContent=(complete?'Dados já recebidos na criação de campanha. ':'')+'Valide no coletor as visitas e os cliques de todas as páginas da versão atual e confirme o tracking para liberar novos envios.';return}
   status.textContent=complete
     ?`Dados recebidos na criação de campanha em ${new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short'}).format(new Date(ack.acknowledgedAt))}. Produto: ${current.prepared.payload.product} · ${current.prepared.payload.targets.length} conta(s).`
     :`Ao continuar, o Hub abre a criação de campanha com ${current.prepared.payload.targets.length} conta(s) e as URLs publicadas desta Pre-Sell. O formulário será um rascunho novo.`;
@@ -381,7 +433,7 @@ function getHostname(value){
 function publicPresellHref(value){
   try{
     const url=new URL(String(value||'').trim());
-    return url.protocol==='https:'&&url.hostname&&!url.username&&!url.password?url.href:'';
+    return url.protocol==='https:'&&url.hostname&&!url.username&&!url.password?hubTestUrl(url.href):'';
   }catch{return '';}
 }
 function isRootSite(site){return String(site?.websiteType||'').toLowerCase()!=='subdomain'}
@@ -428,7 +480,7 @@ export function deploymentNextAction(target,{hasConflicts=false,conflicts=[]}={}
   if(hasConflicts&&conflicts.length){
     const nonFileConflicts=conflicts.filter(item=>item?.kind&&item.kind!=='file');
     if(nonFileConflicts.length)return {title:'Próxima ação: revisar o caminho em conflito',text:`A análise encontrou ${conflicts.length} caminho(s) ocupado(s) no destino, incluindo item(ns) que não são arquivo(s). O Hub bloqueou o envio e não substituiu nada.`,steps:['Abra o HPanel e confira os caminhos listados, incluindo o tipo de cada item.','Não remova pastas, links ou itens sem identificar sua função. Se um arquivo listado for a versão antiga da página e você quiser substituí-lo, remova somente esse arquivo.','Volte ao Hub e clique em Reanalisar páginas pendentes.'],showHpanel:true};
-    return {title:'Próxima ação: remover somente os arquivos listados',text:`A análise confirmou ${conflicts.length} arquivo(s) no destino. O Hub bloqueou a publicação e não substituiu esses arquivos.`,steps:['Abra o HPanel e a pasta mostrada acima.','Remova somente os caminhos identificados na lista de conflitos caso queira publicar as versões locais; preserve os demais arquivos e a pasta.','Volte ao Hub e clique em Reanalisar páginas pendentes.'],showHpanel:true};
+    return {title:'Próxima ação: conferir a página existente',text:`O Hub encontrou ${conflicts.length} arquivo(s) no destino e preservou os existentes. A presença dos arquivos não confirma que a página seja a versão correta.`,steps:['Abra o endereço público e confira a página.','Se a página correta estiver funcionando, use “Validar manualmente” no resumo acima.','Se precisar publicar outra versão, confira os arquivos no HPanel antes de alterar qualquer coisa.'],showHpanel:true};
   }
   if(target?.status==='ready'||target?.status==='published')return null;
   if(/não foi possível confirmar a criação/i.test(error)){
@@ -469,7 +521,7 @@ function renderTargetSummary(container,job,hpanelUrlForDomain,sites=[]){
     const parentCandidates=rootSitesForDomain(sites,parent),rootConfirmed=parentCandidates.some(site=>!target?.username||String(site.username)===String(target.username)),rootAmbiguous=!target?.username&&parentCandidates.length>1;
     const conflicts=target?.planSummary?.conflicts||[],conflictError=/destino já contém arquivo\(s\)|prévia encontrou \d+ arquivo\(s\) já existente/i.test(String(target?.error||'')),hasConflicts=conflicts.length>0||conflictError;
     const superseded=isTargetSuperseded(target),manualVerified=isTargetManuallyVerified(target),published=isTargetPublished(target),staleReady=target?.status==='ready'&&targetNeedsAnalysis(job,target),savedStatus=target?.status==='manual-verified'&&!manualVerified?'pending':target?.status,status=superseded?'superseded':manualVerified?'manual-verified':published?'published':hasConflicts?'conflict':staleReady?'preview-stale':savedStatus||summary.status||'pending';
-    const labels={ready:'Pronto para publicar','preview-stale':'Prévia expirada · reanalisar','manual-verified':'✓ Funcionando · validado manualmente',published:'Publicado',superseded:'Substituído · histórico mantido',draft:'Ficha atual não gerada',conflict:'Arquivos existentes · limpar no HPanel',blocked:'Prévia bloqueada',partial:'Envio parcial',error:'Revisar pendência',pending:'Aguardando análise','generation-blocked':'Geração bloqueada','generation-error':'Falha na geração'};
+    const labels={ready:'Pronto para publicar','preview-stale':'Prévia expirada · reanalisar','manual-verified':'✓ Funcionando · validado manualmente',published:'Publicado',superseded:'Substituído · histórico mantido',draft:'Ficha atual não gerada',conflict:'Arquivos existentes · conferir página',blocked:'Prévia bloqueada',partial:'Envio parcial',error:'Revisar pendência',pending:'Aguardando análise','generation-blocked':'Geração bloqueada','generation-error':'Falha na geração'};
     const hostingerPending=Boolean(target&&!isTargetResolved(target)&&(!parent||!rootConfirmed||rootAmbiguous));
     const label=hostingerPending?'Site principal pendente':status==='partial'&&hasUnconfirmedRemoteOutcome(target)?'Envio interrompido · destino incerto':labels[status]||'Aguardando análise';
     const state=hostingerPending?'is-warning':['published','manual-verified'].includes(status)?'is-ok':['conflict','blocked','partial','error','generation-blocked','generation-error'].includes(status)?'is-warning':status==='ready'?'is-ready':'is-pending';
@@ -502,8 +554,14 @@ function showStatus(host,text,type='info'){
   if(!host)return;host.className=`copy-ficha-deploy-feedback is-${type}`;host.textContent=text;
 }
 
+export function initialHostingUsername(target,sites,parentDomain){
+  const selected=String(target?.username||'').trim();
+  if(selected)return selected;
+  const matching=rootSitesForDomain(sites,parentDomain);
+  return matching.length===1?String(matching[0].username||''):'';
+}
 function targetFields(target,index,sites){
-  const roots=rootSites(sites),parent=chooseInitialParent(target,sites),hostname=getHostname(target.publicUrl),knownParent=targetParentDomain(target),parentDomain=String(parent?.domain||knownParent),username=String(parent?.username||target.username||''),derived=prefixFor(hostname,parentDomain);
+  const roots=rootSites(sites),parent=chooseInitialParent(target,sites),hostname=getHostname(target.publicUrl),knownParent=targetParentDomain(target),parentDomain=String(parent?.domain||knownParent),username=initialHostingUsername(target,sites,parentDomain),derived=prefixFor(hostname,parentDomain);
   if(!target.parentDomain)target.parentDomain=parentDomain;
   if(!target.username)target.username=username;
   if(!target.prefix)target.prefix=VALID_PREFIX.test(derived)?derived:'';
@@ -524,7 +582,7 @@ function renderTarget(target,index,sites,jobId=''){
   const conflicts=plan?.conflicts||[],conflictError=/destino já contém arquivo\(s\)|prévia encontrou \d+ arquivo\(s\) já existente/i.test(String(target.error||'')),hasConflicts=conflicts.length>0||conflictError;
   const published=isTargetPublished(target),staleReady=target.status==='ready'&&targetNeedsAnalysis({id:jobId},target),stalePlan=published||manualVerified||target.status==='partial'||superseded||staleReady;
   const effectiveStatus=target.status==='manual-verified'&&!manualVerified?'pending':target.status;
-  const parentPending=!readOnly&&!isTargetResolved(target)&&(!fields.parentDomain||!parentListed);
+  const parentPending=!readOnly&&!isTargetResolved(target)&&(!fields.parentDomain||!fields.username||!parentListed);
   const status=parentPending?'Site principal pendente':superseded?'Substituído · histórico mantido':draftOnly?'Ficha atual não gerada':manualVerified?'✓ Funcionando · validado manualmente':published?'Publicado':effectiveStatus==='partial'&&hasUnconfirmedRemoteOutcome(target)?'Envio interrompido · destino incerto':effectiveStatus==='partial'?'Envio parcial':hasConflicts?'Caminho em conflito · revisar no HPanel':effectiveStatus==='error'?'Revisar pendência':staleReady?'Prévia expirada · reanalisar':effectiveStatus==='ready'?'Pronto para publicar':effectiveStatus==='blocked'?'Prévia bloqueada':manualVerified?'Destino validado manualmente como funcionando':existing?'Subdomínio já existe':'Aguardando análise';
   const statusClass=published||manualVerified?'is-ok':!superseded&&(parentPending||hasConflicts||staleReady||['partial','error'].includes(effectiveStatus))?'is-warning':'';
   const allPlanFiles=(plan?.files||[]).map(file=>`<li>${esc(file.relativePath)} · ${labelSize(file.sizeBytes)}</li>`).join('');
@@ -535,7 +593,7 @@ function renderTarget(target,index,sites,jobId=''){
   const missingList=(plan?.missingDirectories||[]).slice(0,4).map(path=>`<li>Pasta remota ausente: ${esc(path)}</li>`).join('');
   const stalePlanText=superseded?'Esta configuração foi substituída; o histórico abaixo foi mantido apenas para consulta.':manualVerified?'A confirmação manual registrada liberou este destino. A lista automática anterior continua no histórico para consulta.':effectiveStatus==='partial'?'Esta prévia é apenas referência: ela não confirma quais arquivos chegaram ao destino. Confira os caminhos no HPanel e reanalise antes de publicar novamente.':published?'Este destino já foi publicado com sucesso e está excluído de novos envios.':staleReady?'A prévia pronta anterior não está ativa nesta sessão. Reanalise este destino antes de publicar.':'Este resumo não autoriza um novo envio. Reanalise o domínio para conferir os arquivos atuais.';
   const planList=stalePlan?`<details class="copy-ficha-deploy-plan-files" open><summary>Arquivos da prévia anterior · ${Number(plan?.fileCount)||0}</summary><ul>${allPlanFiles||'<li>Nenhum caminho de arquivo foi preservado nesta prévia.</li>'}</ul></details>`:hasConflicts?`<ul>${conflictList}${moreConflicts}${missingList}</ul>`:planFiles||missingList?`<ul>${planFiles}${moreFiles}${missingList}</ul>`:'';
-  const conflictPlanText=`A prévia encontrou ${conflicts.length} caminho(s) ocupado(s) no destino. O Hub bloqueou o envio para evitar substituir arquivos ou gravar sobre pastas e links. Confira o tipo de cada item no HPanel; remova somente um arquivo identificado que você queira substituir e analise novamente.`;
+  const conflictPlanText=`A prévia encontrou ${conflicts.length} caminho(s) ocupado(s). O Hub preservou os arquivos existentes; confira a página antes de decidir como continuar.`;
   const planHtml=plan&&!manualVerified?`<div class="copy-ficha-deploy-plan ${stalePlan?'is-stale':hasConflicts?'is-conflict':isPlanPublishable(plan)?'is-ready':'is-blocked'}"><strong>${superseded?'Configuração substituída · referência histórica':stalePlan?'Prévia anterior · referência para conferência':hasConflicts?'Caminho ocupado · publicação bloqueada':plan.ready?'Prévia pronta':'Prévia bloqueada'}</strong><span>${stalePlan?stalePlanText:hasConflicts?conflictPlanText:`${Number(plan.fileCount)||0} arquivos locais · ${labelSize(plan.totalBytes)} · ${esc(domain)}. Prontos para envio; esta prévia não confirma que já estejam hospedados. Arquivos existentes no destino serão preservados.`}</span>${planList}</div>`:'';
   const nextAction=deploymentNextAction(target,{hasConflicts,conflicts});
   const previousPublishNote=!published&&hasPreviousSuccessfulDeployment(target,domain)&&(target.status==='partial'||target.deploymentState==='failed')?'<p class="copy-ficha-note">Este destino tem uma publicação anterior confirmada. A página pode continuar exibindo essa versão ou conteúdo em cache; isso não confirma a tentativa mais recente.</p>':'';
@@ -556,10 +614,10 @@ function renderTarget(target,index,sites,jobId=''){
   const disabled=readOnly?'disabled':'';
   const statusTitle=parentPending?fields.parentDomain?`Pendente: ${fields.parentDomain} não aparece como site principal na lista Hostinger atualizada. Confirme esse site no HPanel e atualize a lista.`:'Pendente: selecione um site principal Hostinger válido antes de criar o subdomínio e analisar os arquivos.':published?'Arquivos publicados na Hostinger.':manualVerified?'Você confirmou manualmente que o destino está funcionando.':effectiveStatus==='ready'?'Análise concluída; os arquivos continuam aguardando publicação.':'Este destino aguarda análise.';
   const finalStatusClass=published||manualVerified?'is-ok':!superseded&&(parentPending||hasConflicts||staleReady||['partial','error'].includes(effectiveStatus))?'is-warning':effectiveStatus==='ready'?'is-ready':'is-pending';
-  return `<article class="copy-ficha-deploy-item" data-deploy-item="${index}"><div class="copy-ficha-deploy-item-heading"><h3>Página ${String(target.pageNumber||index+1).padStart(2,'0')} · ${esc(target.accountName||target.hpanelDomain||'Conta')}</h3><span class="copy-ficha-deploy-state ${finalStatusClass}" title="${esc(statusTitle)}">${status}</span></div><p class="copy-ficha-note">Pasta local: <code>${esc(target.sourceDirectory||'')}</code></p><label>Endereço público da Pre-Sell<input class="copy-ficha-input" type="url" data-deploy-field="publicUrl" data-deploy-index="${index}" value="${esc(target.publicUrl||'')}" placeholder="https://produto.seu-dominio.com" ${disabled}></label><div class="copy-ficha-deploy-fields"><label>Site principal Hostinger<select class="copy-ficha-select" data-deploy-field="parent" data-deploy-index="${index}" title="${esc(statusTitle)}" ${fields.roots.length&&!readOnly?'':'disabled'}><option value="">${fields.roots.length?'Selecione um domínio principal':'Nenhum domínio principal na lista Hostinger'}</option>${parentFallback}${options}</select></label><label>Prefixo do subdomínio<input class="copy-ficha-input" data-deploy-field="prefix" data-deploy-index="${index}" value="${esc(target.prefix||'')}" placeholder="ex.: lymph-tonic" ${disabled}></label></div><p class="copy-ficha-deploy-address">Destino: <strong>${esc(domain||'informe o prefixo e o site principal')}</strong>${manualVerified?` · <span class="copy-ficha-deploy-existing">Validado manualmente como funcionando.</span>`:existing?` · <span class="copy-ficha-deploy-existing">Já existe na conta ${esc(fields.username)}; será usado sem recriação.</span>`:''}</p><p class="copy-ficha-note">Pasta Hostinger: <code class="copy-ficha-deploy-storage-path">${esc(remoteDirectory)}</code></p>${manualVerified?'':target.error?`<p class="copy-ficha-warning">${esc(deploymentErrorForDisplay(target.error,latestExecution))}</p>`:''}${previousPublishNote}${planHtml}${recoveryHtml}${manualVerificationNote}${historyHtml}</article>`;
+  return `<article class="copy-ficha-deploy-item" data-deploy-item="${index}"><div class="copy-ficha-deploy-item-heading"><h3>Página ${String(target.pageNumber||index+1).padStart(2,'0')} · ${esc(target.accountName||target.hpanelDomain||'Conta')}</h3><span class="copy-ficha-deploy-state ${finalStatusClass}" title="${esc(statusTitle)}">${status}</span></div><p class="copy-ficha-note">Pasta local: <code>${esc(target.sourceDirectory||'')}</code></p><label>Endereço público da Pre-Sell<input class="copy-ficha-input" type="url" data-deploy-field="publicUrl" data-deploy-index="${index}" value="${esc(target.publicUrl||'')}" placeholder="https://produto.seu-dominio.com" ${disabled}></label><div class="copy-ficha-deploy-fields"><label>Site principal Hostinger<select class="copy-ficha-select" data-deploy-field="parent" data-deploy-index="${index}" title="${esc(statusTitle)}" ${fields.roots.length&&!readOnly?'':'disabled'}><option value="">${fields.roots.length?'Selecione um domínio principal':'Nenhum domínio principal na lista Hostinger'}</option>${parentFallback}${options}</select></label><label>Prefixo do subdomínio<input class="copy-ficha-input" data-deploy-field="prefix" data-deploy-index="${index}" value="${esc(target.prefix||'')}" placeholder="ex.: lymph-tonic" ${disabled}></label></div><p class="copy-ficha-deploy-address">Destino: ${published&&publicHref&&getHostname(publicHref)===domain?`<a href="${esc(publicHref)}" target="_blank" rel="noopener noreferrer"><strong>${esc(domain)}</strong></a>`:`<strong>${esc(domain||'informe o prefixo e o site principal')}</strong>`}${manualVerified?` · <span class="copy-ficha-deploy-existing">Validado manualmente como funcionando.</span>`:existing?` · <span class="copy-ficha-deploy-existing">Já existe na conta ${esc(fields.username)}; será usado sem recriação.</span>`:''}</p><p class="copy-ficha-note">Pasta Hostinger: <code class="copy-ficha-deploy-storage-path">${esc(remoteDirectory)}</code></p>${manualVerified?'':target.error?`<p class="copy-ficha-warning">${esc(deploymentErrorForDisplay(target.error,latestExecution))}</p>`:''}${previousPublishNote}${planHtml}${recoveryHtml}${manualVerificationNote}${historyHtml}</article>`;
 }
 
-function confirmDeployAction(root,message,{title,confirmLabel}){
+export function confirmDeployAction(root,message,{title,confirmLabel}){
   return new Promise(resolve=>{
     const previousFocus=document.activeElement,overlay=document.createElement('div');overlay.className='copy-ficha-existing-modal';overlay.setAttribute('role','presentation');
     const dialog=document.createElement('section');dialog.className='copy-ficha-existing-dialog';dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-labelledby','copySubdomainConfirmTitle');
@@ -575,7 +633,7 @@ function confirmDeployAction(root,message,{title,confirmLabel}){
   });
 }
 
-export function mountPresellDeployWorkflow({root,storage=globalThis.localStorage,fetchImpl=globalThis.fetch,confirmFn=null,hpanelUrlForDomain=()=>null,getDraftTargets=()=>null,getCampaignDeliveryContext=()=>null,onGenerateDraft=()=>false,toast=()=>{}}={}){
+export function mountPresellDeployWorkflow({root,storage=globalThis.localStorage,trackingStorage=storage,fetchImpl=globalThis.fetch,confirmFn=null,hpanelUrlForDomain=()=>null,getDraftTargets=()=>null,getCampaignDeliveryContext=()=>null,onGenerateDraft=()=>false,toast=()=>{}}={}){
   if(!root)return()=>{};
   mountedRoot=root;
   const button=by(root,'#copyPresellDeployOpen');
@@ -590,14 +648,15 @@ export function mountPresellDeployWorkflow({root,storage=globalThis.localStorage
   const getDeliveryContext=()=>{try{return getCampaignDeliveryContext?.()||null}catch{return null}};
   const getActiveDraft=()=>{const draft=getCampaignDraft();return draft&&!matchingDraftJob(readJobs(storage),draft)?draft:null};
   mountedDraftGetter=getActiveDraft;
-  const renderAction=()=>{const jobs=readJobs(storage);renderRequiredAction(root,jobs,getActiveDraft());renderCampaignHandoff(root,jobs,storage,getDeliveryContext(),getCampaignDraft())};
+  mountedDeliveryGetter=getDeliveryContext;
+  const renderAction=()=>{const jobs=readJobs(storage);renderRequiredAction(root,jobs,getActiveDraft(),getDeliveryContext(),storage);renderCampaignHandoff(root,jobs,storage,getDeliveryContext(),getCampaignDraft(),trackingStorage)};
   const findJob=id=>readJobs(storage).find(job=>job.id===id)||null;
   const currentJob=()=>currentJobId===CURRENT_DRAFT_ID?activeDraftJob:findJob(currentJobId);
   const dismiss=()=>{overlay?.remove();overlay=null;currentJobId='';activeDraftJob=null;refreshOpenDraft=()=>{};renderAction();if(root.isConnected)button.focus()};
   const saveTargetField=(target,field,value)=>{
     if(field==='parent'){
       if(value===''){target.parentDomain='';target.username='';target.prefix='';target.directory='';target._previousPrefix='';return}
-      const site=sites.filter(isRootSite).filter(isEnabled)[Number(value)];
+      const site=rootSites(sites)[Number(value)];
       target.parentDomain=String(site?.domain||'');target.username=String(site?.username||'');
       const hostname=getHostname(target.publicUrl),prefix=prefixFor(hostname,target.parentDomain);
       const nextPrefix=VALID_PREFIX.test(prefix)?prefix:'';
@@ -641,8 +700,22 @@ export function mountPresellDeployWorkflow({root,storage=globalThis.localStorage
     const dialog=document.createElement('section');dialog.className='copy-ficha-deploy-dialog';dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-labelledby','copyPresellDeployTitle');
     const active=requested&&!isJobSuperseded(requested)?requested:(!requestedJobId&&draft&&!matchedJob?{...draft,id:CURRENT_DRAFT_ID,draftOnly:true,targets:draft.targets.map((target,index)=>({...target,id:String(target.id||target.accountId||index+1),status:'draft',deploymentState:'pending',draftOnly:true})),generationSummary:draft.targets.map(target=>({...target,status:'draft',detail:''}))}:matchedJob||selectActiveDeployJob(jobs,requestedJobId));
     if(!active)return;activeDraftJob=active.draftOnly?active:null;currentJobId=active.id;
-    dialog.innerHTML=`<header><div><h2 id="copyPresellDeployTitle">Hospedagem e deploy da Pre-Sell</h2><p class="copy-ficha-note">A análise vale para cada endereço e pasta mostrados. Se o prefixo mudar na ficha, gere as páginas novamente e analise os novos destinos.</p></div><button type="button" class="copy-ficha-btn" data-deploy-action="close" aria-label="Fechar">Fechar</button></header><p class="copy-ficha-note" data-deploy-queue-note></p><div data-deploy-feedback class="copy-ficha-deploy-feedback is-info" role="status" aria-live="polite">Carregando conexão Hostinger…</div><section class="copy-ficha-deploy-progress" data-deploy-publish-progress aria-labelledby="copyPresellDeployProgressTitle" hidden><div class="copy-ficha-deploy-progress-head"><div><h3 id="copyPresellDeployProgressTitle">Publicação por destino</h3><p data-deploy-publish-status role="status" aria-live="polite"></p></div><strong data-deploy-publish-count></strong></div><progress data-deploy-publish-bar max="1" value="0" aria-label="Destinos concluídos"></progress><ol data-deploy-publish-list></ol><small>O Hub envia um destino por vez. A Hostinger não informa progresso por arquivo durante o envio; a contagem de arquivos só aparece quando ela responde.</small></section><div data-deploy-summary class="copy-ficha-deploy-summary" aria-label="Resumo dos domínios deste lote"></div><div data-deploy-items class="copy-ficha-deploy-items"></div><div class="copy-ficha-deploy-toolbar"><span data-deploy-cache-note></span></div><footer class="copy-ficha-actions"><span class="copy-ficha-deploy-spinner" data-deploy-spinner aria-hidden="true" hidden></span><span class="copy-ficha-deploy-complete" data-deploy-analyze-complete role="status" hidden>Todos os destinos publicados</span><button type="button" class="copy-ficha-btn primary" data-deploy-action="analyze">Criar subdomínios faltantes e analisar</button><button type="button" class="copy-ficha-btn copy-ficha-deploy-button is-required" data-deploy-action="publish" hidden>Publicar arquivos</button></footer>`;
+    dialog.innerHTML=`<header><div><h2 id="copyPresellDeployTitle">Hospedagem e deploy da Pre-Sell</h2><p class="copy-ficha-note">A análise vale para cada endereço e pasta mostrados. Se o prefixo mudar na ficha, gere as páginas novamente e analise os novos destinos.</p></div><button type="button" class="copy-ficha-btn" data-deploy-action="close" aria-label="Fechar">Fechar</button></header><p class="copy-ficha-note" data-deploy-queue-note></p><div data-deploy-feedback class="copy-ficha-deploy-feedback is-info" role="status" aria-live="polite">Carregando conexão Hostinger…</div><section class="copy-ficha-deploy-progress" data-deploy-publish-progress aria-labelledby="copyPresellDeployProgressTitle" hidden><div class="copy-ficha-deploy-progress-head"><div><h3 id="copyPresellDeployProgressTitle">Publicação por destino</h3><p data-deploy-publish-status role="status" aria-live="polite"></p></div><strong data-deploy-publish-count></strong></div><progress data-deploy-publish-bar max="1" value="0" aria-label="Destinos concluídos"></progress><ol data-deploy-publish-list></ol><small>O Hub envia um destino por vez. A Hostinger não informa progresso por arquivo durante o envio; a contagem de arquivos só aparece quando ela responde.</small></section><div data-deploy-summary class="copy-ficha-deploy-summary" aria-label="Resumo dos domínios deste lote"></div><div data-deploy-items class="copy-ficha-deploy-items"></div><div class="copy-ficha-deploy-toolbar"><span data-deploy-cache-note></span></div><div class="copy-ficha-field" data-copy-review-section><label><input type="checkbox" data-copy-review-confirm> Revisei a copy desta versão com o agente de copy</label><p class="copy-ficha-note">Obrigatório antes de criar subdomínios ou publicar.</p></div><footer class="copy-ficha-actions"><span class="copy-ficha-deploy-spinner" data-deploy-spinner aria-hidden="true" hidden></span><span class="copy-ficha-deploy-complete" data-deploy-analyze-complete role="status" hidden>Todos os destinos publicados</span><button type="button" class="copy-ficha-btn primary" data-deploy-action="analyze">Criar subdomínios faltantes e analisar</button><button type="button" class="copy-ficha-btn copy-ficha-deploy-button is-required" data-deploy-action="publish" hidden>Publicar arquivos</button></footer>`;
     overlay.append(dialog);root.append(overlay);
+    const copyReview=dialog.querySelector('[data-copy-review-confirm]');
+    const copyReviewSection=dialog.querySelector('[data-copy-review-section]');
+    copyReviewSection.hidden=Boolean(active.draftOnly);
+    copyReview.checked=active.copyReviewConfirmed===true;
+    const requireCopyReview=()=>{
+      const current=findJob(currentJobId);
+      if(current && copyReview.checked && copyReviewConfirmedForJob(currentJobId,{storage}))return true;
+      showStatus(dialog.querySelector('[data-deploy-feedback]'),'Confirme que revisou a copy desta versão com o agente de copy antes de continuar.','error');
+      copyReview.focus();return false;
+    };
+    copyReview.addEventListener('change',()=>{
+      const checked=copyReview.checked;
+      if(!setCopyReviewConfirmedForJob(currentJobId,checked,{storage})){copyReview.checked=!checked;showStatus(dialog.querySelector('[data-deploy-feedback]'),'Não foi possível salvar a confirmação da copy.','error')}
+    });
     if(active.pageSourceMode==='existing'){
       dialog.querySelector('#copyPresellDeployTitle').textContent='Análise da página local existente';
       dialog.querySelector('header .copy-ficha-note').textContent='A pasta local não será alterada. A análise exige index.html na raiz e assets diretamente em assets/ (sem subpastas), confere os destinos e prepara uma prévia. Imagens assets/imagem-produto-* também entram nesta publicação; os metadados do Asset Studio não. Subdomínios ausentes só serão criados após confirmação; os arquivos só serão enviados após clicar em Publicar.';
@@ -695,6 +768,9 @@ export function mountPresellDeployWorkflow({root,storage=globalThis.localStorage
       const readyCount=readyTargets.length;
       const publishButton=dialog.querySelector('[data-deploy-action="publish"]');
       publishButton.hidden=readyCount===0||job.draftOnly;publishButton.classList.remove('is-overwrite');publishButton.textContent=`Publicar ${readyCount} destino${readyCount===1?'':'s'} pronto${readyCount===1?'':'s'}`;
+      let pendingButton=dialog.querySelector('[data-deploy-action="publish-pending"]');
+      if(!pendingButton){pendingButton=document.createElement('button');pendingButton.type='button';pendingButton.className='copy-ficha-btn';pendingButton.dataset.deployAction='publish-pending';pendingButton.textContent='Enviar arquivos pendentes';publishButton.after(pendingButton)}
+      pendingButton.hidden=job.draftOnly||!job.targets.some(target=>!isTargetResolved(target)&&canSendPending(plans.get(`${job.id}:${target.id}`)||target.planSummary));pendingButton.disabled=busy;
       const cache=dialog.querySelector('[data-deploy-cache-note]');cache.textContent=sites.length?`${sites.length} sites no cache local${checkedAtUtc?` · lista atualizada em ${new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short'}).format(new Date(checkedAtUtc))}`:''}.`:'A lista local da Hostinger está vazia; atualize os sites na Integração Hostinger.';
       const pendingCount=targetsNeedingAnalysis(job).length,hasActivity=job.targets.some(target=>isTargetResolved(target)||['ready','blocked','partial','error'].includes(target.status));
     const analyzeButton=dialog.querySelector('[data-deploy-action="analyze"]'),completeStatus=dialog.querySelector('[data-deploy-analyze-complete]'),allResolved=pendingCount===0,allPublished=job.targets.length>0&&job.targets.every(isTargetPublished),manualCount=job.targets.filter(isTargetManuallyVerified).length;
@@ -718,8 +794,11 @@ export function mountPresellDeployWorkflow({root,storage=globalThis.localStorage
       const readyCount=readyTargets.length;
       publishButton.hidden=readyCount===0||job.draftOnly;publishButton.classList.remove('is-overwrite');publishButton.textContent=`Publicar ${readyCount} destino${readyCount===1?'':'s'} pronto${readyCount===1?'':'s'}`;
     };
+    const preventCloseDuringDeploy=event=>{event.preventDefault();event.returnValue='';};
     const setBusy=(value,text,action='')=>{
       busy=value;dialog.querySelectorAll('button').forEach(control=>{control.disabled=value});
+      if(value)window.addEventListener('beforeunload',preventCloseDuringDeploy);
+      else window.removeEventListener('beforeunload',preventCloseDuringDeploy);
       const spinner=dialog.querySelector('[data-deploy-spinner]'),analyzeButton=dialog.querySelector('[data-deploy-action="analyze"]'),publishButton=dialog.querySelector('[data-deploy-action="publish"]');
       if(analyzeButton&&value&&action==='analyze')analyzeButton.textContent=/atualizando a lista/i.test(String(text||''))?'Atualizando lista Hostinger…':'Criando subdomínios e analisando…';
       const showSpinner=value&&['analyze','publish'].includes(action);
@@ -774,10 +853,22 @@ export function mountPresellDeployWorkflow({root,storage=globalThis.localStorage
       }catch{return false}
       finally{setBusy(false)}
     };
+    const verifyAgentTargets=async targets=>{
+      const pages=targets.filter(target=>target.pageSourceMode==='agent');
+      if(!pages.length)return;
+      for(const page of pages){
+        let actual='';try{actual=new URL(String(page.publicUrl||'')).href}catch{}
+        if(!page.reviewedPublicUrl||actual!==page.reviewedPublicUrl||!page.fingerprint)throw new Error('A URL ou a assinatura da página mudou após a revisão. Prepare e revise novamente.');
+      }
+      const result=await request('/api/presell/agent-verify',{method:'POST',body:{pages},fetchImpl});
+      if(result?.ready!==true)throw new Error('Não foi possível confirmar as páginas revisadas.');
+    };
     const analyze=async()=>{
       const job=findJob(currentJobId);if(!job||busy)return;
+      if(!requireCopyReview())return;
       if(!configured){showStatus(dialog.querySelector('[data-deploy-feedback]'),'Conecte a API Hostinger antes de criar subdomínios ou analisar arquivos.','error');return}
       persistForm();
+      try{await verifyAgentTargets(findJob(currentJobId)?.targets||[])}catch(error){showStatus(dialog.querySelector('[data-deploy-feedback]'),error.message,'error');return}
       const current=findJob(currentJobId),refreshSites=current?.targets.some(target=>{
         const domain=targetParentDomain(target);if(!domain)return false;
         const candidates=rootSitesForDomain(sites,domain);
@@ -823,7 +914,7 @@ export function mountPresellDeployWorkflow({root,storage=globalThis.localStorage
           const plan=await request('/api/hostinger/publish/preflight',{method:'POST',body:{domain,storageDomain:target.parentDomain,username:target.username,sourceDirectory:target.sourceDirectory,targetDirectory:target.directory,requireIndexHtml:target.requireIndexHtml===true,includeProductImages:target.includeProductImages===true},fetchImpl});
           plans.set(`${latest.id}:${target.id}`,plan);
           const conflicts=Array.isArray(plan.conflicts)?plan.conflicts:[];
-          target.domain=domain;target.status=isPlanPublishable(plan)?'ready':'blocked';target.error=conflicts.length?`A prévia encontrou ${conflicts.length} arquivo(s) já existente(s) no destino. O Hub bloqueou o envio; remova manualmente somente esses arquivos no HPanel e reanalise.`:'';
+          target.domain=domain;target.status=isPlanPublishable(plan)?'ready':'blocked';target.error=conflicts.length?`A prévia encontrou ${conflicts.length} caminho(s) no destino. Os arquivos existentes foram preservados; confira a página antes de continuar.`:'';
           target.planSummary={ready:plan.ready,canOverwrite:plan.canOverwrite,fileCount:plan.fileCount,totalBytes:plan.totalBytes,files:plan.files||[],conflicts:plan.conflicts||[],missingDirectories:plan.missingDirectories||[],linkedDirectories:plan.linkedDirectories||[]};
           outcomes.push(`${domain}: ${conflicts.length?`${conflicts.length} arquivo(s) existente(s), envio bloqueado`:plan.ready?`${plan.fileCount} arquivos prontos`:'prévia bloqueada'}`);
         }catch(error){target.status='error';target.error=error.message;target.planSummary=null;plans.delete(`${latest.id}:${target.id}`);outcomes.push(`${domain}: ${error.message}`)}
@@ -834,16 +925,19 @@ export function mountPresellDeployWorkflow({root,storage=globalThis.localStorage
       const errorCount=latest.targets.filter(target=>!isTargetResolved(target)&&target.status==='error').length;
       const limitFailures=latest.targets.filter(target=>target.status==='error'&&isSubdomainLimitError(target.error));
       const limitDomains=[...new Set(limitFailures.map(target=>target.domain||target.prefix+'.'+target.parentDomain).filter(Boolean))];
-      const analysisMessage=ready?`Análise concluída: ${ready} destino(s) pronto(s) para publicar. Os arquivos ainda não foram enviados; clique em Publicar para concluir a hospedagem.`:conflictCount?`Nenhum destino com conflito foi enviado. A prévia encontrou ${conflictCount} arquivo(s) já existentes; remova-os manualmente no HPanel e reanalise.`:errorCount?`A análise bloqueou ${errorCount} destino(s). Nenhum arquivo foi enviado. Abra os avisos de cada destino para ver o motivo retornado pela Hostinger, corrija o dado indicado e tente novamente.`:'A análise não liberou nenhum destino pendente. Abra os avisos de cada destino para ver o motivo e a ação necessária.';
+      const analysisMessage=ready?`Análise concluída: ${ready} destino(s) pronto(s) para publicar. Os arquivos ainda não foram enviados; clique em Publicar para concluir a hospedagem.`:conflictCount?`A prévia encontrou ${conflictCount} caminho(s) existentes. Eles foram preservados; confira as páginas antes de continuar.`:errorCount?`A análise bloqueou ${errorCount} destino(s). Nenhum arquivo foi enviado. Abra os avisos de cada destino para ver o motivo retornado pela Hostinger, corrija o dado indicado e tente novamente.`:'A análise não liberou nenhum destino pendente. Abra os avisos de cada destino para ver o motivo e a ação necessária.';
       const reusedNotice=confirmedExistingDomains.length?`A Hostinger confirmou subdomínio(s) já existente(s) e o Hub reutilizou sem nova criação: ${[...new Set(confirmedExistingDomains)].join(', ')}. Isso confirma o endereço, não a publicação dos arquivos. `:'';
       showStatus(dialog.querySelector('[data-deploy-feedback]'),reusedNotice+analysisMessage,ready?'info':'error');
       if(limitFailures.length)showStatus(dialog.querySelector('[data-deploy-feedback]'),'A Hostinger informou que o limite de subdomínios foi atingido em '+limitDomains.join(', ')+'. A análise não enviou arquivos. Confira os subdomínios, diretórios e vínculos na tela Integrações → Hostinger antes de decidir se deseja excluir algum item.','error');
       setBusy(false);renderItems();
     };
+    const canSendPending=plan=>Boolean(plan&&Array.isArray(plan.conflicts)&&plan.conflicts.length>0&&plan.conflicts.every(item=>item.kind==='file')&&!plan.missingDirectories?.length&&!plan.linkedDirectories?.length&&Number(plan.fileCount)>plan.conflicts.length);
     const publish=async()=>{
       const job=findJob(currentJobId);if(!job||busy)return;
+      if(!requireCopyReview())return;
       const eligible=job.targets.filter(target=>!isTargetResolved(target)&&isPlanPublishable(plans.get(`${job.id}:${target.id}`)));
       if(!eligible.length){showStatus(dialog.querySelector('[data-deploy-feedback]'),'Analise novamente para gerar uma prévia pronta antes de publicar.','error');return}
+      try{await verifyAgentTargets(eligible)}catch(error){showStatus(dialog.querySelector('[data-deploy-feedback]'),error.message,'error');return}
       const total=eligible.reduce((sum,target)=>sum+(Number(plans.get(`${job.id}:${target.id}`).fileCount)||0),0);
       const detail=eligible.map(target=>{const plan=plans.get(`${job.id}:${target.id}`);return `• ${target.domain} · ${plan.fileCount} arquivo(s) · nenhum conflito encontrado`}).join('\n');
       const confirmation=`Enviar ${total} arquivo(s) para ${eligible.length} subdomínio(s)?`;
@@ -897,6 +991,33 @@ export function mountPresellDeployWorkflow({root,storage=globalThis.localStorage
       showStatus(dialog.querySelector('[data-deploy-feedback]'),complete?'Hospedagem e publicação concluídas para todas as páginas.':`Etapa parcialmente concluída. ${outcomes.join(' · ')}. Corrija as pendências e analise novamente antes de repetir.` ,complete?'success':'error');
       setBusy(false);renderItems();renderAction();
     };
+    const publishPending=async()=>{
+      const job=findJob(currentJobId);if(!job||busy||!requireCopyReview())return;
+      const targets=job.targets.filter(target=>!isTargetResolved(target)&&canSendPending(plans.get(`${job.id}:${target.id}`)||target.planSummary));
+      if(!targets.length)return;
+      try{await verifyAgentTargets(targets)}catch(error){showStatus(dialog.querySelector('[data-deploy-feedback]'),error.message,'error');return}
+      const message='Enviar apenas os arquivos ainda não encontrados para '+targets.length+' destino(s)? Os arquivos existentes serão preservados. A presença deles não confirma que sejam a versão correta.';
+      if(!await (typeof confirmFn==='function'?confirmFn(message):confirmDeployAction(root,message,{title:'Enviar arquivos pendentes',confirmLabel:'Enviar pendentes'})))return;
+      setBusy(true,'Reanalisando e enviando arquivos pendentes…','publish');
+      const outcomes=[];
+      for(const target of targets){
+        const id=`${Date.now()}-${Math.random().toString(36).slice(2,8)}`,startedAtUtc=new Date().toISOString();
+        const body={domain:target.domain,storageDomain:target.parentDomain,username:target.username,sourceDirectory:target.sourceDirectory,targetDirectory:target.directory,requireIndexHtml:target.requireIndexHtml===true,includeProductImages:target.includeProductImages===true};
+        try{
+          const plan=await request('/api/hostinger/publish/preflight',{method:'POST',body,fetchImpl});
+          if(!canSendPending(plan))throw new Error('O destino mudou; reanalise antes de enviar.');
+          recordDeployExecution(target,{id,status:'running',startedAtUtc,domain:target.domain,parentDomain:target.parentDomain,storageDomain:target.parentDomain,username:target.username,directory:target.directory,expectedFiles:snapshotExpectedFiles(plan.files),uploadedCount:0,totalCount:plan.fileCount});
+          updateJob(job.id,current=>{current.targets=job.targets;current.status='pending';return current},storage);
+          const result=await request('/api/hostinger/publish',{method:'POST',body:{...body,fingerprint:plan.fingerprint,pendingOnly:true,confirmed:true},fetchImpl});
+          const uploaded=Number(result.uploadedCount)||0,preserved=Number(result.preservedCount)||0;
+          const note=result.pendingComplete?`${uploaded} arquivo(s) enviados; ${preserved} preservado(s). Confira o conteúdo dos arquivos preservados.`:`Envio interrompido: ${uploaded} arquivo(s) enviados; ${preserved} preservado(s). ${result.error||''}`;
+          recordDeployExecution(target,{id,status:'partial',startedAtUtc,completedAtUtc:new Date().toISOString(),uploadedCount:uploaded,totalCount:Number(result.totalCount)||0,error:note});
+          target.status='partial';target.error=note;outcomes.push(`${target.domain}: ${note}`);
+        }catch(error){recordDeployExecution(target,{id,status:'error',startedAtUtc,completedAtUtc:new Date().toISOString(),error:error.message});target.status='error';target.error=error.message;outcomes.push(`${target.domain}: ${error.message}`)}
+        plans.delete(`${job.id}:${target.id}`);updateJob(job.id,current=>{current.targets=job.targets;current.status='pending';return current},storage);
+      }
+      setBusy(false);renderItems();renderAction();showStatus(dialog.querySelector('[data-deploy-feedback]'),outcomes.join(' · '),'info');
+    };
     const verifyInventory=async index=>{
       if(busy)return;
       const job=findJob(currentJobId),target=job?.targets[Number(index)],attempt=Array.isArray(target?.deploymentHistory)?target.deploymentHistory.at(-1):null;
@@ -910,10 +1031,11 @@ export function mountPresellDeployWorkflow({root,storage=globalThis.localStorage
         showStatus(dialog.querySelector('[data-deploy-feedback]'),remoteInventorySummaryForAttempt(verification,attempt),verification.available===true?'info':'error');
       }finally{setBusy(false);renderItems();dialog.scrollTop=scrollTop;}
     };
-    const validateManually=index=>{
+    const validateManually=async index=>{
       if(busy)return;
       const job=findJob(currentJobId),target=job?.targets[Number(index)];
       if(!job||!target)return;
+      try{await verifyAgentTargets([target])}catch(error){showStatus(dialog.querySelector('[data-deploy-feedback]'),error.message,'error');return}
       if(!confirmManualDeployVerification(job.id,target.id,{storage})){showStatus(dialog.querySelector('[data-deploy-feedback]'),'Não foi possível registrar a validação manual. Confira o domínio, a pasta e a conta deste destino.','error');return}
       plans.delete(`${job.id}:${target.id}`);
       showStatus(dialog.querySelector('[data-deploy-feedback]'),`Validação manual registrada para ${manualTargetDomain(target)}. O Hub considera este destino verificado e funcionando e libera o fluxo.`, 'success');
@@ -948,6 +1070,7 @@ export function mountPresellDeployWorkflow({root,storage=globalThis.localStorage
         return analyze();
       }
       if(action==='publish')return publish();
+      if(action==='publish-pending')return publishPending();
       if(action==='verify-inventory')return verifyInventory(control.dataset.deployIndex);
       if(action==='manual-verify')return validateManually(control.dataset.deployIndex);
     });
@@ -955,7 +1078,13 @@ export function mountPresellDeployWorkflow({root,storage=globalThis.localStorage
     dialog.addEventListener('keydown',event=>{if(event.key==='Escape'&&!busy)dismiss()});
     renderItems();loadConnection();dialog.querySelector('[data-deploy-action="close"]')?.focus();
   };
-  const onOpen=()=>showModal();
+  const onOpen=()=>{
+    const context=getDeliveryContext();
+    const current=currentDeliveryDeployJobs(readJobs(storage),context,deliveryReviews(storage,context));
+    const selected=context?.id ? latestJob(current) : null;
+    if(context?.id&&!selected)return;
+    showModal(selected?.id||'');
+  };
   button.addEventListener('click',onOpen);
   const onHandoffSelection=()=>{try{storage.setItem(GOOGLE_ADS_PRESELL_HANDOFF_SELECTION_KEY,handoffSelect.value)}catch{}renderAction()};
   const onHandoffAckChanged=event=>{if(event?.key===GOOGLE_ADS_PRESELL_HANDOFF_ACK_KEY)renderAction()};
@@ -964,6 +1093,7 @@ export function mountPresellDeployWorkflow({root,storage=globalThis.localStorage
     const selection=resolveCampaignHandoffSelection(readJobs(storage),storage,getDeliveryContext(),getCampaignDraft(),String(handoffSelect?.value||''));
     const current=selection.current,job=current?.job,prepared=current?.prepared;
     if(!job||!prepared?.ok){if(handoffSection){handoffSection.classList.add('is-required');const message=by(root,'#copyPresellCampaignHandoffStatus');if(message)message.textContent=selection.reason||prepared?.reason||'A Pre-Sell ainda não está pronta para envio.'}return}
+    if(!trackingReadyForCampaignHandoff(job,prepared,trackingStorage)){renderAction();return}
     if(globalThis.__HUB_CENTRAL_LAB_MODE__===true){
       handoffButton.disabled=true;
       try{
@@ -977,7 +1107,7 @@ export function mountPresellDeployWorkflow({root,storage=globalThis.localStorage
         if(delivery?.id)destination.searchParams.set('campaign_delivery_id',delivery.id);
         handoffButton.textContent='Abrindo criação de campanha…';
         globalThis.location.assign(destination.href);
-      }catch(error){handoffButton.disabled=false;const message=by(root,'#copyPresellCampaignHandoffStatus');if(message)message.textContent='A transferência central não foi confirmada. Confira e tente novamente.';}
+      }catch(error){handoffButton.disabled=false;console.error('Falha na transferência central:',error);const message=by(root,'#copyPresellCampaignHandoffStatus');if(message)message.textContent=error?.code==='VERSION_CONFLICT'?'Os dados mudaram durante a transferência. Atualize a página e tente novamente.':(error?.message||'A transferência central não foi confirmada. Confira e tente novamente.');}
       return;
     }
     const payload=writeGoogleAdsPresellCampaignHandoff(prepared.payload,storage);

@@ -44,3 +44,5 @@
 .billing-root .billing-modal-card{border:0}
 .billing-mcc-correction .billing-form-grid>label:not(#billingPlatformField):not(#billingValueBrlField):not(#billingValueUsdField){display:none}
 .billing-covered td{opacity:.78}
+
+.billing-guru-match-alert{margin:12px 0;padding:12px 14px;border:1px solid #d75261;border-radius:10px;background:#321b29;color:#ffd6da}.billing-guru-match-alert[hidden]{display:none}.billing-guru-match-alert p{margin:4px 0 9px;color:#f6b8bf;font-size:.8rem}.billing-guru-match-button{display:inline-block;margin:0 8px 5px 0;padding:7px 10px;border:1px solid #e36570;border-radius:7px;background:#8c2436;color:#fff;font-weight:700;cursor:pointer}.billing-guru-match-button:hover{background:#a62b40}

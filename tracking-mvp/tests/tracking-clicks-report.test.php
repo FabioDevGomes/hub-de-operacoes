@@ -66,14 +66,28 @@ $pdo = new TrackingClicksFixturePdo([[
     'date_utc' => '2026-10-21', 'product_key' => 'metabo-zinvero', 'presell_host' => 'metabo.zinvero.shop',
     'page_views' => '3', 'outbound_clicks' => '1',
 ]]);
-$rows = tracking_clicks_fetch_report($pdo, $range);
+$rows = tracking_clicks_fetch_report($pdo, $range, 'gurumedia');
 expect_tracking_clicks_same([[
-    'date_utc' => '2026-10-21', 'product_key' => 'metabo-zinvero', 'presell_host' => 'metabo.zinvero.shop',
+    'date_utc' => '2026-10-21', 'product_key' => 'metabo-zinvero', 'product_label' => null, 'presell_host' => 'metabo.zinvero.shop',
     'page_views' => 3, 'outbound_clicks' => 1,
 ]], $rows, 'Only aggregated event counts and product/host keys leave the query.');
 expect_tracking_clicks(str_contains($pdo->preparedSql, "event_type IN ('page_view', 'outbound_click')"), 'The SQL must count only visits and outbound clicks.');
-expect_tracking_clicks(str_contains($pdo->preparedSql, 'GROUP BY DATE(received_at_utc), product_key, presell_host'), 'The query must group by day, product, and pre-sell host.');
-expect_tracking_clicks(str_contains($pdo->preparedSql, 'received_at_utc >= :start_at_utc') && str_contains($pdo->preparedSql, 'received_at_utc < :end_before_utc'), 'The report must use a prepared UTC date range.');
+expect_tracking_clicks(str_contains($pdo->preparedSql, 'GROUP BY DATE(e.received_at_utc), e.product_key, d.product_label, e.presell_host, traffic_source'), 'The query must group by day, product, and pre-sell host.');
+expect_tracking_clicks(str_contains($pdo->preparedSql, 'e.received_at_utc >= :start_at_utc') && str_contains($pdo->preparedSql, 'e.received_at_utc < :end_before_utc'), 'The report must use a prepared UTC date range.');
 expect_tracking_clicks(!preg_match('/SELECT\s+.*\b(visitor_id|gclid|gbraid|wbraid|clickbank_extclid|page_url|destination_url)\b/is', $pdo->preparedSql), 'The report SQL must not select visitor or click identifiers.');
+
+$accountPdo = new TrackingClicksFixturePdo([
+    ['date_utc'=>'2026-10-21','product_key'=>'produto-conta-7890','product_label'=>'Produto - conta 7890','presell_host'=>'produto.example.com','page_views'=>'3','outbound_clicks'=>'1'],
+    ['date_utc'=>'2026-10-21','product_key'=>'produto-conta-7891','product_label'=>'Produto - conta 7891','presell_host'=>'produto.example.net','page_views'=>'7','outbound_clicks'=>'2'],
+]);
+$accountRows = tracking_clicks_fetch_report($accountPdo, $range, 'gurumedia');
+expect_tracking_clicks_same('produto-conta-7890', $accountRows[0]['product_key'], 'First account must retain its Track key.');
+expect_tracking_clicks_same('produto.example.com', $accountRows[0]['presell_host'], 'First account must retain its hostname.');
+expect_tracking_clicks_same(3, $accountRows[0]['page_views'], 'First account counts must remain separate.');
+expect_tracking_clicks_same('produto-conta-7891', $accountRows[1]['product_key'], 'Second account must retain its Track key.');
+expect_tracking_clicks_same('produto.example.net', $accountRows[1]['presell_host'], 'Second account must retain its hostname.');
+expect_tracking_clicks_same(2, $accountRows[1]['outbound_clicks'], 'Second account counts must remain separate.');
+expect_tracking_clicks(str_contains($accountPdo->preparedSql, 'd.platform = :platform'), 'Events must be filtered by platform.');
+expect_tracking_clicks(str_contains($accountPdo->preparedSql, 'd.page_host = e.presell_host'), 'Events must be joined to their registered hostname.');
 
 echo "Testes do relatório agregado de cliques aprovados.\n";

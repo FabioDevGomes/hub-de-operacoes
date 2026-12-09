@@ -1,0 +1,16 @@
+export function mountStorefrontIdentity(root, {fetcher = globalThis.fetch} = {}) {
+  const section=root.querySelector('#storefrontIdentity'), name=root.querySelector('#storefrontIdentityName'), intro=root.querySelector('#storefrontIdentityIntro'), disclosure=root.querySelector('#storefrontIdentityDisclosure'), save=root.querySelector('#storefrontIdentitySave'), reload=root.querySelector('#storefrontIdentityReload'), status=root.querySelector('#storefrontIdentityStatus');
+  if (!section || !name || !intro || !disclosure || !save || !reload || !status) return false;
+  let revision='', ready=false, edits=0;
+  const request=async (path,body) => {const r=await fetcher(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const data=await r.json();if(!r.ok)throw Error(data.error||'Não foi possível acessar a configuração.');return data};
+  function readValues(){return {name:name.value.trim(),intro:intro.value.trim(),disclosure:disclosure.value.trim()}}
+  async function load(force=false){
+    const before=edits;reload.disabled=true;
+    try {const result=await request('/api/organic/storefront/identity/read',{});if(result.status==='present') {const v=result.identity;if(!/^[a-f0-9]{32}$/.test(v?.revision)||typeof v.name!=='string'||typeof v.intro!=='string'||typeof v.disclosure!=='string')throw Error('Configuração inválida.');revision=v.revision;if(before===edits){name.value=v.name;intro.value=v.intro;disclosure.value=v.disclosure}} else if(result.status==='missing'){revision='';if(before===edits){name.value='';intro.value='';disclosure.value=''}}else throw Error('Configuração inválida.');ready=true;save.disabled=false;status.textContent=before===edits?'Configuração carregada.':'A configuração foi carregada; suas alterações na tela foram preservadas.';}
+    catch(e){ready=false;save.disabled=true;status.textContent=e.message||'Não foi possível carregar a configuração.'}finally{reload.disabled=false}
+  }
+  for(const field of [name,intro,disclosure])field.addEventListener('input',()=>{edits++;status.textContent='Alterações ainda não salvas.'});
+  reload.addEventListener('click',()=>{if(edits && !globalThis.confirm('Recarregar a configuração salva e descartar as alterações não salvas nesta tela?'))return;edits=0;void load(true)});
+  save.addEventListener('click',async()=>{if(!ready)return;const values=readValues();if(!values.name){status.textContent='Informe o nome da vitrine.';name.focus();return}const at=edits;save.disabled=true;status.textContent='Salvando configuração…';try{const result=await request('/api/organic/storefront/identity/save',{...values,expectedRevision:revision});if(result.status==='conflict'){status.textContent='Outra aba alterou a configuração. Suas alterações permanecem aqui; copie-as antes de recarregar.';return}if(result.status!=='saved'||!/^[a-f0-9]{32}$/.test(result.revision))throw Error('Não foi possível confirmar o salvamento.');revision=result.revision;status.textContent=edits===at?'Configuração salva para todas as entregas.':'Configuração salva; há novas alterações ainda não salvas.';if(edits===at)edits=0;}catch(e){status.textContent='Não foi possível confirmar o salvamento. Recarregue para conferir; suas alterações permanecem na tela.'}finally{save.disabled=!ready}});
+  section.hidden=false;save.disabled=true;void load();return true;
+}

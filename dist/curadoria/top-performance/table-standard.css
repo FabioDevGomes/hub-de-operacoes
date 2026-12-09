@@ -28,6 +28,12 @@
   background: #132b44;
 }
 
+#rows button.trends-badge.unsearched:not(.in_analysis) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none !important;
+}
+
 /* Mantém o valor e o indicador de movimento alinhados no centro de suas colunas. */
 .hub-table-layout th[data-col="payout"] .sort-btn,
 .hub-table-layout th[data-col="movement"] .sort-btn,

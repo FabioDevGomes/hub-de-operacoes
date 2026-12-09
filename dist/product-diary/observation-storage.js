@@ -81,6 +81,9 @@
       });
     }finally{db.close()}
   }
+  async function appendDeviceBidEvent({openDatabase,domain,input}){
+    const db=await openDatabase();try{return await new Promise((resolve,reject)=>{const tx=db.transaction('bases','readwrite'),store=tx.objectStore('bases'),request=store.get('atual');let result,changed=false,failure;request.onsuccess=()=>{try{if(!request.result)throw Error('Carregue a base local antes de registrar o ajuste.');result=domain.appendDeviceBidEvent(request.result,input);changed=result!==request.result;if(changed)store.put(result,'atual')}catch(error){failure=error;tx.abort()}};tx.oncomplete=()=>resolve({base:result,changed});tx.onerror=()=>reject(failure||tx.error||Error('Não foi possível registrar o ajuste.'));tx.onabort=()=>reject(failure||tx.error||Error('Registro cancelado.'))})}finally{db.close()}
+  }
   async function appendBudgetAdjustmentEvent({openDatabase,domain,input}){
     const db=await openDatabase();
     try{
@@ -149,5 +152,13 @@
       });
     }finally{db.close()}
   }
-  global.ProductDiaryObservationStorage=Object.freeze({save,appendAutomaticPauseEvent,appendObservedAutomaticPauseEvent,appendCpaAdjustmentEvent,appendBudgetAdjustmentEvent,appendSearchTermsAnalysisEvent,appendCampaignListOpenedEvent,appendCampaignKeywordAddedEvents});
+  async function appendPauseExceptionEvent({openDatabase,domain,input}){
+    const db=await openDatabase();
+    try{return await new Promise((resolve,reject)=>{
+      const tx=db.transaction('bases','readwrite'),store=tx.objectStore('bases'),request=store.get('atual');let result,changed=false,failure;
+      request.onsuccess=()=>{try{if(!request.result)throw new Error('Carregue a base local antes de registrar a exceção.');result=domain.appendPauseExceptionEvent(request.result,input);changed=result!==request.result;if(changed)store.put(result,'atual')}catch(error){failure=error;tx.abort()}};
+      tx.oncomplete=()=>resolve({base:result,changed});tx.onerror=()=>reject(failure||tx.error||new Error('Não foi possível registrar a exceção no Diário.'));tx.onabort=()=>reject(failure||tx.error||new Error('O registro da exceção foi cancelado.'));
+    })}finally{db.close()}
+  }
+  global.ProductDiaryObservationStorage=Object.freeze({save,appendAutomaticPauseEvent,appendObservedAutomaticPauseEvent,appendPauseExceptionEvent,appendCpaAdjustmentEvent,appendDeviceBidEvent,appendBudgetAdjustmentEvent,appendSearchTermsAnalysisEvent,appendCampaignListOpenedEvent,appendCampaignKeywordAddedEvents});
 })(typeof window==='object'?window:globalThis);

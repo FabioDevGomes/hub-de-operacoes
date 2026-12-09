@@ -3,16 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Hub v1.386.40 · Entrega de campanha · Hub de Operações</title>
+  <title>Hub v1.434.0 · Entrega de campanha · Hub de Operações</title>
   <link rel="icon" type="image/png" href="/favicon.png">
-  <link rel="stylesheet" href="/sidebar-component.css?v=26">
+  <link rel="stylesheet" href="/sidebar-component.css?v=1.434.0">
   <link rel="stylesheet" href="/input-standard.css?v=1">
-  <link rel="stylesheet" href="styles.css?v=6">
+  <link rel="stylesheet" href="styles.css?v=14">
   <link rel="stylesheet" href="/hub-scrollbars.css?v=1">
+  <link rel="stylesheet" href="/hub-dialogs.css?v=1">
+  <script src="/hub-dialogs.js?v=1"></script>
+  <script src="/database.js"></script>
+  <script src="/overview-domain.js?v=47"></script>
+  <script src="/storage/campaign-base-reader.js?v=1"></script>
+  <script src="/google-ads/google-ads-source-preference.js"></script>
 <!-- hub-system-version:start -->
-<meta name="hub-system-version" content="1.386.40">
-<link rel="stylesheet" href="/system-version.css?v=1.386.40">
-<script defer src="/system-version.js?v=1.386.40"></script>
+<meta name="hub-system-version" content="1.434.0">
+<link rel="stylesheet" href="/system-version.css?v=1.434.0">
+<script defer src="/system-version.js?v=1.434.0"></script>
 <!-- hub-system-version:end -->
 </head>
 <body>
@@ -25,25 +31,45 @@
     </aside>
     <main class="delivery-main">
       <header class="delivery-header">
-        <div><p class="eyebrow">FLUXO LOCAL</p><h1>Entrega de campanha</h1><p class="intro">Acompanhe os dados da oferta entre Curadoria, Asset Studio, Ficha e Pre-Sell e criação da campanha.</p></div>
+        <div><p class="eyebrow">FLUXO LOCAL</p><h1>Entrega de campanha</h1><p class="intro">Acompanhe a oferta da Curadoria à Pré-sell e à criação da campanha.</p></div>
         <a class="button" data-curadoria-back-link href="/curadoria/">Voltar à Curadoria</a>
       </header>
       <section class="delivery-context card" aria-labelledby="deliveryOfferTitle">
-        <div class="context-title-row"><div><p class="eyebrow">OFERTA SELECIONADA</p><h2 id="deliveryOfferTitle">Carregando entrega…</h2></div><label class="delivery-picker-label">Entregas salvas neste navegador<select id="deliveryPicker" class="control"></select></label></div>
+        <div class="context-title-row"><div><p class="eyebrow">OFERTA SELECIONADA</p><h2 id="deliveryOfferTitle">Carregando entrega…</h2></div><label class="delivery-picker-label">Entregas salvas neste navegador<select id="deliveryPicker" class="control"></select><button type="button" id="removeDelivery" class="button" disabled>Excluir entrega selecionada</button><small id="removeDeliveryHelp" class="muted"></small></label></div>
         <p id="deliveryMeta" class="muted"></p>
         <p id="deliveryCommission" class="delivery-commission" role="status" aria-live="polite"></p>
-        <div id="deliveryData" class="delivery-data-grid"></div>
+        <div id="deliveryOverview" class="delivery-overview" aria-live="polite"></div>
+        <section class="delivery-lifecycle" aria-labelledby="deliveryLifecycleTitle">
+          <div><h3 id="deliveryLifecycleTitle">Situação na esteira</h3><p data-lifecycle-state>Selecione uma entrega.</p><small>Organização da entrega no Hub; não altera o status das campanhas no Google Ads.</small></div>
+          <div class="lifecycle-controls"><label for="deliveryLifecycleSelect">Alterar situação</label><select id="deliveryLifecycleSelect" class="control" data-lifecycle-select disabled><option value="">Selecione uma situação</option><option value="preparation">Em preparação</option><option value="monitoring">Em acompanhamento</option><option value="paused">Pausada</option><option value="closed">Encerrada</option></select><div><button class="button" type="button" data-lifecycle-save disabled>Salvar situação</button> <button class="button" type="button" data-lifecycle-reload disabled>Atualizar situação</button></div><small data-lifecycle-message role="status" aria-live="polite"></small></div>
+        </section>
+        <section class="delivery-performance" aria-labelledby="deliveryPerformanceTitle">
+          <div class="performance-header"><div><h3 id="deliveryPerformanceTitle">Desempenho do lote</h3><p>Valores observados das campanhas vinculadas à entrega.</p></div><button type="button" class="button" data-performance-refresh>Atualizar dados</button></div>
+          <div class="performance-stats" data-performance-stats></div>
+          <p class="performance-note" data-performance-note role="status" aria-live="polite">Carregando desempenho…</p>
+          <p class="performance-note">O valor de conversão do Diário não comprova venda conciliada por postback.</p>
+          <details class="performance-detail"><summary>Detalhes por campanha e conta</summary><div data-performance-detail></div></details>
+        </section>
       </section>
       <section class="delivery-steps" aria-label="Etapas">
-        <article class="card step-card" data-stage="curadoria"><div class="step-number">1</div><div class="step-body"><p class="eyebrow">OFERTA</p><h2>Curadoria</h2><p>A oferta, os GEOs selecionados, a comissão e as palavras-chave ficam associados à entrega. Abra a mesma oferta para revisar ou editar os dados salvos.</p><p class="step-status" data-stage-status="curadoria"></p></div><a class="button primary" data-stage-link="curadoria">Editar oferta na Curadoria</a></article>
-        <article class="card step-card" data-stage="assets"><div class="step-number">2</div><div class="step-body"><p class="eyebrow">ASSETS</p><h2>Asset Studio</h2><p>O nome do produto será sugerido. O Studio continua usando as permissões e a pasta local já configuradas; a geração de assets é manual.</p><label class="asset-studio-route-option"><input id="deliveryExistingLocalPage" type="checkbox"><span>Usar página local existente</span></label><p class="step-status" data-stage-status="assets"></p></div><a class="button primary" data-stage-link="assets">Abrir Asset Studio</a></article>
-        <article class="card step-card" data-stage="presell"><div class="step-number">3</div><div class="step-body"><p class="eyebrow">PÁGINA</p><h2>Ficha e Pre-Sell</h2><p>Produto e link de afiliado serão preenchidos apenas se os campos estiverem vazios. A publicação e a confirmação da URL continuam no fluxo da Ficha.</p><p class="step-status" data-stage-status="presell"></p></div><a class="button primary" data-stage-link="presell">Abrir Ficha e Pre-Sell</a></article>
-        <article class="card step-card" data-stage="campaign"><div class="step-number">4</div><div class="step-body"><p class="eyebrow">CAMPANHA</p><h2>Criar campanha</h2><p>A oferta vinculada será selecionada para importar palavras-chave. A URL final oficial será recebida da Pre-Sell publicada. A checagem automática de funcionamento da URL fica para uma melhoria futura.</p><p class="step-status" data-stage-status="campaign"></p></div><a class="button primary" data-stage-link="campaign">Abrir criação de campanha</a></article>
+        <div class="card section-body" id="organicEntry" hidden><a class="button primary" id="organicLink" hidden>Continuar para tráfego orgânico</a></div>
+        <details class="card delivery-section" data-completion-section="curadoria"><summary>1. Oferta e Curadoria</summary>
+        <article class="step-card" data-stage="curadoria"><div class="step-number">1</div><div class="step-body"><p class="eyebrow">OFERTA</p><h2>Curadoria</h2><p>A oferta, os GEOs selecionados, a comissão e as palavras-chave ficam associados à entrega. Abra a mesma oferta para revisar ou editar os dados salvos.</p><p class="step-status" data-stage-status="curadoria"></p></div><a class="button primary" data-stage-link="curadoria">Editar oferta na Curadoria</a></article>
+          <div id="deliveryData" class="delivery-data-grid"></div>
+        </details>
+        <details class="card delivery-section" data-completion-section="presell"><summary>2. Pré-sells, hospedagem e tracking</summary>
+        <article class="step-card" data-stage="presell"><div class="step-number">2</div><div class="step-body"><p class="eyebrow">PÁGINA</p><h2>Pré-sell</h2><p>Confira a oferta e selecione as contas para criar a página com o Codex.</p><p class="step-status" data-stage-status="presell"></p></div><div class="delivery-presell-actions"><a class="button primary" data-stage-link="presell" data-presell-type="popup">Criar Pré-sell pop-up</a><a class="button primary" data-stage-link="presell" data-presell-type="robusta">Criar Pré-sell robusta</a></div></article>
+        </details>
+        <details class="card delivery-section" data-completion-section="campaign"><summary>3. Campanhas e contas</summary>
+        <article class="step-card" data-stage="campaign"><div class="step-number">3</div><div class="step-body"><p class="eyebrow">CAMPANHA</p><h2>Criar campanha</h2><p>A oferta vinculada será selecionada para importar palavras-chave. A URL final oficial será recebida da Pre-Sell publicada. A checagem automática de funcionamento da URL fica para uma melhoria futura.</p><p class="step-status" data-stage-status="campaign"></p><div id="manualPresenceConfirmations" class="manual-presence-panel" hidden></div><small>A entrega é concluída automaticamente quando todas as etapas aplicáveis estiverem confirmadas.</small></div><a class="button primary" data-stage-link="campaign">Abrir criação de campanha</a></article>
+        </details>
+        <details class="card delivery-section" data-completion-section="resources"><summary>4. Copy e recursos do anúncio</summary><div class="section-body"><p>Consulte a copy e os recursos no lote. A confirmação no Hub não comprova aprovação ou veiculação.</p><a class="button" data-stage-link="campaign">Abrir copy e recursos</a></div></details>
+
       </section>
       <p id="deliveryMessage" class="delivery-message" role="status" aria-live="polite"></p>
     </main>
   </div>
-  <script type="module" src="app.mjs?v=13"></script>
-  <script src="/sidebar-component.js?v=20261101-quick-access-pins"></script>
+  <script type="module" src="app.mjs?v=38"></script>
+  <script src="/sidebar-component.js?v=1.434.0"></script>
 </body>
 </html>

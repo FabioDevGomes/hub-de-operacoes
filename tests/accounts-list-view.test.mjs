@@ -10,6 +10,8 @@ function mockRoot() {
     accountDirectoryActiveCount:{textContent:''},
     accountDirectorySuspendedCount:{textContent:''},
     accountDirectoryWidthsMessage:{textContent:''},
+    accountDirectoryApiRefresh:{disabled:false,handlers:{},addEventListener(type,handler){this.handlers[type]=handler;}},
+    accountDirectoryApiStatus:{textContent:'',dataset:{}},
     accountDirectoryBody:{innerHTML:''},
     accountDirectoryTable:{attributes:new Map(),setAttribute(key,value){this.attributes.set(key,String(value));},getAttribute(key){return this.attributes.get(key)||null;},removeAttribute(key){this.attributes.delete(key);}},
     accountDirectoryHeaders:[],
@@ -188,7 +190,7 @@ test('adding account columns preserves existing six-column width preferences',()
 });
 
 test('payment-profile and metric columns can resize below their previous floors',()=>{
-  const columns=[['paymentProfile',2,120],['impressions',6,92],['clicks',7,84],['campaignCount',8,112],['conversions',9,96]];
+  const columns=[['paymentProfile',2,100],['impressions',6,68],['clicks',7,60],['campaignCount',8,88],['conversions',9,72]];
   for(const [key,index,minimum] of columns){
     const storage=memoryStorage(),{root,fields,listeners}=mockRoot();resizeFixture(fields);const columnHandle=fields.accountDirectoryResizers[index];
     mount({root,getSnapshot:snapshot,format:{date:value=>value},storage}).render();
@@ -208,7 +210,7 @@ test('account directory column resizing supports keyboard, cancellation, width l
   handle.setPointerCapture=id=>{handle.pointerId=id};handle.hasPointerCapture=id=>handle.pointerId===id;handle.releasePointerCapture=()=>{handle.pointerId=null};
   const event=(x,target=handle)=>({button:0,pointerId:3,clientX:x,target:{closest(selector){return selector==='[data-account-column-resizer]'?target:null;}},preventDefault(){},stopPropagation(){}});
   listeners.pointerdown(event(100));listeners.pointermove(event(-500));
-  assert.equal(handle.getAttribute('aria-valuenow'),'132','a largura mínima é aplicada');
+  assert.equal(handle.getAttribute('aria-valuenow'),'112','a largura mínima é aplicada');
   listeners.pointercancel(event(-500));assert.equal(fields.accountDirectoryTable.getAttribute('style'),null,'cancelar restaura o layout anterior');
   listeners.keydown({...event(),key:'ArrowRight',shiftKey:true});
   assert.equal(handle.getAttribute('aria-valuenow'),'170','Shift + seta ajusta 30 px');
@@ -222,7 +224,7 @@ test('account directory saves changed details together and closes after success'
   const controller = mount({root,getSnapshot:snapshot,format:{date:value=>value},storage});
   controller.render();
 
-  assert.equal((accountsListTemplate.match(/<th\b/g)||[]).length,12);
+  assert.equal((accountsListTemplate.match(/<th\b/g)||[]).length,13);
   assert.match(accountsListTemplate,/<th scope="col" data-column="startDate"[^>]*>[\s\S]*?<th scope="col" data-column="creationDate"[^>]*title="Data real de criação; não inferida da primeira captura"[\s\S]*?Data de criação/,'Data de criação aparece ordenável logo após Data de início');
   assert.match(accountsListTemplate,/<th scope="col" data-column="impressions" aria-sort="none" title="Soma das impressões diárias registradas no Diário de campanha para esta conta"><button[^>]*data-account-directory-sort="impressions"[^>]*>.*?Impressões totais/s);
   assert.match(accountsListTemplate,/<th scope="col" data-column="clicks" aria-sort="none" title="Soma dos cliques diários registrados no Diário de campanha para esta conta"><button[^>]*data-account-directory-sort="clicks"[^>]*>.*?Cliques totais/s);
@@ -243,7 +245,7 @@ test('account directory saves changed details together and closes after success'
   assert.doesNotMatch(fields.accountDirectoryBody.innerHTML,/data-account-email-open|data-account-payment-profile-open|hub-corner-edit/,'os links de edição não ficam mais dentro das colunas de dados');
   const empty = mockRoot();
   mount({root:empty.root,getSnapshot:()=>({}),format:{date:value=>value},storage}).render();
-  assert.match(empty.fields.accountDirectoryBody.innerHTML,/colspan="12"/,'estado vazio acompanha as doze colunas');
+  assert.match(empty.fields.accountDirectoryBody.innerHTML,/colspan="13"/,'estado vazio acompanha as treze colunas');
 
   root.click('[data-account-create-open]');
   assert.equal(fields.accountDirectoryManualAccountDialog.open,true);
@@ -260,7 +262,7 @@ test('account directory saves changed details together and closes after success'
   assert.match(fields.accountDirectoryBody.innerHTML,/class="account-directory-email-value" title="E-mail não definido">Não definido<\/span>/);
   assert.match(fields.accountDirectoryBody.innerHTML,/data-status="unset" data-account-status-open="777-888-9999"[^>]*>Não definido<\/button>/);
   assert.match(fields.accountDirectoryBody.innerHTML,/data-account-edit-open="777-888-9999"[^>]*aria-label="Editar e-mail ou ID de perfil de pagamento da conta 777-888-9999"/);
-  assert.match(fields.accountDirectoryBody.innerHTML,/<td data-column="mcc" title="Não identificada">Não identificada<\/td><td data-column="startDate" class="account-directory-date">—<\/td><td data-column="creationDate" class="account-directory-date">—/);
+  assert.match(fields.accountDirectoryBody.innerHTML,/<td data-column="mcc" title="Não identificada">Não identificada<\/td><td data-column="apiValidation"[\s\S]*?<\/td><td data-column="startDate" class="account-directory-date">—<\/td><td data-column="creationDate" class="account-directory-date">—/);
 
   openAccountEdit(root,fields,'111-222-3333');
   assert.equal(fields.accountDirectoryEmailInput.value,'');

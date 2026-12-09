@@ -1,0 +1,4 @@
+import {test} from 'node:test';import {strict as assert} from 'node:assert';import {reconcileAffiliateEditor} from '../src/curadoria/top-performance/guru-media-campaign-delivery-view.mjs';
+test('mostra link recebido enquanto o campo aberto ainda está vazio',()=>{assert.deepEqual(reconcileAffiliateEditor({draft:'',editing:true,previousSaved:'',saved:'https://example.test/'}),{draft:'https://example.test/',editing:false})});
+test('preserva texto que o usuário está digitando',()=>{assert.deepEqual(reconcileAffiliateEditor({draft:'https://rascunho',editing:true,previousSaved:'',saved:'https://example.test/'}),{draft:'https://rascunho',editing:true})});
+test('mantém edição quando o link salvo não mudou',()=>{assert.deepEqual(reconcileAffiliateEditor({draft:'https://rascunho',editing:true,previousSaved:'https://antigo/',saved:'https://antigo/'}),{draft:'https://rascunho',editing:true})});

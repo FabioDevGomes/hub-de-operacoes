@@ -38,11 +38,11 @@ assert.ok(source.includes('isSalesPageType(record.salesPageType)'), 'metadado ma
 assert.ok(source.includes('(record.affiliateLink == null || normalizeAffiliateLink(record.affiliateLink) === record.affiliateLink)'), 'metadado de afiliado é opcional e URL inválida também é rejeitada na validação/backup');
 assert.match(source,/export async function saveAffiliateLink\(identity,\s*value\)/,'link usa uma operação de persistência própria');
 assert.match(source,/stored=\{manualCountries:\[\],\.\.\.request\.result,\.\.\.identity,affiliateLink\}/,'salvar o link atualiza somente o campo e preserva os demais metadados locais');
-assert.match(source,/offerMetadata: await getAll\(STORES\.offerMetadata\)/,'o link entra no backup completo existente sem uma nova store');
+assert.match(source,/offerMetadata: await backupCharts\(await getAll\(STORES\.offerMetadata\)\)/,'o link entra no backup completo existente sem uma nova store');
 assert.ok(source.includes("import {isSalesPageType} from './sales-page-type.mjs?v=3'"), 'validação reutiliza o contrato compartilhado sem nova store ou migração');
 assert.match(source, /tx\.objectStore\(STORES\.captures\)\.add\(capture\)/, 'capturas são acrescentadas sem substituir a coleção anterior');
 assert.match(source, /export async function exportBackup\(\)/);
-assert.match(source, /offerMetadata: await getAll\(STORES\.offerMetadata\)/, 'o backup completo inclui países manuais');
+assert.match(source, /offerMetadata: await backupCharts\(await getAll\(STORES\.offerMetadata\)\)/, 'o backup completo inclui países manuais');
 assert.match(source, /trends: await getAll\(STORES\.trends\)/, 'o backup completo inclui avaliações e candidatas de Trends');
 assert.match(source, /images: await getAll\(STORES\.images\)/, 'o backup completo inclui avaliações e negativas de Imagens');
 assert.match(source, /decisions: await getAll\(STORES\.decisions\)/, 'o backup completo inclui as decisões próprias da ClickBank');

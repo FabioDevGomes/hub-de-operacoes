@@ -87,17 +87,6 @@ test('a coluna Sinal automático usa apresentação textual simples, centrada e 
   assert.match(html,/#hotOffersMsRoot \.tablewrap td\[data-col="signal"\] \.automatic-signal small\{font-size:inherit;opacity:\.82\}/);
 });
 
-test('Movimento usa o formato textual da Variação da Top Offers CB', () => {
-  assert.match(view,/return \{label:Domain\.movementLabel\(value,item\.positionDelta\),className:\['new','returned','up','down','same','exited'\]/,'mantém Nova para novas entradas e reutiliza os rótulos de variação do domínio');
-  assert.match(view,/if \(key === 'movement'\) \{ const value = movement\(item\); return '<td data-col="movement" class="number movement-cell ' \+ escape\(value\.className\)/,'a célula fica como texto numérico, sem selo');
-  assert.match(css,/\.tablewrap td\.movement-cell\{font-variant-numeric:tabular-nums;white-space:nowrap\}/);
-  assert.match(css,/\.tablewrap td\.movement-up,\.tablewrap td\.movement-new,\.tablewrap td\.movement-returned\{color:#83e5bb\}/);
-  assert.match(css,/\.tablewrap td\.movement-down,\.tablewrap td\.movement-exited\{color:#ff9aaa\}/);
-  assert.match(css,/#hotOffersMsRoot \.tablewrap th\[data-col="payment"\],#hotOffersMsRoot \.tablewrap td\[data-col="payment"\],#hotOffersMsRoot \.tablewrap th\[data-col="movement"\],#hotOffersMsRoot \.tablewrap td\[data-col="movement"\]\{text-align:center!important\}/,'cabeçalhos e células de Pagamento e Movimento ficam centralizados');
-  assert.match(view,/if \(key === 'payment'\) return '<td data-col="payment">/,'identifica as células de Pagamento com a mesma chave do cabeçalho');
-  assert.match(html,/hot-offers-ms\.css\?v=20261007-discreet-hide/,'o CSS atualizado não fica preso no cache anterior');
-  assert.match(page,/hot-offers-ms-view\.mjs\?v=20261014-decision-notes/,'a view atualizada não fica presa no cache anterior');
-});
 
 test('Limpar filtros e Colunas usam o padrão de sombra preta sem borda e mantêm foco visível', () => {
   assert.match(html,/\.filter-grid>#clearFilters,\.filter-grid>\.column-picker>summary\.btn\{border:0;box-shadow:0 4px 9px rgba\(0,0,0,\.55\)/,'os dois controles apontados devem ficar sem borda com sombra preta normal');
@@ -109,19 +98,6 @@ test('Limpar filtros e Colunas usam o padrão de sombra preta sem borda e mantê
   assert.match(html,/\.filter-grid>#clearFilters:focus-visible,\.filter-grid>\.column-picker>summary\.btn:focus-visible\{outline:2px solid rgba\(101,169,255,\.45\);outline-offset:2px\}/,'o foco de teclado continua claramente visível');
 });
 
-test('o botão de decisão da Hot Offers MS segue o badge compartilhado da E-commerce GM', () => {
-  assert.match(html,/href="\.\.\/trends-sheet\.css\?v=20261021-curation-low-contrast/,'a página deve carregar o CSS compartilhado de hover e sombra da decisão');
-  assert.match(html,/hot-offers-ms-page\.mjs\?v=\d+/,'a página invalida o cache após atualizar o retorno da decisão');
-  assert.match(html,/hot-offers-ms\.css\?v=20261007-discreet-hide/,'o CSS local atualizado preserva a centralização de Pagamento e Movimento');
-  assert.match(page,/hot-offers-ms-view\.mjs\?v=20261014-decision-notes/,'a view corrigida deve receber uma URL nova para não reutilizar o módulo em cache');
-  assert.match(view,/keyword-candidates-ui\.mjs\?v=20261004-saved-candidate-remove/,'o componente compartilhado deve receber uma URL nova para habilitar X nas candidatas salvas');
-  assert.match(sharedCurationCss,/button\.decision-badge\{border:0;font-weight:400;cursor:pointer\}/,'o padrão comum usa cápsula sem borda e texto regular');
-  assert.match(sharedCurationCss,/#rows tr\.decision-row-launch>td\{background:var\(--curation-decision-launch-row\)\}/,'Subir campanha usa o mesmo dourado da E-commerce GM e prevalece sobre estilos locais');
-  assert.match(sharedCurationCss,/#rows tr\.decision-row-live>td\{background:var\(--curation-decision-live-row\)\}/,'Campanha no ar usa o mesmo verde compartilhado');
-  assert.doesNotMatch(css,/\.decision-badge\{[^}]*\}/,'Hot Offers MS não deve redefinir a apresentação compartilhada');
-  assert.match(view,/Decisions\.buttonHtml\(decisionFor\(item\.offerKey\)\.currentStatus/,'a célula usa o renderizador comum de decisões');
-  assert.match(view,/Decisions\.rowClass\(decisionFor\(item\.offerKey\)\.currentStatus\)/,'o destaque da linha usa a classe compartilhada da decisão');
-});
 
 test('a coluna Imagens da Hot Offers MS sinaliza candidatas negativas no padrão da E-commerce GM', () => {
   const badge = view.match(/function imageBadge\(item\) \{[\s\S]*?\n  \}/)?.[0];

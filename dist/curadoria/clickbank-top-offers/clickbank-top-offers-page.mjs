@@ -1,20 +1,20 @@
 import * as Domain from './clickbank-top-offers-domain.mjs?v=6';
 import {clickBankPendingSteps} from './clickbank-curation-progress.mjs?v=1';
 import {termosNegativosParaEntrega} from './entrega-termos-lab.mjs';
-import * as Storage from './clickbank-top-offers-storage.mjs?v=19';
-import {mountClickBankTopOffersView} from './clickbank-top-offers-view.mjs?v=74';
+import * as Storage from './clickbank-top-offers-storage.mjs?v=20';
+import {mountClickBankTopOffersView} from './clickbank-top-offers-view.mjs?v=77';
 import {setCandidateReason} from '../top-performance/guru-keyword-reasons.mjs?v=2';
 import {mountExtensionCapture} from './extension-capture.mjs?v=7';
 import {mergeDtcCountries,removeManualCountry as removeManualCountryMetadata} from './dtc-country-capture.mjs?v=6';
 import {withSalesPageType} from './sales-page-type.mjs?v=3';
 import {brandBiddingLabel} from './brand-bidding.mjs?v=1';
-import * as Trends from '../trends-domain.mjs?v=5';
+import * as Trends from '../trends-domain.mjs?v=6';
 import {sameTrendAssessment} from '../trends-save-action.mjs?v=4';
 import * as Images from '../image-search-domain.mjs';
 import {clickBankImageCandidates,uniqueClickBankImageCandidates} from './clickbank-image-keyword-candidates.mjs?v=1';
 import * as Glimpse from '../glimpse-domain.mjs';
 import * as GlimpseStorage from '../glimpse-storage.mjs';
-import * as TopOffersDecision from './clickbank-top-offers-decision.mjs?v=decision-row-request-highlight-1';
+import * as TopOffersDecision from './clickbank-top-offers-decision.mjs?v=access-request-option-1';
 import {mountGlimpseHeaderAction} from '../glimpse-embed-controls.mjs?v=5';
 import {mountCurationListFocus} from '../list-focus.mjs?v=3';
 import {createCampaignDelivery,getCampaignDeliveriesForOffer,updateCampaignDeliveryCountriesForOffer,updateCampaignDeliveryPositiveKeywordsForOffer,updateCampaignDeliveryNegativeKeywordsForOffer,updateCampaignDeliveryImageSearchTermForOffer,listCampaignDeliveries,CAMPAIGN_DELIVERY_STORAGE_KEY} from '../../campaign-delivery/delivery-store.mjs?v=21';
@@ -77,6 +77,7 @@ function baseRecord(item) {
 }
 function metadataFor(item) { return offerMetadata.find(record => record.offerKey === item.offerKey) || {...baseRecord(item),manualCountries:[]}; }
 function trendsFor(item) { return trends.find(record => record.offerKey === item.offerKey) || {...baseRecord(item),assessments:[],keywordCandidates:[]}; }
+function currentTrendAssessment(record) { return Trends.currentAssessmentForRecord(record); }
 function imagesFor(item) { return images.find(record => record.offerKey === item.offerKey) || {...baseRecord(item),searchTerm:item.offerName,assessments:[]}; }
 function glimpseFor(item) {
   const productKey = Glimpse.normalize(item.offerName);
@@ -88,7 +89,7 @@ function show() { view.render({captures,offerMetadata,trends,images,decisions,gl
 function selectedDeliveryCountries(item,trendRecord=trendsFor(item),metadata=metadataFor(item)) {
   const selected=Array.isArray(trendRecord.pageDraft?.countries)
     ? trendRecord.pageDraft.countries
-    : (Trends.latestAssessment(trendRecord.assessments)?.countries||[]);
+    : (currentTrendAssessment(trendRecord)?.countries||[]);
   const allowed=new Set(metadata.manualCountries||[]);
   return [...new Set(selected.map(country=>String(country||'').trim().toUpperCase())
     .filter(country=>/^[A-Z]{2}$/.test(country)&&allowed.has(country)))];
@@ -96,7 +97,7 @@ function selectedDeliveryCountries(item,trendRecord=trendsFor(item),metadata=met
 async function syncDeliveryCountries(item,trendRecord=trendsFor(item),metadata=metadataFor(item)) {
   const linked=linkedDeliveries(item.offerKey);
   if(!linked.length&&!curationBridges.delivery)return true;
-  if(!Array.isArray(trendRecord.pageDraft?.countries)&&!Trends.latestAssessment(trendRecord.assessments))return true;
+  if(!Array.isArray(trendRecord.pageDraft?.countries)&&!currentTrendAssessment(trendRecord))return true;
   try {
     const countries=selectedDeliveryCountries(item,trendRecord,metadata);
     await updateDelivery(item,{countries},()=>updateCampaignDeliveryCountriesForOffer(item.offerKey,countries));
@@ -158,7 +159,7 @@ async function startCampaignDelivery(item) {
         const trend=trendsFor(item),savedTrend=latestRecord(trends,item);
         const source=(await listClickBankKeywordSources()).find(record=>record.offerKey===item.offerKey);
         const changes={imageSearchTerm:imagesFor(item).searchTerm||item.offerName,...termosNegativosParaEntrega(source)};
-        if(Array.isArray(trend.pageDraft?.countries)||Trends.latestAssessment(trend.assessments))changes.countries=selectedDeliveryCountries(item,trend,metadataFor(item));
+        if(Array.isArray(trend.pageDraft?.countries)||currentTrendAssessment(trend))changes.countries=selectedDeliveryCountries(item,trend,metadataFor(item));
         if(savedTrend&&Array.isArray(savedTrend.keywordCandidates))changes.positiveKeywords=savedTrend.keywordCandidates;
         await updateDelivery(item,changes,()=>{});
       }catch(error){console.error('Não foi possível sincronizar a entrega ClickBank.',error);view.showMessage('Não foi possível atualizar a entrega com os dados da Curadoria. Atualize e tente novamente.',{error:true});return false}
@@ -181,7 +182,7 @@ async function startCampaignDelivery(item) {
   const decision=decisions.find(record=>record.offerKey===item.offerKey)||{};
   const pending=clickBankPendingSteps(item,metadata,trendRecord,imagesFor(item),decision);
   if(pending.length){view.openOffer(item.offerKey,'trends');view.showMessage('Conclua as etapas pendentes da curadoria antes de iniciar a entrega: '+pending.map(step=>step.nome).join(', ')+'.',{error:true});return false}
-  const latestAssessment = Trends.latestAssessment(trendRecord.assessments);
+  const latestAssessment = currentTrendAssessment(trendRecord);
   const selectedCountries = Array.isArray(trendRecord.pageDraft?.countries)
     ? trendRecord.pageDraft.countries
     : (latestAssessment?.countries || []);
@@ -332,8 +333,9 @@ async function saveTrend(offerKey,status,draft={}) {
     assessmentId:crypto.randomUUID(),status,countries:[...new Set((draft.countries || []).filter(Boolean))].slice(0,5),
     productAge:draft.productAge || null,searchTerm:String(draft.term || item.offerName).trim(),date:Trends.localDateKey(),capturedAt:new Date().toISOString(),
   };
-  const assessmentChanged=!sameTrendAssessment(Trends.latestAssessment(old.assessments),{...trendDraft,status});
-  const stored = {...old,...baseRecord(item),pageDraft:null,assessments:assessmentChanged?Trends.appendAssessment(old.assessments,assessment):old.assessments};
+  const previousAssessment=currentTrendAssessment(old);
+  const assessmentChanged=!sameTrendAssessment(previousAssessment,{...trendDraft,status});
+  const stored = {...old,...baseRecord(item),pageDraft:null,currentAssessment:assessmentChanged?assessment:previousAssessment};
   try {
     const saved=await Storage.saveTrendPage(stored,metadataPatch);
     if(saved.metadata)offerMetadata=replaceRecord(offerMetadata,saved.metadata);

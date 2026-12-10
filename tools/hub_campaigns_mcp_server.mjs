@@ -23,6 +23,18 @@ export const hubTools = [
     annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false},
   },
   {
+    name:'diagnose_zero_impression_pause_rule',
+    description:'Diagnóstico somente leitura da regra de pausa por dias sem impressões. Lista por campanha o status salvo na última captura completa, sequência de dias observada, limite e motivo de inclusão/exclusão. Usa apenas a base local do Hub; não consulta Google Ads nem altera dados.',
+    inputSchema:{type:'object',additionalProperties:false,properties:{campaign_query:{type:'string',maxLength:253},offset:{type:'integer',minimum:0,default:0},limit:{type:'integer',minimum:1,maximum:100,default:100}}},
+    annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false},
+  },
+  {
+    name:'diagnose_reference_competitor_pause_rule',
+    description:'Diagnóstico somente leitura da regra de referência e concorrente por impressões. Lista por campanha o status salvo, produto/mercado, métricas consolidadas, referência escolhida e motivo de inclusão, proteção, exclusão ou bloqueio. Usa apenas dados locais e snapshots D0 retidos; não consulta Google Ads nem solicita pausas. A proteção externa de vendas pode não estar totalmente representada.',
+    inputSchema:{type:'object',additionalProperties:false,properties:{campaign_query:{type:'string',maxLength:253},offset:{type:'integer',minimum:0,default:0},limit:{type:'integer',minimum:1,maximum:100,default:100}}},
+    annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false},
+  },
+  {
     name:'get_storage_inventory',
     description:'Inventário somente leitura do localStorage do Hub, ordenado por tamanho estimado em caracteres, sem retornar conteúdo dos valores. Paginação disponível. A estimativa opcional da origem não discrimina IndexedDB por banco.',
     inputSchema:{type:'object',additionalProperties:false,properties:{limit:{type:'integer',minimum:1,maximum:100,default:25},offset:{type:'integer',minimum:0,default:0}}},
@@ -111,10 +123,13 @@ export async function callHub(tool, args, { hubUrl = HUB_URL, fetchImpl = global
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
+    const forwardedArgs = ['diagnose_zero_impression_pause_rule','diagnose_reference_competitor_pause_rule'].includes(tool) && args && Object.hasOwn(args, 'campaign_query')
+      ? Object.fromEntries(Object.entries(args).map(([key, value]) => [key === 'campaign_query' ? 'campaignQuery' : key, value]))
+      : args;
     const response = await fetchImpl(new URL('/api/mcp/query', hubUrl), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify(tool === 'get_storage_inventory' ? {tool:'get_auto_pause_diagnostics',arguments:{...args,mode:'storage_inventory'}} : tool === 'get_auto_pause_status' ? {tool:'get_auto_pause_diagnostics',arguments:{...args,mode:'pause_status'}} : { tool, arguments: args }),
+      body: JSON.stringify(tool === 'get_storage_inventory' ? {tool:'get_auto_pause_diagnostics',arguments:{...args,mode:'storage_inventory'}} : tool === 'get_auto_pause_status' ? {tool:'get_auto_pause_diagnostics',arguments:{...args,mode:'pause_status'}} : { tool, arguments: forwardedArgs }),
       signal: controller.signal,
     });
     const payload = await response.json().catch(() => ({}));

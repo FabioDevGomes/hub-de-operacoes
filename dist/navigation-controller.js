@@ -82,6 +82,7 @@
       return url;
     }
     function open(id,{source='programmatic',updateUrl=true,prepared=false}={}){
+      const testedStarted=id==='tested'&&globalThis.HubTestedProductsPerformance?.enabled?globalThis.performance.now():null;
       const diaryStarted=id==='product'?globalThis.performance?.now?.():null;
       const diaryMark=(stage,started)=>{if(Number.isFinite(started))globalThis.HubAutomaticPauseDiagnostics?.record('diary-navigation',{stage,durationMs:globalThis.performance.now()-started})};
       const requestedView=definition(id),guardedId=guardRoute(requestedView.id,{source,state})||requestedView.id;
@@ -99,6 +100,7 @@
       applyFrame(view,entry);
       if(updateUrl)history.replaceState(null,'',navigationUrl(view.id,source));
       onFrame(view);
+      if(testedStarted!==null)globalThis.HubTestedProductsPerformance.record('navigation-before-view',testedStarted);
       diaryMark('frame-and-url',frameStarted);
       const finish=()=>{
         if(!isCurrent())return;

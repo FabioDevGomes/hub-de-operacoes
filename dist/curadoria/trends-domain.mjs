@@ -183,6 +183,10 @@ export function latestAssessment(assessments) {
   return [...(assessments || [])].sort((a, b) => b.date.localeCompare(a.date) || b.capturedAt.localeCompare(a.capturedAt))[0] || null;
 }
 
+export function currentAssessmentForRecord(record) {
+  return record?.currentAssessment || latestAssessment(record?.assessments);
+}
+
 export function exploreUrl(term) {
   const query = encodeURIComponent(String(term || '').trim());
   return `https://trends.google.com/trends/explore?date=today%201-m&q=${query}&hl=pt&legacy`;

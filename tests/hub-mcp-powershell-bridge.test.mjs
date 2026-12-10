@@ -37,6 +37,13 @@ test('ponte PowerShell atende consulta em paralelo e restringe origens', { timeo
     assert.equal(next.request.tool, 'get_sales_reconciliation');
     assert.equal((await post('/api/mcp/bridge/respond', { bridge_id, request_id:next.request.request_id, result:{ campaign:'Campanha A' } }, { Origin:origin })).status,200);
     assert.deepEqual((await (await reconciliation).json()).result,{campaign:'Campanha A'});
+    const zeroImpressionDiagnostic = post('/api/mcp/query', { tool: 'diagnose_zero_impression_pause_rule', arguments: { campaignQuery: 'Lymph Tonic 05' } });
+    await delay(100);
+    const diagnosticPoll = await (await post('/api/mcp/bridge/poll', { bridge_id }, { Origin: origin })).json();
+    assert.equal(diagnosticPoll.request.tool, 'diagnose_zero_impression_pause_rule');
+    assert.deepEqual(diagnosticPoll.request.arguments, { campaignQuery: 'Lymph Tonic 05' });
+    assert.equal((await post('/api/mcp/bridge/respond', { bridge_id, request_id: diagnosticPoll.request.request_id, result: { campaigns: [] } }, { Origin: origin })).status, 200);
+    assert.deepEqual((await (await zeroImpressionDiagnostic).json()).result, { campaigns: [] });
     assert.equal((await post('/api/mcp/query', { tool: 'delete', arguments: {} })).status, 400);
   } finally { server.kill(); }
 });

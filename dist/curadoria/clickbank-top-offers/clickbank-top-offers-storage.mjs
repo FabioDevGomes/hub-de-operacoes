@@ -15,7 +15,7 @@ export function configureClickBankCentral(bridge){
   curationBridges.clickbank=bridge;
 }
 
-const DECISION_VALUES = new Set(['Não definido','Subir campanha','Campanha no ar','Revisar','Ocultar','App','DTC','Solicitação enviada','Acesso indisponível','Produto testado','VSL','Precisa de VPN','Coletar dados','Coleta de imagens','Coleta concluída','Descartar','Solicitação Enviada','Precisa de aprovação']);
+const DECISION_VALUES = new Set(['Não definido','Subir campanha','Campanha no ar','Revisar','Ocultar','App','DTC','Solicitação enviada','Precisa solicitar acesso','Acesso indisponível','Produto testado','VSL','Precisa de VPN','Coletar dados','Coleta de imagens','Coleta concluída','Descartar','Solicitação Enviada','Precisa de aprovação']);
 const PAGE_CLASSIFICATIONS = new Set(['review','cookies','vsl']);
 const MARKET_SCOPES = new Set(['world','one-country','some-countries']);
 const MAX_TREND_SEARCH_HISTORY = 10000;
@@ -71,6 +71,25 @@ function preserveTrendSearchHistory(record, current) {
     .filter(value=>typeof value==='string'&&Number.isFinite(Date.parse(value)))
     .sort((a,b)=>Date.parse(b)-Date.parse(a))[0];
   return searchHistory.length||lastSearchedAt?{...record,searchHistory,lastSearchedAt}:record;
+}
+
+function latestTrendAssessment(assessments) {
+  return [...(assessments||[])].sort((a,b)=>String(b?.date||'').localeCompare(String(a?.date||''))||String(b?.capturedAt||'').localeCompare(String(a?.capturedAt||'')))[0]||null;
+}
+
+function preserveCurrentTrendAssessment(record, current) {
+  const currentAssessment=record?.currentAssessment||current?.currentAssessment||
+    latestTrendAssessment(record?.assessments)||latestTrendAssessment(current?.assessments);
+  return currentAssessment?{...record,currentAssessment}:record;
+}
+
+function validTrendAssessment(item) {
+  return Boolean(item && typeof item.assessmentId==='string' && item.assessmentId.length<=160 &&
+    Object.values(RESULT_TYPES).includes(item.status) && Array.isArray(item.countries) && item.countries.length<=250 &&
+    item.countries.every(code=>typeof code==='string'&&/^[A-Z]{2}$/.test(code)) &&
+    (item.productAge===null||item.productAge==='new'||item.productAge==='old') &&
+    typeof item.searchTerm==='string'&&item.searchTerm.length<=1000&&typeof item.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(item.date)&&
+    typeof item.capturedAt==='string'&&Number.isFinite(Date.parse(item.capturedAt)));
 }
 
 export function openDB() {
@@ -146,17 +165,12 @@ function validOfferRecord(storeName, record) {
   }
   if (storeName === STORES.trends) {
     return Array.isArray(record.assessments) && record.assessments.length <= 10000 &&
+      (record.currentAssessment == null || validTrendAssessment(record.currentAssessment)) &&
       Array.isArray(record.keywordCandidates) && record.keywordCandidates.length <= 1000 &&
       record.keywordCandidates.every(value => typeof value === 'string' && value.trim().length > 0 && value.length <= 500) &&
       (record.searchHistory == null || (Array.isArray(record.searchHistory) && record.searchHistory.length <= MAX_TREND_SEARCH_HISTORY && record.searchHistory.every(validTrendSearch))) &&
       (record.lastSearchedAt == null || (typeof record.lastSearchedAt === 'string' && Number.isFinite(Date.parse(record.lastSearchedAt)))) &&
-      record.assessments.every(item => item && typeof item.assessmentId === 'string' && item.assessmentId.length <= 160 &&
-        Object.values(RESULT_TYPES).includes(item.status) &&
-        Array.isArray(item.countries) && item.countries.length <= 250 && item.countries.every(code => typeof code === 'string' && /^[A-Z]{2}$/.test(code)) &&
-        (item.productAge === null || item.productAge === 'new' || item.productAge === 'old') &&
-        typeof item.searchTerm === 'string' && item.searchTerm.length <= 1000 &&
-        typeof item.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.date) &&
-        typeof item.capturedAt === 'string' && Number.isFinite(Date.parse(item.capturedAt)));
+      record.assessments.every(validTrendAssessment);
   }
   if (storeName === STORES.images) {
     return typeof record.searchTerm === 'string' && record.searchTerm.length <= 1000 &&
@@ -284,7 +298,7 @@ export async function saveTrendPage(record,metadataPatch={}) {
     (Object.hasOwn(metadataPatch,'salesPageType')&&!isSalesPageType(metadataPatch.salesPageType))||
     (Object.hasOwn(metadataPatch,'brandBidding')&&!isBrandBidding(metadataPatch.brandBidding)))throw new Error('Ficha Trends inválida.');
   if(curationBridges.clickbank){
-    const entries=[{store:STORES.trends,key:record.offerKey,requireObserved:true,transform:previous=>{const next=preserveTrendSearchHistory(record,previous);if(!validOfferRecord(STORES.trends,next))throw Error('Ficha Trends inválida.');return next}}];
+    const entries=[{store:STORES.trends,key:record.offerKey,requireObserved:true,transform:previous=>{const next=preserveCurrentTrendAssessment(preserveTrendSearchHistory(record,previous),previous);if(!validOfferRecord(STORES.trends,next))throw Error('Ficha Trends inválida.');return next}}];
     if(Object.keys(metadataPatch).length)entries.push({store:STORES.offerMetadata,key:record.offerKey,transform:previous=>{const identity={offerKey:record.offerKey,productKey:record.productKey,offerName:record.offerName,seller:record.seller};const next={manualCountries:[],...previous,...identity,...metadataPatch};if(!validOfferRecord(STORES.offerMetadata,next))throw Error('Metadado inválido.');return next}});
     const saved=await curationBridges.clickbank.updateClickBankRecords(entries);return {record:saved[0],metadata:saved[1]};
   }
@@ -294,7 +308,7 @@ export async function saveTrendPage(record,metadataPatch={}) {
     let storedRecord,metadata;
     const trendsStore=tx.objectStore(STORES.trends),trendRequest=trendsStore.get(record.offerKey);
     trendRequest.onsuccess=()=>{
-      storedRecord=preserveTrendSearchHistory(record,trendRequest.result);
+      storedRecord=preserveCurrentTrendAssessment(preserveTrendSearchHistory(record,trendRequest.result),trendRequest.result);
       if(!validOfferRecord(STORES.trends,storedRecord)){tx.abort();return;}
       trendsStore.put(storedRecord);
     };

@@ -12,6 +12,7 @@ const context=vm.createContext({
   campaignActionOverrides:new Map(),
   readPersistedCampaignActionStatusOverride:()=>null,
   candidateHasUnrefreshedPause:()=>false,
+  referenceMarket:()=> 'US',
 });
 const evaluate=vm.runInContext('('+source.slice(start,end)+')',context);
 const settings={referenceImpressions:4,referenceClicks:1,competitorMinImpressions:4,maxPausesPerProductPerSnapshot:1};
@@ -53,4 +54,25 @@ test('an incomplete latest account blocks the group despite valid consolidated t
   const result=evaluate(snapshot,settings);
   assert.equal(result.candidates.length,0);
   assert.equal(result.blockedProducts,1);
+});
+test('a same-day impression decrease uses the latest D0 reading without blocking otherwise eligible campaigns',()=>{
+  const snapshot=fixture(),account=snapshot.apiCaptureSnapshots[0].accounts[0];
+  snapshot.apiCaptureSnapshots=[
+    {...snapshot.apiCaptureSnapshots[0],id:'capture-early',completedAtUtc:'2026-11-29T12:00:00Z',accounts:[{...account,campaigns:account.campaigns.map(campaign=>({...campaign,impressions:20}))}]},
+    {...snapshot.apiCaptureSnapshots[0],id:'capture-late',completedAtUtc:'2026-11-29T13:00:00Z',accounts:[{...account,campaigns:account.campaigns.map(campaign=>({...campaign,impressions:8}))}]},
+  ];
+  const result=evaluate(snapshot,settings);
+  assert.equal(result.blockedProducts,0);
+  assert.equal(result.candidates[0].internalCampaignId,'other');
+});
+test('a same-day impression decrease does not itself pause a campaign below the current consolidated minimum',()=>{
+  const snapshot=fixture(),account=snapshot.apiCaptureSnapshots[0].accounts[0];
+  snapshot.rows[1].consolidatedTotals.impressions=3;
+  snapshot.apiCaptureSnapshots=[
+    {...snapshot.apiCaptureSnapshots[0],id:'capture-early',completedAtUtc:'2026-11-29T12:00:00Z',accounts:[{...account,campaigns:account.campaigns.map(campaign=>({...campaign,impressions:20}))}]},
+    {...snapshot.apiCaptureSnapshots[0],id:'capture-late',completedAtUtc:'2026-11-29T13:00:00Z',accounts:[{...account,campaigns:account.campaigns.map(campaign=>({...campaign,impressions:2}))}]},
+  ];
+  const result=evaluate(snapshot,settings);
+  assert.equal(result.blockedProducts,0);
+  assert.equal(result.candidates.length,0);
 });

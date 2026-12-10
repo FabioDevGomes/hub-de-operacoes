@@ -1,19 +1,18 @@
-import {GURU_MEDIA_DECISION_OPTIONS} from '../top-performance/guru-media-decision-options.mjs?v=11';
 import {clickBankProgressContext,clickBankPendingSteps} from './clickbank-curation-progress.mjs?v=1';
 import {mountAndamento} from '../top-performance/guru-media-andamento.mjs?v=1';
 import {mountOfferChartView} from './clickbank-trends-chart-view.mjs?v=1';
-import {mountGuruKeywordTables} from './clickbank-keyword-tables.mjs?v=1';
+import {mountGuruKeywordTables} from './clickbank-keyword-tables.mjs?v=2';
 import {mountTrendsSaveAction,trendPageState,sameTrendAssessment} from '../trends-save-action.mjs?v=5';
 import {clickBankOfferDetailsUrl, compareCapturedOffers, captureOfferVariations, allCaptureOfferVariations, movementLabel, commissionUsdForOffer} from './clickbank-top-offers-domain.mjs?v=6';
 import {lastCollectionCell, latestCollectionIndex, collectionTime} from '../last-collection.mjs';
 import {mountCurationColumns} from '../curation-columns.mjs?v=1';
-import * as Trends from '../trends-domain.mjs?v=5';
+import * as Trends from '../trends-domain.mjs?v=6';
 import * as TrendsUI from '../trends-ui.mjs?v=2';
 import * as Images from '../image-search-domain.mjs?v=4';
 import * as ImagesUI from '../image-search-ui.mjs';
 import {clickBankImageCandidates} from './clickbank-image-keyword-candidates.mjs?v=1';
 import * as Glimpse from '../glimpse-domain.mjs';
-import * as DecisionUI from './clickbank-top-offers-decision.mjs?v=decision-row-request-highlight-1';
+import * as DecisionUI from './clickbank-top-offers-decision.mjs?v=access-request-option-1';
 import * as KeywordCandidatesUI from '../keyword-candidates-ui.mjs?v=20261027-keyword-candidate-edit-negative';
 import {SALES_PAGE_TYPES, salesPageTypeLabel} from './sales-page-type.mjs?v=3';
 import {BRAND_BIDDING_TYPES,brandBiddingLabel} from './brand-bidding.mjs?v=1';
@@ -47,7 +46,7 @@ export function mountClickBankTopOffersView({root, actions, preferences}) {
   imageSearchTermField.classList.add('image-search-term-field');
   if (preferences === undefined) { try { preferences = root.ownerDocument.defaultView.localStorage; } catch {} }
   let sortKey = 'rank', sortDirection = 'asc', currentPage = 1;
-  const PAGE_SIZE = 20;
+  const PAGE_SIZE = 40;
   try {
     const saved = JSON.parse(preferences?.getItem(SORT_PREFERENCE_KEY) || 'null');
     if (saved && SORT_KEYS.has(saved.key) && (saved.direction === 'asc' || saved.direction === 'desc')) {
@@ -105,7 +104,7 @@ export function mountClickBankTopOffersView({root, actions, preferences}) {
   function metricText(metric) { return metric?.raw || '—'; }
   function pageTypeText(item) { return salesPageTypeLabel(metadataFor(item).salesPageType); }
   function movementClass(item) { return item.movement === 'up' || item.movement === 'new' ? 'movement-up' : item.movement === 'down' ? 'movement-down' : ''; }
-  function trendLatest(item) { return Trends.latestAssessment(trendsFor(item).assessments); }
+  function trendLatest(item) { return Trends.currentAssessmentForRecord(trendsFor(item)); }
   function updateSheetSaveButton() {
     const button=$('#saveSheetButton',root);
     const reasons={
@@ -178,7 +177,7 @@ export function mountClickBankTopOffersView({root, actions, preferences}) {
     const tableDecisionFor=item=>decisionsIndex.get(item.offerKey)||{offerKey:item.offerKey,currentStatus:DecisionUI.DEFAULT_DECISION,history:[]};
     const tablePageTypeText=item=>salesPageTypeLabel(tableMetadataFor(item).salesPageType);
     const tableTrendLatest=item=>{
-      if(!trendLatestCache.has(item.offerKey))trendLatestCache.set(item.offerKey,Trends.latestAssessment(tableTrendsFor(item).assessments));
+      if(!trendLatestCache.has(item.offerKey))trendLatestCache.set(item.offerKey,Trends.currentAssessmentForRecord(tableTrendsFor(item)));
       return trendLatestCache.get(item.offerKey);
     };
     const tableImageProgress=item=>{
@@ -263,7 +262,7 @@ export function mountClickBankTopOffersView({root, actions, preferences}) {
   }
 
   function renderTrends(item) {
-    const record=trendsFor(item),latest=trendPageState(record,Trends.latestAssessment(record.assessments)),metadata=metadataFor(item),countries=metadata.manualCountries||[],selected=new Set(latest?.countries||[]);
+    const record=trendsFor(item),latest=trendPageState(record,trendLatest(item)),metadata=metadataFor(item),countries=metadata.manualCountries||[],selected=new Set(latest?.countries||[]);
     const dtcCountries=new Set(metadata.dtcCountryCapture?.countries||[]);
     const offerLink=$('#openClickBankOffer',root),offerUnavailable=$('#clickBankOfferUnavailable',root),offerUrl=clickBankOfferDetailsUrl(item.offerId);
     if(offerUrl){offerLink.href=offerUrl;offerLink.setAttribute('aria-label',`Abrir detalhes ClickBank para ${item.offerName}`);offerLink.classList.remove('hidden');offerUnavailable.classList.add('hidden');}
@@ -317,7 +316,6 @@ export function mountClickBankTopOffersView({root, actions, preferences}) {
       onEdit:(candidate,index,button)=>openTrendCandidateEdit(item.offerKey,candidate,index,button),
     });
     renderAffiliateLink(item);
-    $('#trendsHistory',root).innerHTML=(record.assessments||[]).slice().reverse().map(entry=>`<div class="history-row"><span>${escape(dateTime(entry.capturedAt))}</span><b>${escape(Trends.resultLabel(entry.status))}</b><span>${escape([entry.searchTerm,(entry.countries||[]).map(Trends.locationLabel).join(', '),entry.productAge==='new'?'Produto novo':entry.productAge==='old'?'Produto antigo':''].filter(Boolean).join(' · '))}</span></div>`).join('')||'<p class="sub">Sem avaliações de Google Trends.</p>';
   }
 
   function renderCanonicalProductNameStatus(item,{saving=false}={}) {
@@ -476,7 +474,7 @@ export function mountClickBankTopOffersView({root, actions, preferences}) {
   function renderDetailDecision(item){
     const current=decisionFor(item),container=$('#cbDecisionOptions',root);
     container.replaceChildren();
-    for(const option of GURU_MEDIA_DECISION_OPTIONS){
+    for(const option of DecisionUI.CURATION_OPTIONS){
       const button=document.createElement('button');button.type='button';button.className='decision-option '+option.tone+(current.currentStatus===option.value?' selected':'');button.textContent=option.value;button.setAttribute('aria-pressed',String(current.currentStatus===option.value));
       button.onclick=async()=>{button.disabled=true;try{await actions.saveDecision(item.offerKey,option.value,current.notes||'',current.pageClassification,current.marketScope);$('#cbDecisionStatus',root).textContent='Decisão salva.'}catch(error){$('#cbDecisionStatus',root).textContent='Não foi possível salvar a decisão.'}finally{button.disabled=false}};container.append(button);
     }
@@ -496,14 +494,13 @@ export function mountClickBankTopOffersView({root, actions, preferences}) {
     $('#sheetMeta',root).textContent=`${item.seller} · Posição ${item.rank} · Captura ClickBank`;
     $$(sheet,'[data-tab]').forEach(button=>button.classList.toggle('active',button.dataset.tab===activeTab));
     $$(sheet,'[data-panel]').forEach(panel=>panel.classList.toggle('hidden',panel.dataset.panel!==activeTab));
-    renderTrends(item);renderImages(item);renderDetailDecision(item);keywordTables.render();progress.render();const chartKey=JSON.stringify([item.offerKey,Trends.latestAssessment(trendsFor(item).assessments)?.status||null]);if(chartLoadedId!==chartKey){chartLoadedId=chartKey;charts.load({...metadataFor(item),offerId:item.offerKey})}
-    $('#allTrendsHistory',root).innerHTML=$('#trendsHistory',root).innerHTML;
+    renderTrends(item);renderImages(item);renderDetailDecision(item);keywordTables.render();progress.render();const chartKey=JSON.stringify([item.offerKey,trendLatest(item)?.status||null]);if(chartLoadedId!==chartKey){chartLoadedId=chartKey;charts.load({...metadataFor(item),offerId:item.offerKey})}
     $('#allImagesHistory',root).innerHTML=$('#imagesHistory',root).innerHTML;
     if(activeTab==='glimpse')actions.openGlimpse(item);
     trendsSave?.restore();updateSheetSaveButton();trendsSave?.sync();
   }
   function openSheet(item,tab='trends') {
-    trendsSave?.reset();pendingMetadata={};if(!Object.hasOwn(metadataFor(item),'brandBidding'))pendingMetadata.brandBidding='no_brand_bidding';activeOfferKey=item.offerKey;activeTab=tab;pendingProductAge=Trends.latestAssessment(trendsFor(item).assessments)?.productAge||'';pendingTrendStatus='';editingAffiliateLink=false;
+    trendsSave?.reset();pendingMetadata={};if(!Object.hasOwn(metadataFor(item),'brandBidding'))pendingMetadata.brandBidding='no_brand_bidding';activeOfferKey=item.offerKey;activeTab=tab;pendingProductAge=trendLatest(item)?.productAge||'';pendingTrendStatus='';editingAffiliateLink=false;
     $('#trendMessage',root).textContent='';$('#trendMessage',root).classList.remove('error');
     sheet.classList.remove('hidden');renderSheet();
     sheet.scrollTop=0;

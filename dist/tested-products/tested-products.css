@@ -26,6 +26,8 @@
 .tested-simulation-control{display:flex;align-items:center;gap:6px;font-size:.75rem;color:#b4c6dc}.tested-simulation-control input{width:52px;padding:5px;color:#e2edf9;background:#0c1b2e;border:1px solid #34516e;border-radius:6px}.tested-simulation-status{display:block;font-size:.65rem;font-weight:400;color:#a9bfd2}
 #testedProductsView .catalog-table tbody tr[data-tested-product]{cursor:pointer}
 #testedProductsView .catalog-table tbody tr.selected>td{background-color:rgba(79,167,255,.13)}
+#testedProductsView .catalog-table tbody tr.has-sales>td{background-color:rgba(59,209,160,.09)}
+#testedProductsView .catalog-table tbody tr.has-sales.selected>td{background-color:rgba(59,209,160,.14)}
 #testedProductsView .catalog-pause{border:1px solid #765b30;border-radius:8px;padding:6px 9px;background:#312718;color:#ffcf81;font-size:.7rem;min-width:110px;cursor:pointer}
 #testedProductsView .catalog-pause:disabled{opacity:.5;cursor:wait}
 .tested-pause-dialog{width:min(720px,calc(100vw - 32px));max-height:min(80vh,720px);padding:20px;color:var(--text);background:var(--panel);border:0;border-radius:12px;box-shadow:var(--shadow)}

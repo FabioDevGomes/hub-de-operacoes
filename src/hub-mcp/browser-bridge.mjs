@@ -7,6 +7,8 @@ import { queryPauseDiagnostics } from './pause-diagnostics-query.mjs';
 import { getStorageInventory } from './storage-inventory.mjs';
 import { diagnoseCampaignPreviews, simulatePreviewRetention } from './preview-retention.mjs';
 import { buildPauseStatus } from './pause-status.mjs';
+import { diagnoseZeroImpressionPauseRule } from './zero-impressions-rule-diagnostic.mjs?v=2';
+import { diagnoseReferenceCompetitorPauseRule } from './reference-competitor-rule-diagnostic.mjs';
 import { readTrackingDomainList } from '../tracking/tracking-domain-list-storage.mjs?v=8';
 import { queryTracks } from './tracks-query.mjs';
 
@@ -108,6 +110,20 @@ async function serviceRequest(request) {
       await respond(request, await recoverInterruptedPause({storage:localStorage, locks:navigator.locks, archive:archivePauseRecovery}, request.arguments));
       return;
     }
+    if (request?.tool === 'diagnose_zero_impression_pause_rule') {
+      const base = await readBaseSnapshot();
+      if (typeof globalThis.CampaignActionInventory?.build !== 'function' || !globalThis.OverviewDomain) throw new Error('O diagnóstico local do status de campanha não está carregado nesta aba do Hub.');
+      const actions = globalThis.CampaignActionInventory.build(base, globalThis.OverviewDomain);
+      const referenceDate = new Intl.DateTimeFormat('sv-SE', {timeZone:'America/Sao_Paulo'}).format(new Date());
+      await respond(request, diagnoseZeroImpressionPauseRule({base, actions, storage:localStorage, referenceDate, ...(request.arguments || {})}));
+      return;
+    }
+    if (request?.tool === 'diagnose_reference_competitor_pause_rule') {
+      const base = await readBaseSnapshot();
+      const getProductName = globalThis.TestedProductsDomain?.testedProductName;
+      await respond(request, diagnoseReferenceCompetitorPauseRule({base, storage:localStorage, getProductName, ...(request.arguments || {})}));
+      return;
+    }
     if (request?.tool === 'get_auto_pause_diagnostics') {
       if(request.arguments?.mode==='storage_inventory'){
         const {mode,...args}=request.arguments;
@@ -147,7 +163,7 @@ async function poll() {
       const response = await fetch(POLL_URL, {
         method: 'POST', credentials: 'same-origin', cache: 'no-store',
         headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bridge_id: bridgeId, bridge_version: 9 }),
+        body: JSON.stringify({ bridge_id: bridgeId, bridge_version: 10 }),
       });
       if (response.status === 204) {
         retryDelay = 1500;

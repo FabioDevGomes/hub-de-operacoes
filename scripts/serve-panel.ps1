@@ -2277,7 +2277,7 @@ try {
                 if (($path -eq '/api/mcp/query' -and (-not [string]::IsNullOrWhiteSpace($origin) -or $request.Headers['Host'] -cne "127.0.0.1:$Port")) -or ($path -ne '/api/mcp/query' -and -not $sameOrigin)) { Write-JsonResponse $stream 403 @{ error = 'Origem MCP não autorizada.' }; continue }
                 try { $payload = $request.Body | ConvertFrom-Json -ErrorAction Stop } catch { Write-JsonResponse $stream 400 @{ error = 'JSON MCP inválido.' }; continue }
                 if ($path -eq '/api/mcp/query') {
-                    if ([string]$payload.tool -notin @('diagnosticar_previas_campanhas','simular_retencao_previas_campanhas','list_gurumedia_tracks','find_campaigns','get_campaign_daily_history','get_sales_reconciliation','list_campaigns_by_period','get_billing_audit','get_auto_pause_diagnostics','recover_interrupted_pause') -or $null -eq $payload.arguments -or $payload.arguments -isnot [pscustomobject]) { Write-JsonResponse $stream 400 @{ error = 'Ferramenta ou parâmetros MCP inválidos.' }; continue }
+                    if ([string]$payload.tool -notin @('diagnosticar_previas_campanhas','simular_retencao_previas_campanhas','list_gurumedia_tracks','find_campaigns','get_campaign_daily_history','get_sales_reconciliation','list_campaigns_by_period','get_billing_audit','get_auto_pause_diagnostics','diagnose_zero_impression_pause_rule','diagnose_reference_competitor_pause_rule','recover_interrupted_pause') -or $null -eq $payload.arguments -or $payload.arguments -isnot [pscustomobject]) { Write-JsonResponse $stream 400 @{ error = 'Ferramenta ou parâmetros MCP inválidos.' }; continue }
                     if ([string]$payload.tool -in @('diagnosticar_previas_campanhas','simular_retencao_previas_campanhas') -and $mcpBridgeVersion -lt 9) { Write-JsonResponse $stream 503 @{ error = 'A consulta de prévias exige uma aba com a ponte MCP atualizada.' }; continue }
                     if ([string]$payload.tool -eq 'list_gurumedia_tracks' -and $mcpBridgeVersion -lt 8) { Write-JsonResponse $stream 503 @{ error = 'A consulta de Tracks exige uma aba com a ponte MCP atualizada.' }; continue }
                     if ([string]$payload.tool -eq 'get_auto_pause_diagnostics' -and $mcpBridgeVersion -lt 5) { Write-JsonResponse $stream 503 @{ error = 'O diagnóstico exige uma aba com a ponte MCP atualizada.' }; continue }
@@ -2306,6 +2306,7 @@ try {
                     if ([string]$payload.bridge_version -eq '7') { $incomingVersion = 7 }
                     if ([string]$payload.bridge_version -eq '8') { $incomingVersion = 8 }
                     if ([string]$payload.bridge_version -eq '9') { $incomingVersion = 9 }
+                    if ([string]$payload.bridge_version -eq '10') { $incomingVersion = 10 }
                     if ($incomingVersion -gt $mcpBridgeVersion -and -not @($mcpPending.Values | Where-Object { $_.assigned }).Count) { $mcpBridgeId = $bridge; $mcpBridgeVersion = $incomingVersion }
                     if (-not $mcpBridgeId) { $mcpBridgeId = $bridge }
                     if ($mcpBridgeId -ne $bridge) { Write-HttpResponse $stream 204 'application/json' ([byte[]]@()); continue }

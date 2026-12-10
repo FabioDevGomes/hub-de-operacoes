@@ -14,6 +14,8 @@
 #offerSheet .guru-keyword-group{min-width:0;overflow:hidden;border-radius:12px;background:#0b192b}
 #offerSheet .guru-keyword-group header{display:flex;justify-content:space-between;gap:8px;padding:12px 14px;background:#132943;font-weight:700}
 #offerSheet .guru-keyword-group header small{color:#9db4cb;font-weight:500}
+#offerSheet .guru-keyword-group header>span{display:flex;align-items:center;gap:6px}
+#offerSheet .guru-keyword-group header>[data-open-kind]{flex:none;padding:6px 9px;font-size:.72rem;white-space:nowrap}
 #offerSheet .guru-keyword-scroll{overflow:auto;max-height:430px}
 #offerSheet .guru-keyword-group table{min-width:0;width:100%;table-layout:fixed;border-collapse:collapse}
 #offerSheet .guru-keyword-group th,#offerSheet .guru-keyword-group td{padding:10px;border-bottom:1px solid #253a52;overflow-wrap:anywhere;text-align:left}

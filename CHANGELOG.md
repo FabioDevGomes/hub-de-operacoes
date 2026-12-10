@@ -2,6 +2,94 @@
 
 As versões abaixo identificam entregas do Hub, não capturas MCC nem versões do banco.
 
+## [1.439.9] - 2026-12-10
+
+- Detalha carregamento inicial de Produtos testados
+
+## [1.439.8] - 2026-12-10
+
+- Correlaciona recuperação da base com Produtos testados
+
+## [1.439.7] - 2026-12-10
+
+- Destaca em verde suave produtos com vendas
+
+## [1.439.6] - 2026-12-10
+
+- Instrumenta desempenho de Produtos testados
+
+## [1.439.5] - 2026-12-09
+
+- Usa conversões observadas do Diário na pausa por concorrente
+
+## [1.439.4] - 2026-12-09
+
+- Corrige totais de decisão no diagnóstico MCP da pausa
+
+## [1.439.3] - 2026-12-09
+
+- Alinha diagnóstico MCP da pausa por concorrente aos snapshots D0
+
+## [1.439.2] - 2026-12-09
+
+- Adiciona botões diretos de candidatas na GuruMedia
+
+## [1.439.1] - 2026-12-09
+
+- Remove o histórico de avaliações de Google Trends da ClickBank
+
+## [1.439.0] - 2026-12-09
+
+- Adiciona abertura direta de candidatas positivas e negativas
+
+## [1.438.0] - 2026-12-09
+
+- Adiciona diagnóstico MCP da regra por referência e concorrente
+
+## [1.437.2] - 2026-12-09
+
+- Corrige o status no pré-check da pausa em lote
+
+## [1.437.1] - 2026-12-09
+
+- Mostra o motivo por campanha na prévia de pausa em lote
+
+## [1.437.0] - 2026-12-09
+
+- Adiciona pausa manual à prévia de ação em lote
+
+## [1.436.0] - 2026-12-09
+
+- Adiciona status de solicitação de acesso na Top Offers CB
+
+## [1.435.3] - 2026-12-09
+
+- Exibe 40 ofertas por página na Top Offers CB
+
+## [1.435.2] - 2026-12-09
+
+- Mostra um único check de análise por campanha
+
+## [1.435.1] - 2026-12-09
+
+- Ignora queda de cliques na regra de pausa por impressões
+
+## [1.435.0] - 2026-12-09
+
+- Diagnóstico detalhado da regra de pausa sem impressões no MCP
+
+## [1.434.3] - 2026-12-09
+
+- Mostra confirmação nos registros de tráfego
+
+## [1.434.2] - 2026-12-09
+
+- Tolera quedas de impressões na pausa por referência
+
+## [1.434.1] - 2026-12-09
+
+- Remove rótulo de lote e documenta grupos de pausa por mercado
+
 ## [1.434.0] - 2026-12-09
 
 - Mantém detalhes da criação somente na aba

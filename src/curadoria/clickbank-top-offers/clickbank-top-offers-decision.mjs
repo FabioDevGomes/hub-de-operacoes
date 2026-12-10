@@ -8,8 +8,12 @@ export function normalizeMarketScope(value){return MARKET_SCOPES.has(value)?valu
 export function marketScopeLabel(value){const normalized=normalizeMarketScope(value);return normalized==='world'?'Mundo':normalized==='one-country'?'Um país':normalized==='some-countries'?'Alguns países':''}
 
 export const DEFAULT_DECISION=DecisionUI.DEFAULT_DECISION;
-export const OPTIONS=Object.freeze([
+export const CURATION_OPTIONS=Object.freeze([
   ...GURU_MEDIA_DECISION_OPTIONS,
+  Object.freeze({value:'Precisa solicitar acesso',tone:'request-sent'})
+]);
+export const OPTIONS=Object.freeze([
+  ...CURATION_OPTIONS,
   Object.freeze({value:'Solicitação Enviada',tone:'review'}),
   Object.freeze({value:'Precisa de aprovação',tone:'review'})
 ]);
